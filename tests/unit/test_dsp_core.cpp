@@ -1047,3 +1047,66 @@ TEST_CASE ("Envelope time changes apply to the stage in progress", "[env]")
     CHECK (attackTime (true) == Catch::Approx (attackTime (false)).epsilon (0.001));
     CHECK (attackTime (true) == Catch::Approx (0.2).epsilon (0.01));
 }
+
+TEST_CASE ("Vintage spreads every stage of both envelopes independently", "[vintage][voice][env]")
+{
+    // For each envelope (filter, amp) and each time stage (A, D, R) the time to
+    // cross level 0.5 scales by exp(z_stage * kEnvTimeLog) with its own deviate.
+    struct Times { double a = 0, d = 0, r = 0; };
+    auto measure = [] (int v, bool vintage, bool filter) {
+        Voice voice;
+        voice.prepare (48000.0, 0x1234u + 7919u * (uint32_t) v);
+        SynthParams p;
+        p.vintage = vintage;
+        p.slop = 1.0f;
+        const AdsrEnvelope::Params decayToZero { 0.05f, 0.2f, 0.0f, 0.3f };
+        const AdsrEnvelope::Params holdFull { 0.05f, 0.2f, 1.0f, 0.3f };
+        auto level = [&] { return filter ? voice.getFilterEnvLevel() : voice.getAmpLevel(); };
+        float dummy = 0.0f;
+        Times t;
+        // Attack and decay: sustain 0 so the decay falls through 0.5.
+        (filter ? p.filterEnv : p.ampEnv) = decayToZero;
+        if (filter) p.ampEnv = holdFull; // keep the voice alive
+        voice.start (57, 1.0f, 1);
+        int peakAt = -1;
+        for (int i = 0; i < 48000 && t.d == 0.0; ++i)
+        {
+            voice.render (p, &dummy, 1);
+            if (t.a == 0.0 && level() >= 0.5f) t.a = (i + 1) / 48000.0;
+            if (peakAt < 0 && level() >= 1.0f) peakAt = i;
+            if (peakAt >= 0 && level() <= 0.5f) t.d = (i - peakAt) / 48000.0;
+        }
+        // Release: sustain full, note off, time to fall to 0.5.
+        voice.prepare (48000.0, 0x1234u + 7919u * (uint32_t) v);
+        p.filterEnv = p.ampEnv = holdFull;
+        voice.start (57, 1.0f, 1);
+        for (int i = 0; i < 24000; ++i) voice.render (p, &dummy, 1);
+        voice.release();
+        for (int i = 0; i < 96000 && t.r == 0.0; ++i)
+        {
+            voice.render (p, &dummy, 1);
+            if (level() <= 0.5f) t.r = (i + 1) / 48000.0;
+        }
+        return t;
+    };
+    using VS = VintageSpread;
+    for (int v = 0; v < SynthEngine::kNumVoices; ++v)
+        for (bool filter : { false, true })
+        {
+            const Times on = measure (v, true, filter), off = measure (v, false, filter);
+            Voice ref;
+            ref.prepare (48000.0, 0x1234u + 7919u * (uint32_t) v);
+            const auto& sp = ref.getVintageSpread();
+            const double ea = sp.timeScale (filter ? VS::kFA : VS::kAA, 1.0f);
+            const double ed = sp.timeScale (filter ? VS::kFD : VS::kAD, 1.0f);
+            const double er = sp.timeScale (filter ? VS::kFR : VS::kAR, 1.0f);
+            INFO ("voice " << v << (filter ? " filter" : " amp") << " A " << on.a / off.a << "/" << ea << " D "
+                           << on.d / off.d << "/" << ed << " R " << on.r / off.r << "/" << er);
+            REQUIRE (off.a > 0.0);
+            REQUIRE (off.d > 0.0);
+            REQUIRE (off.r > 0.0);
+            CHECK (on.a / off.a == Catch::Approx (ea).epsilon (0.01));
+            CHECK (on.d / off.d == Catch::Approx (ed).epsilon (0.01));
+            CHECK (on.r / off.r == Catch::Approx (er).epsilon (0.01));
+        }
+}

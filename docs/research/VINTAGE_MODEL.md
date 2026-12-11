@@ -66,4 +66,5 @@ At instantiation (and optionally on program load), draw per-voice constants `v_i
 - INFERRED full-slop standard deviations: pitch 8 cents per oscillator, cutoff 0.15 octave, envelope times ×e^(0.15 z) (≈ ±16 %), VCA 0.75 dB. Static, not drifting (component tolerances).
 - Vintage on with Slop 0 is bit-identical to Vintage off. Not modelled yet: resonance spread, HPF spread, sustain-level spread, re-randomisation events.
 - Stored with the plug-in state (`vintage_mode`); the hardware keeps it as a global (storage UNVERIFIED).
+- The toggle is not smoothed: switching it while notes sound jumps pitch/cutoff/VCA by the voice's spread (VCA up to ~2 dB at full Slop). Accepted for a global setting, like changing it on the hardware; revisit if users report clicks.
 - Fixed while implementing: envelope time changes now apply to the stage in progress (previously latched at noteOn, so a fresh voice's first note used default times).

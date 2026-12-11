@@ -84,6 +84,7 @@ public:
     int getNote() const noexcept { return note; }
     uint64_t getStartTime() const noexcept { return startedAt; }
     float getAmpLevel() const noexcept { return ampEnv.getLevel(); }
+    float getFilterEnvLevel() const noexcept { return filterEnv.getLevel(); }
 
     /** Adds this voice's output into out[0..n). */
     void render (const SynthParams& p, float* out, int n) noexcept
@@ -97,6 +98,9 @@ public:
         }
 
         // Vintage: per-voice envelope time spread (block rate; times are not smoothed).
+        // Envelope times are set once per block from the knob target; pitch,
+        // cutoff and gain below use the per-sample smoothed value. They differ
+        // only for the ~5 ms after a Slop move, which is inaudible.
         const float vSlopBlock = p.vintage && p.slop > kSlopOff ? clamp (p.slop, 0.0f, 1.0f) : 0.0f;
         if (vSlopBlock > 0.0f)
         {
@@ -186,7 +190,14 @@ public:
             y = hpf.process (y, std::exp2 (static_cast<double> (hpLog2) + hpfPm), hpRes);
 
             if (vSlop > 0.0f)
-                y *= static_cast<float> (vintageSpread.ampGain (vSlop));
+            {
+                if (vSlop != cachedGainSlop) // pow() only while the knob is moving
+                {
+                    cachedGainSlop = vSlop;
+                    cachedGain = static_cast<float> (vintageSpread.ampGain (vSlop));
+                }
+                y *= cachedGain;
+            }
             out[i] += sanitize (y * ae * velocityGain());
         }
     }
@@ -221,6 +232,7 @@ private:
     Random noise;
     SlopDrift drift1, drift2;
     VintageSpread vintageSpread;
+    float cachedGainSlop = -1.0f, cachedGain = 1.0f;
     Smoother smooth[kNumSmooth];
     bool smoothersPrimed = false;
     double pendingSync = -1.0;
