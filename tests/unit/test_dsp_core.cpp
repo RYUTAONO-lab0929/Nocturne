@@ -12,6 +12,7 @@
 #include "dsp/envelopes/AdsrEnvelope.h"
 #include "dsp/filters/LadderLowpass.h"
 #include "dsp/oscillators/VcoOscillator.h"
+#include "dsp/vintage/SlopDrift.h"
 #include "dsp/voices/SynthEngine.h"
 
 using namespace nocturne::dsp;
@@ -738,4 +739,128 @@ TEST_CASE ("Sub oscillator follows Poly Mod Freq 1 cleanly", "[polymod][sub]")
     INFO ("sub alias modulated=" << rMod << " reference=" << rRef);
     CHECK (std::abs (cents (estimateFrequency (mod, 48000.0), fSub)) < 1.0);
     CHECK (rMod < 2.0 * rRef + 1e-6); // modulation path must be as clean as a static pitch
+}
+
+TEST_CASE ("Slop drift has the documented-model statistics (OU, RMS, correlation time)", "[vintage][slop]")
+{
+    // Model constants are INFERRED (VINTAGE_MODEL.md M1); this checks the
+    // implementation matches the model, not the hardware.
+    const double sr = 48000.0;
+    SlopDrift d;
+    d.prepare (sr, 12345u);
+    const int stride = SlopDrift::kControlInterval;
+    std::vector<double> x;
+    double maxStep = 0.0, prev = d.next (1.0f);
+    for (int i = 1; i < (int) (sr * 400); ++i) // 400 s
+    {
+        const double v = d.next (1.0f);
+        maxStep = std::max (maxStep, std::abs (v - prev));
+        prev = v;
+        if (i % stride == 0)
+            x.push_back (v);
+    }
+    double mean = 0.0, var = 0.0;
+    for (double v : x) mean += v;
+    mean /= (double) x.size();
+    for (double v : x) var += (v - mean) * (v - mean);
+    var /= (double) x.size();
+    const double rms = std::sqrt (var);
+    const size_t lag = (size_t) (SlopDrift::kCorrelationSeconds * sr / stride);
+    double ac = 0.0;
+    for (size_t i = 0; i + lag < x.size(); ++i)
+        ac += (x[i] - mean) * (x[i + lag] - mean);
+    ac /= (double) (x.size() - lag) * var;
+    INFO ("rms=" << rms << " mean=" << mean << " autocorr@tau=" << ac << " maxStep=" << maxStep);
+    CHECK (rms == Catch::Approx (SlopDrift::kMaxRmsCents).epsilon (0.2));
+    CHECK (std::abs (mean) < 5.0);
+    CHECK (ac == Catch::Approx (std::exp (-1.0)).margin (0.12)); // OU: e^-1 at one correlation time
+    // Smoothness: one control step moves ~rms*sqrt(2*(1-e^-dt/tau)) = ~0.9 cents
+    // (4-sigma ~3.6 cents) spread over 32 samples -> ~0.11 cents/sample expected.
+    // Per-sample white noise of the same RMS would jump ~25+ cents per sample.
+    CHECK (maxStep < 0.5);
+}
+
+TEST_CASE ("Slop amount follows a squared curve and zero means no drift", "[vintage][slop]")
+{
+    auto rmsAt = [] (float slop) {
+        SlopDrift d;
+        d.prepare (48000.0, 7u);
+        double acc = 0.0;
+        const int n = 48000 * 200;
+        for (int i = 0; i < n; ++i)
+        {
+            const double v = d.next (slop);
+            acc += v * v;
+        }
+        return std::sqrt (acc / n);
+    };
+    CHECK (rmsAt (0.0f) == 0.0);
+    const double half = rmsAt (0.5f), full = rmsAt (1.0f);
+    INFO ("half=" << half << " full=" << full);
+    CHECK (half / full == Catch::Approx (0.25).epsilon (0.01)); // same seed -> exact ratio
+}
+
+TEST_CASE ("Slop is reproducible per seed and independent across voices/oscillators", "[vintage][slop]")
+{
+    auto trace = [] (uint32_t seed) {
+        SlopDrift d;
+        d.prepare (48000.0, seed);
+        std::vector<double> v;
+        for (int i = 0; i < 48000 * 60; ++i)
+        {
+            const double c = d.next (1.0f);
+            if (i % 480 == 0) v.push_back (c);
+        }
+        return v;
+    };
+    const auto a = trace (1u), a2 = trace (1u), b = trace (2u);
+    CHECK (a == a2);
+    double ma = 0, mb = 0, sab = 0, saa = 0, sbb = 0;
+    for (size_t i = 0; i < a.size(); ++i) { ma += a[i]; mb += b[i]; }
+    ma /= (double) a.size(); mb /= (double) b.size();
+    for (size_t i = 0; i < a.size(); ++i)
+    {
+        sab += (a[i] - ma) * (b[i] - mb);
+        saa += (a[i] - ma) * (a[i] - ma);
+        sbb += (b[i] - mb) * (b[i] - mb);
+    }
+    const double corr = sab / std::sqrt (saa * sbb);
+    INFO ("correlation between seeds = " << corr);
+    CHECK (std::abs (corr) < 0.5);
+}
+
+TEST_CASE ("Voices drift independently with Slop and are exact without it", "[vintage][slop][voice]")
+{
+    // Six voices prepared exactly as SynthEngine does (seed per voice index).
+    auto voiceCents = [] (float slop) {
+        std::vector<double> out;
+        for (int v = 0; v < SynthEngine::kNumVoices; ++v)
+        {
+            Voice voice;
+            voice.prepare (48000.0, 0x1234u + 7919u * (uint32_t) v);
+            SynthParams p;
+            p.slop = slop;
+            p.lpfCutoffHz = 20000.0f;
+            p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.1f };
+            voice.start (57, 1.0f, 1);
+            std::vector<float> y (9600, 0.0f);
+            voice.render (p, y.data(), 9600);
+            std::fill (y.begin(), y.end(), 0.0f);
+            voice.render (p, y.data(), 9600); // 0.2 s window: drift ~constant within it
+            out.push_back (cents (estimateFrequency (y, 48000.0), midiToHz (57)));
+        }
+        return out;
+    };
+    auto spread = [] (const std::vector<double>& c) {
+        double m = 0, s = 0;
+        for (double x : c) m += x;
+        m /= (double) c.size();
+        for (double x : c) s += (x - m) * (x - m);
+        return std::sqrt (s / (double) c.size());
+    };
+    const auto withSlop = voiceCents (1.0f), without = voiceCents (0.0f);
+    INFO ("spread with slop=" << spread (withSlop) << " cents");
+    CHECK (spread (withSlop) > 2.0);
+    for (double c : without)
+        CHECK (std::abs (c) < 0.05); // vintage off and slop 0: exact tuning
 }

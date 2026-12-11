@@ -78,6 +78,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     addBool (pid::pmDestPw1, "Poly Mod Dest PW 1");
     addBool (pid::pmDestLpf, "Poly Mod Dest LP Filter");
     addBool (pid::pmDestHpf, "Poly Mod Dest HP Filter");
+
+    layout.add (makeFloat (pid::slop, "Slop", NormalisableRange<float> (0.0f, 1.0f), 0.0f));
     return layout;
 }
 
@@ -91,7 +93,7 @@ ParameterSnapshot::ParameterSnapshot (juce::AudioProcessorValueTreeState& s)
       as (raw (s, pid::aenvS)), ar (raw (s, pid::aenvR)), vol (raw (s, pid::masterVolume)),
       sync (raw (s, pid::osc1Sync)), pmEnv (raw (s, pid::pmFenvAmt)), pmOsc2 (raw (s, pid::pmOsc2Amt)),
       pmFreq1 (raw (s, pid::pmDestFreq1)), pmShape1 (raw (s, pid::pmDestShape1)), pmPw1 (raw (s, pid::pmDestPw1)),
-      pmLpf (raw (s, pid::pmDestLpf)), pmHpf (raw (s, pid::pmDestHpf))
+      pmLpf (raw (s, pid::pmDestLpf)), pmHpf (raw (s, pid::pmDestHpf)), slop (raw (s, pid::slop))
 {
 }
 
@@ -122,6 +124,7 @@ dsp::SynthParams ParameterSnapshot::read (float pitchBendSemis) const noexcept
     p.polyMod.toPw1 = pmPw1->load() >= 0.5f;
     p.polyMod.toLpf = pmLpf->load() >= 0.5f;
     p.polyMod.toHpf = pmHpf->load() >= 0.5f;
+    p.slop = slop->load();
     p.pitchBendSemis = pitchBendSemis;
     return p;
 }
