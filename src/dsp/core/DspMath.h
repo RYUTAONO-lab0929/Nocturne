@@ -47,6 +47,7 @@ public:
         return current;
     }
     float value() const noexcept { return current; }
+    float getTarget() const noexcept { return target; }
 
 private:
     float coeff = 1.0f, current = 0.0f, target = 0.0f;

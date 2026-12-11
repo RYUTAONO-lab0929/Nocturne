@@ -39,6 +39,7 @@ inline constexpr const char* aenvD = "aenv_decay";
 inline constexpr const char* aenvS = "aenv_sustain";
 inline constexpr const char* aenvR = "aenv_release";
 inline constexpr const char* masterVolume = "master_volume";
+inline constexpr const char* osc1Sync = "osc1_sync"; // added v1 (NOC-DSP-OSC-002)
 } // namespace pid
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
@@ -54,6 +55,6 @@ private:
     struct Osc { std::atomic<float>* freq; std::atomic<float>* fine; std::atomic<float>* shape; std::atomic<float>* pw; std::atomic<float>* level; };
     Osc o1, o2;
     std::atomic<float> *sub, *noise, *cut, *res, *envAmt, *key, *hpCut, *hpRes;
-    std::atomic<float> *fa, *fd, *fs, *fr, *aa, *ad, *as, *ar, *vol;
+    std::atomic<float> *fa, *fd, *fs, *fr, *aa, *ad, *as, *ar, *vol, *sync;
 };
 } // namespace nocturne

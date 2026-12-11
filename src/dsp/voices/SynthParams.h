@@ -19,7 +19,8 @@ struct SynthParams
 {
     OscParams osc1;
     OscParams osc2 { 0.0f, 0.0f, 0.5f, 0.5f, 0.0f };
-    float subLevel = 0.0f;   // sub-oscillator (1 octave below osc1, square), 0..1
+    bool osc1Sync = false;   // hard sync: Osc 1 (slave) reset by Osc 2 (master), OM p.19
+    float subLevel = 0.0f;   // sub-oscillator (triangle, 1 octave below osc1), 0..1
     float noiseLevel = 0.0f; // white noise, 0..1
 
     float lpfCutoffHz = 8000.0f;

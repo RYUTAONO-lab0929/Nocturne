@@ -66,6 +66,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     addEnv (pid::aenvA, pid::aenvD, pid::aenvS, pid::aenvR, "Amp Env", 1.0f);
 
     layout.add (makeFloat (pid::masterVolume, "Master Volume", NormalisableRange<float> (0.0f, 1.0f), 0.7f));
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { pid::osc1Sync, kVersion }, "Osc 1 Sync", false));
     return layout;
 }
 
@@ -76,7 +77,8 @@ ParameterSnapshot::ParameterSnapshot (juce::AudioProcessorValueTreeState& s)
       res (raw (s, pid::lpfRes)), envAmt (raw (s, pid::lpfEnvAmt)), key (raw (s, pid::lpfKeyTrack)),
       hpCut (raw (s, pid::hpfCutoff)), hpRes (raw (s, pid::hpfRes)), fa (raw (s, pid::fenvA)), fd (raw (s, pid::fenvD)),
       fs (raw (s, pid::fenvS)), fr (raw (s, pid::fenvR)), aa (raw (s, pid::aenvA)), ad (raw (s, pid::aenvD)),
-      as (raw (s, pid::aenvS)), ar (raw (s, pid::aenvR)), vol (raw (s, pid::masterVolume))
+      as (raw (s, pid::aenvS)), ar (raw (s, pid::aenvR)), vol (raw (s, pid::masterVolume)),
+      sync (raw (s, pid::osc1Sync))
 {
 }
 
@@ -99,6 +101,7 @@ dsp::SynthParams ParameterSnapshot::read (float pitchBendSemis) const noexcept
     p.filterEnv = { fa->load(), fd->load(), fs->load(), fr->load() };
     p.ampEnv = { aa->load(), ad->load(), as->load(), ar->load() };
     p.masterVolume = vol->load();
+    p.osc1Sync = sync->load() >= 0.5f;
     p.pitchBendSemis = pitchBendSemis;
     return p;
 }

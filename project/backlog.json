@@ -93,7 +93,7 @@
       "deps": [
         "NOC-INFRA-001"
       ],
-      "status": "ready",
+      "status": "done",
       "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
       "goal": "Automate configure/build/test on macOS arm64 runners, with actions pinned by SHA.",
       "refs": [
@@ -117,7 +117,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "issue": 3
+      "issue": 3,
+      "verification": "Merged in PR #73 (squash 781617f). CI run 48890468862 on macos-15-arm64: DSP 14/14 + ASan/UBSan 14/14 passed; VST3/AU/Standalone verified arm64 via lipo; pluginval strictness 10 SUCCESS; render smoke test passed. Independent review CHANGES_REQUESTED → 7 findings fixed before merge."
     },
     {
       "id": "NOC-INFRA-003",
@@ -132,7 +133,7 @@
       "deps": [
         "NOC-INFRA-001"
       ],
-      "status": "ready",
+      "status": "done",
       "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
       "goal": "Idempotent scripts with clear error messages; no sudo.",
       "refs": [
@@ -154,7 +155,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "issue": 4
+      "issue": 4,
+      "verification": "Merged in PR #73 (squash 781617f). CI run 48890468862 on macos-15-arm64: DSP 14/14 + ASan/UBSan 14/14 passed; VST3/AU/Standalone verified arm64 via lipo; pluginval strictness 10 SUCCESS; render smoke test passed. Independent review CHANGES_REQUESTED → 7 findings fixed before merge."
     },
     {
       "id": "NOC-INFRA-004",
