@@ -17,6 +17,12 @@ public:
     static constexpr float kEnvOctaves = 7.0f;      // full-scale filter envelope range
     static constexpr double kSmoothSeconds = 0.005; // de-zipper time (NOC-DSP-SMOOTH-001)
 
+    // Poly Mod full-scale depths (INFERRED, not documented; calibrate in M10).
+    static constexpr double kPolyModFreqOctaves = 4.0;   // Freq 1: +-4 octaves, exponential
+    static constexpr float kPolyModShapeUnits = 1.0f;    // Shape 1: +-full shape range
+    static constexpr float kPolyModPwUnits = 0.45f;      // PW 1: +-0.45 duty cycle
+    static constexpr double kPolyModFilterOctaves = 7.0; // LPF / HPF cutoff: +-7 octaves
+
     void prepare (double sr, uint32_t seed) noexcept
     {
         sampleRate = sr;
@@ -88,7 +94,6 @@ public:
         const double baseNote = static_cast<double> (note) + p.pitchBendSemis;
         const double f1 = midiToHz (baseNote + p.osc1.semitones + p.osc1.fineCents * 0.01);
         const double f2 = midiToHz (baseNote + p.osc2.semitones + p.osc2.fineCents * 0.01);
-        const double dt1 = clamp (f1 / sampleRate, 0.0, 0.49);
         const double keyOct = (note - 60) / 12.0 * p.lpfKeyTrack;
 
         for (int i = 0; i < n; ++i)
@@ -103,12 +108,26 @@ public:
             const float res = smooth[kRes].next();
             const float hpLog2 = smooth[kHpfLog2].next(), hpRes = smooth[kHpfRes].next();
             const float envAmt = smooth[kEnvAmt].next();
+            const float pmEnv = smooth[kPmEnv].next(), pmOsc2 = smooth[kPmOsc2].next();
 
-            // Master first so its wrap can reset the slave on the next sample.
+            // Master first: its output is a Poly Mod source and its wrap can
+            // reset the slave on the next sample.
             const float o2 = osc2.process (f2, sh2, pw2);
-            const float o1 = osc1.process (f1, sh1, pw1, pendingSync);
+
+            // Poly Mod: per-voice, per-sample (audio-rate). Oversampling of the
+            // audio-rate path is tracked in NOC-DSP-OSC-006.
+            const float pm = pmEnv * fe + pmOsc2 * o2;
+            const auto& route = p.polyMod;
+            const double f1Mod = route.toFreq1 ? f1 * std::exp2 (kPolyModFreqOctaves * pm) : f1;
+            const float sh1Mod = route.toShape1 ? clamp (sh1 + kPolyModShapeUnits * pm, 0.0f, 1.0f) : sh1;
+            const float pw1Mod = route.toPw1 ? clamp (pw1 + kPolyModPwUnits * pm, 0.02f, 0.98f) : pw1;
+            const double lpfPm = route.toLpf ? kPolyModFilterOctaves * pm : 0.0;
+            const double hpfPm = route.toHpf ? kPolyModFilterOctaves * pm : 0.0;
+
+            const float o1 = osc1.process (f1Mod, sh1Mod, pw1Mod, pendingSync);
             pendingSync = p.osc1Sync ? osc2.getWrapFraction() : -1.0;
 
+            const double dt1 = clamp (f1Mod / sampleRate, 0.0, 0.49);
             double ph1 = osc1.getPhase() - dt1; // phase used for this sample
             ph1 -= std::floor (ph1);
             const float s = sub.process (ph1, dt1, osc1.getWrapFraction(), osc1.getLastSyncFraction(),
@@ -122,17 +141,17 @@ public:
             // this with a justified mixer model.
             mix *= 0.5f;
 
-            const double cutOct = keyOct + envAmt * kEnvOctaves * fe;
+            const double cutOct = keyOct + envAmt * kEnvOctaves * fe + lpfPm;
             const double cutoff = std::exp2 (static_cast<double> (cutLog2) + cutOct);
             float y = lpf.process (mix, cutoff, res);
-            y = hpf.process (y, std::exp2 (static_cast<double> (hpLog2)), hpRes);
+            y = hpf.process (y, std::exp2 (static_cast<double> (hpLog2) + hpfPm), hpRes);
 
             out[i] += sanitize (y * ae * velocityGain());
         }
     }
 
 private:
-    enum SmoothIndex { kLevel1, kLevel2, kShape1, kShape2, kPw1, kPw2, kSub, kNoise, kCutoffLog2, kRes, kHpfLog2, kHpfRes, kEnvAmt, kNumSmooth };
+    enum SmoothIndex { kLevel1, kLevel2, kShape1, kShape2, kPw1, kPw2, kSub, kNoise, kCutoffLog2, kRes, kHpfLog2, kHpfRes, kEnvAmt, kPmEnv, kPmOsc2, kNumSmooth };
 
     void setSmootherTargets (const SynthParams& p) noexcept
     {
@@ -140,7 +159,7 @@ private:
                                       p.osc2.pulseWidth, p.subLevel, p.noiseLevel,
                                       static_cast<float> (std::log2 (std::max (p.lpfCutoffHz, 1.0f))), p.lpfResonance,
                                       static_cast<float> (std::log2 (std::max (p.hpfCutoffHz, 1.0f))), p.hpfResonance,
-                                      p.lpfEnvAmount };
+                                      p.lpfEnvAmount, p.polyMod.filterEnvAmount, p.polyMod.osc2Amount };
         for (int i = 0; i < kNumSmooth; ++i)
         {
             smooth[i].setTarget (t[i]);

@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <complex>
+#include <functional>
 #include <vector>
 
 #include "dsp/envelopes/AdsrEnvelope.h"
@@ -538,4 +539,140 @@ TEST_CASE ("Engine sync flag changes the spectrum", "[voice][sync]")
     INFO ("synced=" << synced << " free=" << free);
     CHECK (synced < 0.01); // locked to the master (Osc 2 at note pitch)
     CHECK (free > 0.1);    // unsynced Osc 1 at +7.3 st is inharmonic to the note
+}
+
+namespace
+{
+// Renders one note through the engine with only Osc 1 audible (Osc 2 still runs as modulator).
+std::vector<float> renderPolyMod (const std::function<void (SynthParams&)>& setup, int note = 57, size_t n = 16384)
+{
+    SynthEngine e;
+    e.prepare (48000.0, (int) n);
+    SynthParams p;
+    p.osc1.level = 1.0f;
+    p.osc2.level = 0.0f;
+    p.lpfCutoffHz = 20000.0f;
+    p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.1f };
+    p.filterEnv = { 0.0005f, 0.001f, 1.0f, 0.1f }; // filter env sits at 1.0
+    p.masterVolume = 1.0f;
+    setup (p);
+    e.setParams (p);
+    e.noteOn (note, 1.0f);
+    std::vector<float> l (n), r (n);
+    e.render (l.data(), r.data(), (int) n);
+    return std::vector<float> (l.begin() + 4096, l.end()); // skip attack
+}
+} // namespace
+
+TEST_CASE ("Poly Mod Filter Env -> Freq 1 shifts pitch by the inferred depth", "[polymod]")
+{
+    for (float amt : { 0.25f, -0.25f })
+    {
+        const auto y = renderPolyMod ([&] (SynthParams& p) {
+            p.polyMod.filterEnvAmount = amt;
+            p.polyMod.toFreq1 = true;
+        });
+        // env = 1 at sustain; 0.25 * 4 octaves = +-1 octave
+        const double expected = midiToHz (57) * std::exp2 (4.0 * amt);
+        INFO ("amt=" << amt);
+        CHECK (std::abs (cents (estimateFrequency (y, 48000.0), expected)) < 1.0);
+    }
+}
+
+TEST_CASE ("Poly Mod Osc 2 -> Freq 1 produces FM sidebands only when routed", "[polymod][fm]")
+{
+    auto sideband = [] (bool routed) {
+        const auto y = renderPolyMod ([&] (SynthParams& p) {
+            p.osc1.shape = 0.0f; // triangle carrier: weak harmonics, sidebands easy to see
+            p.osc2.shape = 0.0f;
+            p.osc2.semitones = 7.0f;
+            p.polyMod.osc2Amount = 0.1f;
+            p.polyMod.toFreq1 = routed;
+        });
+        const double fc = midiToHz (57), fm = midiToHz (64);
+        return binMagnitude (y, 48000.0, fc + fm) / binMagnitude (y, 48000.0, fc);
+    };
+    const double on = sideband (true), off = sideband (false);
+    INFO ("sideband/carrier on=" << on << " off=" << off);
+    CHECK (on > 0.05);  // >= -26 dB sideband
+    CHECK (off < 0.005);
+}
+
+TEST_CASE ("Poly Mod -> PW 1 changes the pulse duty cycle", "[polymod]")
+{
+    auto evenRatio = [] (bool routed) {
+        const auto y = renderPolyMod ([&] (SynthParams& p) {
+            p.osc1.shape = 1.0f;
+            p.osc1.pulseWidth = 0.5f; // square: no even harmonics
+            p.polyMod.filterEnvAmount = 0.5f;
+            p.polyMod.toPw1 = routed;
+        });
+        const double f = midiToHz (57);
+        return binMagnitude (y, 48000.0, 2 * f) / binMagnitude (y, 48000.0, f);
+    };
+    const double on = evenRatio (true), off = evenRatio (false);
+    INFO ("h2/h1 on=" << on << " off=" << off);
+    CHECK (off < 0.01);
+    CHECK (on > 0.2); // PW 0.5 + 0.225 -> strong 2nd harmonic
+}
+
+TEST_CASE ("Poly Mod -> LP filter opens the cutoff", "[polymod][filter]")
+{
+    auto brightness = [] (bool routed) {
+        const auto y = renderPolyMod ([&] (SynthParams& p) {
+            p.lpfCutoffHz = 200.0f;
+            p.polyMod.filterEnvAmount = 0.5f; // +3.5 octaves
+            p.polyMod.toLpf = routed;
+        });
+        const double f = midiToHz (57);
+        return binMagnitude (y, 48000.0, 8 * f) / binMagnitude (y, 48000.0, f);
+    };
+    const double on = brightness (true), off = brightness (false);
+    INFO ("h8/h1 on=" << on << " off=" << off);
+    CHECK (on > 10.0 * off);
+}
+
+TEST_CASE ("Poly Mod -> HP filter raises the high-pass cutoff", "[polymod][filter]")
+{
+    auto fundamental = [] (bool routed) {
+        const auto y = renderPolyMod ([&] (SynthParams& p) {
+            p.hpfCutoffHz = 30.0f;
+            p.polyMod.filterEnvAmount = 1.0f; // +7 octaves -> ~3.8 kHz
+            p.polyMod.toHpf = routed;
+        });
+        return binMagnitude (y, 48000.0, midiToHz (57));
+    };
+    const double on = fundamental (true), off = fundamental (false);
+    INFO ("fundamental on=" << on << " off=" << off);
+    CHECK (on < 0.05 * off);
+}
+
+TEST_CASE ("Poly Mod amounts without destinations leave the sound bit-identical", "[polymod]")
+{
+    const auto plain = renderPolyMod ([] (SynthParams&) {});
+    const auto unrouted = renderPolyMod ([] (SynthParams& p) {
+        p.polyMod.filterEnvAmount = 1.0f;
+        p.polyMod.osc2Amount = -1.0f;
+    });
+    REQUIRE (plain.size() == unrouted.size());
+    bool identical = true;
+    for (size_t i = 0; i < plain.size(); ++i)
+        identical &= plain[i] == unrouted[i];
+    CHECK (identical);
+}
+
+TEST_CASE ("Extreme Poly Mod stays finite and bounded", "[polymod][stress]")
+{
+    const auto y = renderPolyMod ([] (SynthParams& p) {
+        p.osc2.semitones = 24.0f;
+        p.osc1Sync = true;
+        p.subLevel = 1.0f;
+        p.lpfResonance = 1.0f;
+        p.polyMod = { 1.0f, 1.0f, true, true, true, true, true };
+    }, 100);
+    for (float v : y)
+    {
+        REQUIRE (std::isfinite (v));
+        REQUIRE (std::abs (v) < 4.0f);
+    }
 }

@@ -547,7 +547,7 @@
       "deps": [
         "NOC-DSP-OSC-001"
       ],
-      "status": "ready",
+      "status": "done",
       "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
       "goal": "Sync with sub-sample reset position and BLEP correction of the reset discontinuity.",
       "refs": [
@@ -570,7 +570,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "issue": 15
+      "issue": 15,
+      "verification": "Merged in PR #74. CI run 48894419333 (macos-15-arm64): 20/20 tests incl. ASan/UBSan, pluginval strictness 10 SUCCESS, render peak 0.698. Local measurements: sync alias ratio 0.00233 vs plain-reset 0.00518 vs naive 0.0701; sub under sync 0.000226 vs naive 0.00954; sub h3/h1 0.103 (ideal 0.111), pitch within 1 cent; smoothing step/ref ratio 0.29 at 0.5 ms, 0.9997 at 50 ms. Negative controls: disabling smoothing or the sub sync correction makes the respective tests fail. Independent review CHANGES_REQUESTED → 3 findings fixed."
     },
     {
       "id": "NOC-DSP-OSC-003",
@@ -585,7 +586,7 @@
       "deps": [
         "NOC-DSP-OSC-001"
       ],
-      "status": "ready",
+      "status": "done",
       "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
       "goal": "Current baseline sub is a pulse; the manual describes a triangle sub (OM p.21). Correct it.",
       "refs": [
@@ -607,7 +608,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "issue": 16
+      "issue": 16,
+      "verification": "Merged in PR #74. CI run 48894419333 (macos-15-arm64): 20/20 tests incl. ASan/UBSan, pluginval strictness 10 SUCCESS, render peak 0.698. Local measurements: sync alias ratio 0.00233 vs plain-reset 0.00518 vs naive 0.0701; sub under sync 0.000226 vs naive 0.00954; sub h3/h1 0.103 (ideal 0.111), pitch within 1 cent; smoothing step/ref ratio 0.29 at 0.5 ms, 0.9997 at 50 ms. Negative controls: disabling smoothing or the sub sync correction makes the respective tests fail. Independent review CHANGES_REQUESTED → 3 findings fixed."
     },
     {
       "id": "NOC-DSP-OSC-004",
@@ -772,7 +774,7 @@
       "deps": [
         "NOC-DSP-CORE-001"
       ],
-      "status": "ready",
+      "status": "done",
       "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
       "goal": "Remove zipper noise on automation.",
       "refs": [
@@ -793,7 +795,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "issue": 21
+      "issue": 21,
+      "verification": "Merged in PR #74. CI run 48894419333 (macos-15-arm64): 20/20 tests incl. ASan/UBSan, pluginval strictness 10 SUCCESS, render peak 0.698. Local measurements: sync alias ratio 0.00233 vs plain-reset 0.00518 vs naive 0.0701; sub under sync 0.000226 vs naive 0.00954; sub h3/h1 0.103 (ideal 0.111), pitch within 1 cent; smoothing step/ref ratio 0.29 at 0.5 ms, 0.9997 at 50 ms. Negative controls: disabling smoothing or the sub sync correction makes the respective tests fail. Independent review CHANGES_REQUESTED → 3 findings fixed."
     },
     {
       "id": "NOC-DSP-LPF-002",

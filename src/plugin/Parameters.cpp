@@ -67,6 +67,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 
     layout.add (makeFloat (pid::masterVolume, "Master Volume", NormalisableRange<float> (0.0f, 1.0f), 0.7f));
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { pid::osc1Sync, kVersion }, "Osc 1 Sync", false));
+
+    layout.add (makeFloat (pid::pmFenvAmt, "Poly Mod Filter Env", NormalisableRange<float> (-1.0f, 1.0f), 0.0f));
+    layout.add (makeFloat (pid::pmOsc2Amt, "Poly Mod Osc 2", NormalisableRange<float> (-1.0f, 1.0f), 0.0f));
+    auto addBool = [&] (const char* id, const char* name) {
+        layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { id, kVersion }, name, false));
+    };
+    addBool (pid::pmDestFreq1, "Poly Mod Dest Freq 1");
+    addBool (pid::pmDestShape1, "Poly Mod Dest Shape 1");
+    addBool (pid::pmDestPw1, "Poly Mod Dest PW 1");
+    addBool (pid::pmDestLpf, "Poly Mod Dest LP Filter");
+    addBool (pid::pmDestHpf, "Poly Mod Dest HP Filter");
     return layout;
 }
 
@@ -78,7 +89,9 @@ ParameterSnapshot::ParameterSnapshot (juce::AudioProcessorValueTreeState& s)
       hpCut (raw (s, pid::hpfCutoff)), hpRes (raw (s, pid::hpfRes)), fa (raw (s, pid::fenvA)), fd (raw (s, pid::fenvD)),
       fs (raw (s, pid::fenvS)), fr (raw (s, pid::fenvR)), aa (raw (s, pid::aenvA)), ad (raw (s, pid::aenvD)),
       as (raw (s, pid::aenvS)), ar (raw (s, pid::aenvR)), vol (raw (s, pid::masterVolume)),
-      sync (raw (s, pid::osc1Sync))
+      sync (raw (s, pid::osc1Sync)), pmEnv (raw (s, pid::pmFenvAmt)), pmOsc2 (raw (s, pid::pmOsc2Amt)),
+      pmFreq1 (raw (s, pid::pmDestFreq1)), pmShape1 (raw (s, pid::pmDestShape1)), pmPw1 (raw (s, pid::pmDestPw1)),
+      pmLpf (raw (s, pid::pmDestLpf)), pmHpf (raw (s, pid::pmDestHpf))
 {
 }
 
@@ -102,6 +115,13 @@ dsp::SynthParams ParameterSnapshot::read (float pitchBendSemis) const noexcept
     p.ampEnv = { aa->load(), ad->load(), as->load(), ar->load() };
     p.masterVolume = vol->load();
     p.osc1Sync = sync->load() >= 0.5f;
+    p.polyMod.filterEnvAmount = pmEnv->load();
+    p.polyMod.osc2Amount = pmOsc2->load();
+    p.polyMod.toFreq1 = pmFreq1->load() >= 0.5f;
+    p.polyMod.toShape1 = pmShape1->load() >= 0.5f;
+    p.polyMod.toPw1 = pmPw1->load() >= 0.5f;
+    p.polyMod.toLpf = pmLpf->load() >= 0.5f;
+    p.polyMod.toHpf = pmHpf->load() >= 0.5f;
     p.pitchBendSemis = pitchBendSemis;
     return p;
 }
