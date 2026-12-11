@@ -55,3 +55,8 @@ At instantiation (and optionally on program load), draw per-voice constants `v_i
 ### Test hooks
 - Seedable RNG per voice; `vintage_seed` exposed for reproducible golden-file tests.
 - Slop = 0 must produce bit-identical voices (except pan).
+
+## Nocturne implementation notes (NOC-VINT-001)
+- Standard Slop = candidate M1: one OU process per oscillator per voice (Osc 1 and Osc 2 independent, INFERRED), advanced every 32 samples with exact discretisation and linearly interpolated.
+- INFERRED constants: RMS detune = 25 cents × slop², correlation time 1 s. Starts from the stationary distribution. Seeds are derived from the voice index, so renders are reproducible.
+- slop = 0 gives exactly 0 cents (pitch path bypassed). Unison detune and Vintage mode (M3 static offsets) are NOC-VOICE-002 / NOC-VINT-002.

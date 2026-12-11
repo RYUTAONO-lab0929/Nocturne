@@ -7,6 +7,7 @@
 #include "../envelopes/AdsrEnvelope.h"
 #include "../filters/LadderLowpass.h"
 #include "../oscillators/VcoOscillator.h"
+#include "../vintage/SlopDrift.h"
 #include "SynthParams.h"
 
 namespace nocturne::dsp
@@ -15,7 +16,8 @@ class Voice
 {
 public:
     static constexpr float kEnvOctaves = 7.0f;      // full-scale filter envelope range
-    static constexpr double kSmoothSeconds = 0.005; // de-zipper time (NOC-DSP-SMOOTH-001)
+    static constexpr double kSmoothSeconds = 0.005;
+    static constexpr float kSlopOff = 1.0e-4f; // de-zipper time (NOC-DSP-SMOOTH-001)
 
     // Poly Mod full-scale depths (INFERRED, not documented; calibrate in M10).
     static constexpr double kPolyModFreqOctaves = 4.0;   // Freq 1: +-4 octaves, exponential
@@ -34,6 +36,8 @@ public:
         filterEnv.prepare (sr);
         ampEnv.prepare (sr);
         noise.seed (seed);
+        drift1.prepare (sr, seed * 747796405u + 11u); // independent drift per oscillator
+        drift2.prepare (sr, seed * 2891336453u + 17u);
         // Free-running VCOs: start each voice at a different, deterministic phase.
         Random r (seed * 2654435761u + 1u);
         osc1.setPhase (0.5 + 0.5 * r.nextBipolar());
@@ -92,8 +96,8 @@ public:
         ampEnv.setParams (p.ampEnv);
 
         const double baseNote = static_cast<double> (note) + p.pitchBendSemis;
-        const double f1 = midiToHz (baseNote + p.osc1.semitones + p.osc1.fineCents * 0.01);
-        const double f2 = midiToHz (baseNote + p.osc2.semitones + p.osc2.fineCents * 0.01);
+        const double f1Base = midiToHz (baseNote + p.osc1.semitones + p.osc1.fineCents * 0.01);
+        const double f2Base = midiToHz (baseNote + p.osc2.semitones + p.osc2.fineCents * 0.01);
         const double keyOct = (note - 60) / 12.0 * p.lpfKeyTrack;
 
         for (int i = 0; i < n; ++i)
@@ -109,6 +113,17 @@ public:
             const float hpLog2 = smooth[kHpfLog2].next(), hpRes = smooth[kHpfRes].next();
             const float envAmt = smooth[kEnvAmt].next();
             const float pmEnv = smooth[kPmEnv].next(), pmOsc2 = smooth[kPmOsc2].next();
+
+            // Slop: slow per-oscillator drift. Always advanced (keeps the process
+            // stationary); slop = 0 yields exactly 0 cents, i.e. bit-identical pitch.
+            // The exponential smoother only approaches 0 asymptotically, so a
+            // knob turned back to 0 is treated as off below kSlopOff (1e-4 ->
+            // at most 2.5e-7 cents RMS, inaudible), restoring the exact path.
+            const float slopRaw = smooth[kSlop].next();
+            const float slop = slopRaw > kSlopOff ? slopRaw : 0.0f;
+            const float c1 = drift1.next (slop), c2 = drift2.next (slop);
+            const double f1 = slop > 0.0f ? f1Base * std::exp2 (c1 / 1200.0) : f1Base;
+            const double f2 = slop > 0.0f ? f2Base * std::exp2 (c2 / 1200.0) : f2Base;
 
             // Master first: its output is a Poly Mod source and its wrap can
             // reset the slave on the next sample.
@@ -151,7 +166,7 @@ public:
     }
 
 private:
-    enum SmoothIndex { kLevel1, kLevel2, kShape1, kShape2, kPw1, kPw2, kSub, kNoise, kCutoffLog2, kRes, kHpfLog2, kHpfRes, kEnvAmt, kPmEnv, kPmOsc2, kNumSmooth };
+    enum SmoothIndex { kLevel1, kLevel2, kShape1, kShape2, kPw1, kPw2, kSub, kNoise, kCutoffLog2, kRes, kHpfLog2, kHpfRes, kEnvAmt, kPmEnv, kPmOsc2, kSlop, kNumSmooth };
 
     void setSmootherTargets (const SynthParams& p) noexcept
     {
@@ -159,7 +174,7 @@ private:
                                       p.osc2.pulseWidth, p.subLevel, p.noiseLevel,
                                       static_cast<float> (std::log2 (std::max (p.lpfCutoffHz, 1.0f))), p.lpfResonance,
                                       static_cast<float> (std::log2 (std::max (p.hpfCutoffHz, 1.0f))), p.hpfResonance,
-                                      p.lpfEnvAmount, p.polyMod.filterEnvAmount, p.polyMod.osc2Amount };
+                                      p.lpfEnvAmount, p.polyMod.filterEnvAmount, p.polyMod.osc2Amount, p.slop };
         for (int i = 0; i < kNumSmooth; ++i)
         {
             smooth[i].setTarget (t[i]);
@@ -178,6 +193,7 @@ private:
     SvfHighpass hpf;
     AdsrEnvelope filterEnv, ampEnv;
     Random noise;
+    SlopDrift drift1, drift2;
     Smoother smooth[kNumSmooth];
     bool smoothersPrimed = false;
     double pendingSync = -1.0;
