@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <complex>
+#include <algorithm>
 #include <functional>
 #include <vector>
 
@@ -675,4 +676,66 @@ TEST_CASE ("Extreme Poly Mod stays finite and bounded", "[polymod][stress]")
         REQUIRE (std::isfinite (v));
         REQUIRE (std::abs (v) < 4.0f);
     }
+}
+
+TEST_CASE ("Poly Mod -> Shape 1 morphs the waveform in the right direction", "[polymod]")
+{
+    auto h2ratio = [] (bool routed, float amt) {
+        const auto y = renderPolyMod ([&] (SynthParams& p) {
+            p.osc1.shape = 0.0f; // triangle: no even harmonics
+            p.polyMod.filterEnvAmount = amt;
+            p.polyMod.toShape1 = routed;
+        });
+        const double f = midiToHz (57);
+        return binMagnitude (y, 48000.0, 2 * f) / binMagnitude (y, 48000.0, f);
+    };
+    const double up = h2ratio (true, 0.5f), down = h2ratio (true, -0.5f), off = h2ratio (false, 0.5f);
+    INFO ("h2/h1 up=" << up << " down=" << down << " off=" << off);
+    CHECK (off < 0.01);
+    CHECK (down < 0.01); // negative amount clamps at triangle
+    CHECK (up > 0.3);    // +0.5 shape -> sawtooth (h2/h1 = 0.5)
+}
+
+TEST_CASE ("Poly Mod -> PW 1 direction follows the amount sign", "[polymod]")
+{
+    // The pulse is DC-compensated, so duty > 0.5 gives a short positive and a
+    // long negative excursion: max(y) < |min(y)|. Duty < 0.5 is the reverse.
+    auto asymmetry = [] (float amt) {
+        const auto y = renderPolyMod ([&] (SynthParams& p) {
+            p.osc1.shape = 1.0f;
+            p.osc1.pulseWidth = 0.5f;
+            p.polyMod.filterEnvAmount = amt;
+            p.polyMod.toPw1 = true;
+        });
+        const auto [mn, mx] = std::minmax_element (y.begin(), y.end());
+        return (double) *mx + (double) *mn; // > 0: positive side larger
+    };
+    const double wider = asymmetry (0.5f), narrower = asymmetry (-0.5f);
+    INFO ("max+min wider=" << wider << " narrower=" << narrower);
+    CHECK (wider < -0.1);
+    CHECK (narrower > 0.1);
+}
+
+TEST_CASE ("Sub oscillator follows Poly Mod Freq 1 cleanly", "[polymod][sub]")
+{
+    auto render = [] (bool modulated) {
+        return renderPolyMod ([&] (SynthParams& p) {
+            p.osc1.level = 0.0f;
+            p.subLevel = 1.0f;
+            if (modulated)
+            {
+                p.polyMod.filterEnvAmount = 0.25f; // +1 octave on Osc 1
+                p.polyMod.toFreq1 = true;
+            }
+            else
+                p.osc1.semitones = 12.0f; // same pitch without modulation
+        }, 81);
+    };
+    const auto mod = render (true), ref = render (false);
+    const double fSub = midiToHz (81 + 12) / 2.0;
+    const double rMod = inharmonicEnergyRatio (std::vector<float> (mod.begin(), mod.begin() + 4096), 48000.0, fSub);
+    const double rRef = inharmonicEnergyRatio (std::vector<float> (ref.begin(), ref.begin() + 4096), 48000.0, fSub);
+    INFO ("sub alias modulated=" << rMod << " reference=" << rRef);
+    CHECK (std::abs (cents (estimateFrequency (mod, 48000.0), fSub)) < 1.0);
+    CHECK (rMod < 2.0 * rRef + 1e-6); // modulation path must be as clean as a static pitch
 }
