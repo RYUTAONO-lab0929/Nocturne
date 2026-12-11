@@ -1,6 +1,8 @@
 // nocturne_render — offline render CLI for the JUCE-free engine.
 // Usage: nocturne_render <out.wav> [sampleRate] [chord|scale]
 // Writes 32-bit float stereo WAV. Used by tools/analysis and regression tests.
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -100,11 +102,27 @@ int main (int argc, char** argv)
             out[(size_t) (pos + i) * 2 + 1] = r[(size_t) i];
         }
     }
+    // Sanity gate: fail on non-finite, silent or clipping output so CI cannot pass on garbage.
+    double peak = 0.0;
+    for (float v : out)
+    {
+        if (! std::isfinite (v))
+        {
+            std::fprintf (stderr, "error: non-finite sample in render\n");
+            return 3;
+        }
+        peak = std::max (peak, (double) std::abs (v));
+    }
+    if (peak < 1.0e-3 || peak > 1.0)
+    {
+        std::fprintf (stderr, "error: render peak %.6f outside (0.001, 1.0]\n", peak);
+        return 3;
+    }
     if (! writeWav (argv[1], out, sr))
     {
         std::fprintf (stderr, "error: could not write %s\n", argv[1]);
         return 1;
     }
-    std::printf ("wrote %s (%u Hz, %d samples)\n", argv[1], sr, total);
+    std::printf ("wrote %s (%u Hz, %d samples, peak %.3f)\n", argv[1], sr, total, peak);
     return 0;
 }

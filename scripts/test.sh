@@ -7,5 +7,5 @@ for p in "${presets[@]}"; do
   info "Tests: $p"
   cmake --preset "$p" >/dev/null
   cmake --build --preset "$p"
-  ctest --preset "$p" || die "tests failed ($p)"
+  ctest --preset "$p" --no-tests=error || die "tests failed ($p)"
 done

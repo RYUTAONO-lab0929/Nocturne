@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   dsp-tests:
@@ -22,6 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
+          persist-credentials: false
       - name: Runner architecture
         run: uname -m && sw_vers
       - name: Install Ninja
@@ -37,6 +38,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
+          persist-credentials: false
       - name: Install Ninja
         run: brew install ninja
       - name: Build release
@@ -52,7 +54,7 @@ jobs:
       - name: pluginval (strictness 10, headless)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./scripts/validate.sh build/release/Nocturne_artefacts/Release/VST3/Nocturne.vst3 --skip-gui
+        run: ./scripts/validate.sh --skip-gui build/release/Nocturne_artefacts/Release/VST3/Nocturne.vst3
       - name: Render smoke test
         run: |
           cmake --build --preset release --target nocturne_render
