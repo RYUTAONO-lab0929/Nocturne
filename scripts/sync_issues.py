@@ -12,6 +12,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BACKLOG = ROOT / "project" / "backlog.json"
@@ -135,6 +136,7 @@ def main():
             t["issue"] = int(out.strip().rsplit("/", 1)[-1])
             by_task[t["id"]] = {"number": t["issue"], "state": "OPEN"}
             print(f"created #{t['issue']} {t['id']}")
+            time.sleep(2)  # stay under GitHub secondary rate limits
 
     for t in tasks:  # pass 2: refresh bodies (dependency links) and close finished tasks
         if not t.get("issue"):

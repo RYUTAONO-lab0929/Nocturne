@@ -37,7 +37,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0."
+      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0.",
+      "issue": 1
     },
     {
       "id": "NOC-INFRA-002",
@@ -76,7 +77,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0."
+      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0.",
+      "issue": 2
     },
     {
       "id": "NOC-CI-001",
@@ -114,7 +116,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 3
     },
     {
       "id": "NOC-INFRA-003",
@@ -150,7 +153,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 4
     },
     {
       "id": "NOC-INFRA-004",
@@ -183,7 +187,8 @@
       ],
       "risks": [
         "Publishing binaries linked with JUCE without AGPL compliance or a commercial licence violates the JUCE licence."
-      ]
+      ],
+      "issue": 5
     },
     {
       "id": "NOC-RES-001",
@@ -220,7 +225,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "verification": "Analog Research Agent read manual 2.1 (100 pp.) and addendum 1.6.7 (6 pp.); 14 files written; PARAMETER_MATRIX.csv verified: 107 rows, all 23 columns (104 DOCUMENTED, 1 INFERRED, 2 UNVERIFIED). Director spot-checked SIGNAL_FLOW.md and VINTAGE_MODEL.md."
+      "verification": "Analog Research Agent read manual 2.1 (100 pp.) and addendum 1.6.7 (6 pp.); 14 files written; PARAMETER_MATRIX.csv verified: 107 rows, all 23 columns (104 DOCUMENTED, 1 INFERRED, 2 UNVERIFIED). Director spot-checked SIGNAL_FLOW.md and VINTAGE_MODEL.md.",
+      "issue": 6
     },
     {
       "id": "NOC-RES-002",
@@ -254,7 +260,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 7
     },
     {
       "id": "NOC-RES-003",
@@ -287,7 +294,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 8
     },
     {
       "id": "NOC-DSP-CORE-001",
@@ -325,7 +333,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0."
+      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0.",
+      "issue": 9
     },
     {
       "id": "NOC-DSP-OSC-001",
@@ -363,7 +372,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0. Measured inharmonic energy ratio: saw 0.00335 vs naive 0.0933 (−14.4 dB); triangle 0.000254 vs naive 0.00233 (−9.6 dB)."
+      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0. Measured inharmonic energy ratio: saw 0.00335 vs naive 0.0933 (−14.4 dB); triangle 0.000254 vs naive 0.00233 (−9.6 dB).",
+      "issue": 10
     },
     {
       "id": "NOC-DSP-ENV-001",
@@ -402,7 +412,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0."
+      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0.",
+      "issue": 11
     },
     {
       "id": "NOC-DSP-LPF-001",
@@ -440,7 +451,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0."
+      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0.",
+      "issue": 12
     },
     {
       "id": "NOC-DSP-HPF-001",
@@ -477,7 +489,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0."
+      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0.",
+      "issue": 13
     },
     {
       "id": "NOC-DSP-VOICE-001",
@@ -516,7 +529,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0."
+      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0.",
+      "issue": 14
     },
     {
       "id": "NOC-DSP-OSC-002",
@@ -553,7 +567,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 15
     },
     {
       "id": "NOC-DSP-OSC-003",
@@ -589,7 +604,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 16
     },
     {
       "id": "NOC-DSP-OSC-004",
@@ -627,7 +643,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 17
     },
     {
       "id": "NOC-DSP-OSC-005",
@@ -663,7 +680,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 18
     },
     {
       "id": "NOC-DSP-MIX-001",
@@ -700,7 +718,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 19
     },
     {
       "id": "NOC-DSP-VCA-001",
@@ -735,7 +754,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 20
     },
     {
       "id": "NOC-DSP-SMOOTH-001",
@@ -770,7 +790,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 21
     },
     {
       "id": "NOC-DSP-LPF-002",
@@ -808,7 +829,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 22
     },
     {
       "id": "NOC-DSP-HPF-002",
@@ -841,7 +863,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 23
     },
     {
       "id": "NOC-DSP-OSC-006",
@@ -877,7 +900,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 24
     },
     {
       "id": "NOC-DSP-ENV-002",
@@ -912,7 +936,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 25
     },
     {
       "id": "NOC-DSP-DIST-001",
@@ -949,7 +974,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 26
     },
     {
       "id": "NOC-MOD-LFO-001",
@@ -985,7 +1011,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 27
     },
     {
       "id": "NOC-MOD-POLY-001",
@@ -1021,7 +1048,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 28
     },
     {
       "id": "NOC-MOD-EXP-001",
@@ -1056,7 +1084,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 29
     },
     {
       "id": "NOC-VINT-001",
@@ -1093,7 +1122,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 30
     },
     {
       "id": "NOC-VINT-002",
@@ -1129,7 +1159,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 31
     },
     {
       "id": "NOC-VOICE-002",
@@ -1163,7 +1194,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 32
     },
     {
       "id": "NOC-VOICE-003",
@@ -1196,7 +1228,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 33
     },
     {
       "id": "NOC-VOICE-004",
@@ -1231,7 +1264,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 34
     },
     {
       "id": "NOC-STEREO-001",
@@ -1264,7 +1298,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 35
     },
     {
       "id": "NOC-FX-001",
@@ -1298,7 +1333,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 36
     },
     {
       "id": "NOC-FX-BBD",
@@ -1335,7 +1371,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 37
     },
     {
       "id": "NOC-FX-DDL",
@@ -1372,7 +1409,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 38
     },
     {
       "id": "NOC-FX-CHO",
@@ -1409,7 +1447,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 39
     },
     {
       "id": "NOC-FX-PH",
@@ -1446,7 +1485,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 40
     },
     {
       "id": "NOC-FX-FL",
@@ -1483,7 +1523,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 41
     },
     {
       "id": "NOC-FX-RING",
@@ -1520,7 +1561,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 42
     },
     {
       "id": "NOC-FX-HALL",
@@ -1557,7 +1599,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 43
     },
     {
       "id": "NOC-FX-ROOM",
@@ -1594,7 +1637,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 44
     },
     {
       "id": "NOC-FX-PLATE",
@@ -1631,7 +1675,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 45
     },
     {
       "id": "NOC-FX-SPRING",
@@ -1668,7 +1713,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 46
     },
     {
       "id": "NOC-CLOCK-001",
@@ -1704,7 +1750,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 47
     },
     {
       "id": "NOC-SEQ-001",
@@ -1737,7 +1784,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 48
     },
     {
       "id": "NOC-SEQ-002",
@@ -1771,7 +1819,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 49
     },
     {
       "id": "NOC-GUI-001",
@@ -1805,7 +1854,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 50
     },
     {
       "id": "NOC-GUI-002",
@@ -1841,7 +1891,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 51
     },
     {
       "id": "NOC-GUI-003",
@@ -1877,7 +1928,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 52
     },
     {
       "id": "NOC-GUI-004",
@@ -1913,7 +1965,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 53
     },
     {
       "id": "NOC-GUI-005",
@@ -1951,7 +2004,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 54
     },
     {
       "id": "NOC-GUI-006",
@@ -1988,7 +2042,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 55
     },
     {
       "id": "NOC-GUI-007",
@@ -2024,7 +2079,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 56
     },
     {
       "id": "NOC-MIDI-001",
@@ -2057,7 +2113,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 57
     },
     {
       "id": "NOC-MIDI-002",
@@ -2090,7 +2147,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 58
     },
     {
       "id": "NOC-STATE-001",
@@ -2126,7 +2184,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 59
     },
     {
       "id": "NOC-PRESET-001",
@@ -2164,7 +2223,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 60
     },
     {
       "id": "NOC-QA-001",
@@ -2199,7 +2259,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 61
     },
     {
       "id": "NOC-QA-002",
@@ -2232,7 +2293,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 62
     },
     {
       "id": "NOC-PERF-001",
@@ -2265,7 +2327,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 63
     },
     {
       "id": "NOC-QA-003",
@@ -2298,7 +2361,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 64
     },
     {
       "id": "NOC-QA-004",
@@ -2331,7 +2395,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 65
     },
     {
       "id": "NOC-REL-001",
@@ -2368,7 +2433,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 66
     },
     {
       "id": "NOC-REL-002",
@@ -2402,7 +2468,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 67
     },
     {
       "id": "NOC-REL-003",
@@ -2438,7 +2505,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 68
     },
     {
       "id": "NOC-REL-004",
@@ -2469,7 +2537,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 69
     },
     {
       "id": "NOC-CAL-001",
@@ -2504,7 +2573,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 70
     },
     {
       "id": "NOC-CAL-002",
@@ -2537,7 +2607,8 @@
       ],
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
-      ]
+      ],
+      "issue": 71
     },
     {
       "id": "NOC-CAL-003",
@@ -2569,7 +2640,8 @@
       ],
       "risks": [
         "No hardware available"
-      ]
+      ],
+      "issue": 72
     }
   ]
 }
