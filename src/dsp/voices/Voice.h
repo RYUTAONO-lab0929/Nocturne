@@ -8,6 +8,7 @@
 #include "../filters/LadderLowpass.h"
 #include "../oscillators/VcoOscillator.h"
 #include "../vintage/SlopDrift.h"
+#include "../vintage/VintageSpread.h"
 #include "SynthParams.h"
 
 namespace nocturne::dsp
@@ -15,9 +16,11 @@ namespace nocturne::dsp
 class Voice
 {
 public:
+    const VintageSpread& getVintageSpread() const noexcept { return vintageSpread; }
+
     static constexpr float kEnvOctaves = 7.0f;      // full-scale filter envelope range
-    static constexpr double kSmoothSeconds = 0.005;
-    static constexpr float kSlopOff = 1.0e-4f; // de-zipper time (NOC-DSP-SMOOTH-001)
+    static constexpr double kSmoothSeconds = 0.005; // de-zipper time (NOC-DSP-SMOOTH-001)
+    static constexpr float kSlopOff = 1.0e-4f;      // smoothed slop below this counts as 0
 
     // Poly Mod full-scale depths (INFERRED, not documented; calibrate in M10).
     static constexpr double kPolyModFreqOctaves = 4.0;   // Freq 1: +-4 octaves, exponential
@@ -38,6 +41,7 @@ public:
         noise.seed (seed);
         drift1.prepare (sr, seed * 747796405u + 11u); // independent drift per oscillator
         drift2.prepare (sr, seed * 2891336453u + 17u);
+        vintageSpread.draw (seed * 1103515245u + 23u); // fixed per voice (component tolerances)
         // Free-running VCOs: start each voice at a different, deterministic phase.
         Random r (seed * 2654435761u + 1u);
         osc1.setPhase (0.5 + 0.5 * r.nextBipolar());
@@ -80,6 +84,7 @@ public:
     int getNote() const noexcept { return note; }
     uint64_t getStartTime() const noexcept { return startedAt; }
     float getAmpLevel() const noexcept { return ampEnv.getLevel(); }
+    float getFilterEnvLevel() const noexcept { return filterEnv.getLevel(); }
 
     /** Adds this voice's output into out[0..n). */
     void render (const SynthParams& p, float* out, int n) noexcept
@@ -92,8 +97,28 @@ public:
             return;
         }
 
-        filterEnv.setParams (p.filterEnv);
-        ampEnv.setParams (p.ampEnv);
+        // Vintage: per-voice envelope time spread (block rate; times are not smoothed).
+        // Envelope times are set once per block from the knob target; pitch,
+        // cutoff and gain below use the per-sample smoothed value. They differ
+        // only for the ~5 ms after a Slop move, which is inaudible.
+        const float vSlopBlock = p.vintage && p.slop > kSlopOff ? clamp (p.slop, 0.0f, 1.0f) : 0.0f;
+        if (vSlopBlock > 0.0f)
+        {
+            auto scaled = [&] (AdsrEnvelope::Params e, VintageSpread::Index a, VintageSpread::Index d,
+                               VintageSpread::Index r) {
+                e.attack = static_cast<float> (e.attack * vintageSpread.timeScale (a, vSlopBlock));
+                e.decay = static_cast<float> (e.decay * vintageSpread.timeScale (d, vSlopBlock));
+                e.release = static_cast<float> (e.release * vintageSpread.timeScale (r, vSlopBlock));
+                return e;
+            };
+            filterEnv.setParams (scaled (p.filterEnv, VintageSpread::kFA, VintageSpread::kFD, VintageSpread::kFR));
+            ampEnv.setParams (scaled (p.ampEnv, VintageSpread::kAA, VintageSpread::kAD, VintageSpread::kAR));
+        }
+        else
+        {
+            filterEnv.setParams (p.filterEnv);
+            ampEnv.setParams (p.ampEnv);
+        }
 
         const double baseNote = static_cast<double> (note) + p.pitchBendSemis;
         const double f1Base = midiToHz (baseNote + p.osc1.semitones + p.osc1.fineCents * 0.01);
@@ -121,7 +146,9 @@ public:
             // at most 2.5e-7 cents RMS, inaudible), restoring the exact path.
             const float slopRaw = smooth[kSlop].next();
             const float slop = slopRaw > kSlopOff ? slopRaw : 0.0f;
-            const float c1 = drift1.next (slop), c2 = drift2.next (slop);
+            const float vSlop = p.vintage ? slop : 0.0f; // Vintage spread follows the same knob
+            const double c1 = drift1.next (slop) + vintageSpread.pitchCents (VintageSpread::kOsc1, vSlop);
+            const double c2 = drift2.next (slop) + vintageSpread.pitchCents (VintageSpread::kOsc2, vSlop);
             const double f1 = slop > 0.0f ? f1Base * std::exp2 (c1 / 1200.0) : f1Base;
             const double f2 = slop > 0.0f ? f2Base * std::exp2 (c2 / 1200.0) : f2Base;
 
@@ -156,11 +183,21 @@ public:
             // this with a justified mixer model.
             mix *= 0.5f;
 
-            const double cutOct = keyOct + envAmt * kEnvOctaves * fe + lpfPm;
+            const double cutOct = keyOct + envAmt * kEnvOctaves * fe + lpfPm
+                                  + (vSlop > 0.0f ? vintageSpread.cutoffOctaves (vSlop) : 0.0);
             const double cutoff = std::exp2 (static_cast<double> (cutLog2) + cutOct);
             float y = lpf.process (mix, cutoff, res);
             y = hpf.process (y, std::exp2 (static_cast<double> (hpLog2) + hpfPm), hpRes);
 
+            if (vSlop > 0.0f)
+            {
+                if (vSlop != cachedGainSlop) // pow() only while the knob is moving
+                {
+                    cachedGainSlop = vSlop;
+                    cachedGain = static_cast<float> (vintageSpread.ampGain (vSlop));
+                }
+                y *= cachedGain;
+            }
             out[i] += sanitize (y * ae * velocityGain());
         }
     }
@@ -194,6 +231,8 @@ private:
     AdsrEnvelope filterEnv, ampEnv;
     Random noise;
     SlopDrift drift1, drift2;
+    VintageSpread vintageSpread;
+    float cachedGainSlop = -1.0f, cachedGain = 1.0f;
     Smoother smooth[kNumSmooth];
     bool smoothersPrimed = false;
     double pendingSync = -1.0;

@@ -13,6 +13,7 @@
 #include "dsp/filters/LadderLowpass.h"
 #include "dsp/oscillators/VcoOscillator.h"
 #include "dsp/vintage/SlopDrift.h"
+#include "dsp/vintage/VintageSpread.h"
 #include "dsp/voices/SynthEngine.h"
 
 using namespace nocturne::dsp;
@@ -893,5 +894,219 @@ TEST_CASE ("Slop 0 is exact tuning, also after turning the knob back down", "[vi
             INFO ("voice " << v << " osc2=" << osc2 << " never=" << never << " back=" << back);
             CHECK (std::abs (never) < 0.001);
             CHECK (std::abs (back) < 0.001);
+        }
+}
+
+namespace
+{
+// One voice exactly as SynthEngine seeds it, rendered with Vintage on/off.
+struct VintageRun
+{
+    std::vector<float> y;
+    double attackSeconds = 0.0; // time for the amp env to reach 0.5
+    VintageSpread spread;
+};
+
+VintageRun renderVintage (int voiceIndex, bool vintage, float slop, const std::function<void (SynthParams&)>& setup, int n,
+                          int note = 57)
+{
+    Voice voice;
+    voice.prepare (48000.0, 0x1234u + 7919u * (uint32_t) voiceIndex);
+    SynthParams p;
+    p.lpfCutoffHz = 20000.0f;
+    p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.1f };
+    setup (p);
+    p.vintage = vintage;
+    p.slop = slop;
+    voice.start (note, 1.0f, 1);
+    VintageRun run;
+    run.y.assign ((size_t) n, 0.0f);
+    bool crossed = false;
+    for (int i = 0; i < n; ++i)
+    {
+        voice.render (p, run.y.data() + i, 1);
+        if (! crossed && voice.getAmpLevel() >= 0.5f)
+        {
+            crossed = true;
+            run.attackSeconds = (i + 1) / 48000.0;
+        }
+    }
+    run.spread = voice.getVintageSpread();
+    return run;
+}
+
+double rmsOf (const std::vector<float>& x, size_t from)
+{
+    double acc = 0.0;
+    for (size_t i = from; i < x.size(); ++i)
+        acc += (double) x[i] * x[i];
+    return std::sqrt (acc / (double) (x.size() - from));
+}
+} // namespace
+
+TEST_CASE ("Vintage mode with Slop 0 is bit-identical to Vintage off", "[vintage][voice]")
+{
+    for (int v = 0; v < SynthEngine::kNumVoices; ++v)
+    {
+        auto setup = [] (SynthParams& p) { p.lpfCutoffHz = 1500.0f; p.ampEnv = { 0.05f, 0.2f, 0.6f, 0.2f }; };
+        CHECK (renderVintage (v, true, 0.0f, setup, 9600).y == renderVintage (v, false, 0.0f, setup, 9600).y);
+    }
+}
+
+TEST_CASE ("Vintage adds a static per-voice pitch offset on top of Slop drift", "[vintage][voice]")
+{
+    // Same seed -> same drift in both renders, so on-minus-off isolates the
+    // static Vintage offset, which must equal z * kPitchCents * slop.
+    std::vector<double> offsets;
+    for (int v = 0; v < SynthEngine::kNumVoices; ++v)
+        for (bool osc2 : { false, true })
+        {
+            auto setup = [osc2] (SynthParams& p) { p.osc1.level = osc2 ? 0.0f : 1.0f; p.osc2.level = osc2 ? 1.0f : 0.0f; };
+            for (float slop : { 1.0f, 0.5f })
+            {
+                const auto on = renderVintage (v, true, slop, setup, 19200);
+                const auto off = renderVintage (v, false, slop, setup, 19200);
+                const std::vector<float> wOn (on.y.begin() + 9600, on.y.end()), wOff (off.y.begin() + 9600, off.y.end());
+                const double diff = cents (estimateFrequency (wOn, 48000.0), estimateFrequency (wOff, 48000.0));
+                const double expected = on.spread.pitchCents (osc2 ? VintageSpread::kOsc2 : VintageSpread::kOsc1, slop);
+                INFO ("voice " << v << " osc2=" << osc2 << " slop=" << slop << " diff=" << diff << " expected=" << expected);
+                // The drift moves inside the window and the two tones cross zero at
+                // different instants, so the estimator sees slightly different
+                // averages: allow 0.4 cents (offsets themselves span +-12 cents).
+                CHECK (diff == Catch::Approx (expected).margin (0.4));
+                if (slop == 1.0f)
+                    offsets.push_back (expected);
+            }
+        }
+    double m = 0, s = 0;
+    for (double o : offsets) m += o;
+    m /= (double) offsets.size();
+    for (double o : offsets) s += (o - m) * (o - m);
+    s = std::sqrt (s / (double) offsets.size());
+    INFO ("spread of static offsets = " << s << " cents");
+    CHECK (s > 2.0); // voices really differ
+}
+
+TEST_CASE ("Vintage spreads filter cutoff, envelope time and VCA gain per voice", "[vintage][voice]")
+{
+    int cutoffChecked = 0;
+    for (int v = 0; v < SynthEngine::kNumVoices; ++v)
+    {
+        // VCA gain: triangle through an open filter, steady state.
+        auto gainSetup = [] (SynthParams& p) { p.osc1.shape = 0.0f; p.osc2.level = 0.0f; };
+        const auto gOn = renderVintage (v, true, 1.0f, gainSetup, 24000), gOff = renderVintage (v, false, 1.0f, gainSetup, 24000);
+        const double gainRatio = rmsOf (gOn.y, 4800) / rmsOf (gOff.y, 4800);
+        INFO ("voice " << v << " gain ratio=" << gainRatio << " expected=" << gOn.spread.ampGain (1.0f));
+        CHECK (gainRatio == Catch::Approx (gOn.spread.ampGain (1.0f)).epsilon (0.01));
+
+        // Amp attack time scales by exp(z * kEnvTimeLog).
+        auto envSetup = [] (SynthParams& p) { p.ampEnv = { 0.1f, 0.3f, 1.0f, 0.3f }; };
+        const auto eOn = renderVintage (v, true, 1.0f, envSetup, 24000), eOff = renderVintage (v, false, 1.0f, envSetup, 24000);
+        const double timeRatio = eOn.attackSeconds / eOff.attackSeconds;
+        INFO ("attack ratio=" << timeRatio << " expected=" << eOn.spread.timeScale (VintageSpread::kAA, 1.0f));
+        CHECK (timeRatio == Catch::Approx (eOn.spread.timeScale (VintageSpread::kAA, 1.0f)).epsilon (0.02));
+
+        // Cutoff: white noise (same seed in both renders, so pitch offsets do
+        // not matter) through a 1 kHz LPF. Noise power ~ cutoff, so after removing
+        // the VCA gain the power ratio must be 2^(z * kCutoffOctaves).
+        const double zc = eOn.spread.z[VintageSpread::kCutoff];
+        auto cutSetup = [] (SynthParams& p) {
+            p.osc1.level = 0.0f;
+            p.osc2.level = 0.0f;
+            p.noiseLevel = 1.0f;
+            p.lpfCutoffHz = 1000.0f;
+        };
+        const auto cOn = renderVintage (v, true, 1.0f, cutSetup, 48000), cOff = renderVintage (v, false, 1.0f, cutSetup, 48000);
+        const double powerRatio = std::pow (rmsOf (cOn.y, 4800) / (rmsOf (cOff.y, 4800) * cOn.spread.ampGain (1.0f)), 2.0);
+        const double expectedPower = std::exp2 (zc * VintageSpread::kCutoffOctaves);
+        INFO ("z_cutoff=" << zc << " power ratio=" << powerRatio << " expected=" << expectedPower);
+        CHECK (powerRatio == Catch::Approx (expectedPower).epsilon (0.03));
+        ++cutoffChecked;
+    }
+    CHECK (cutoffChecked == SynthEngine::kNumVoices);
+}
+
+TEST_CASE ("Envelope time changes apply to the stage in progress", "[env]")
+{
+    // Regression: the coefficient used to be latched at noteOn, so a voice's
+    // first note ignored the attack setting and knob moves were not heard
+    // until the next stage.
+    auto attackTime = [] (bool changeAfterNoteOn) {
+        AdsrEnvelope env;
+        env.prepare (48000.0);
+        AdsrEnvelope::Params slow { 0.2f, 0.3f, 1.0f, 0.3f };
+        env.setParams (changeAfterNoteOn ? AdsrEnvelope::Params {} : slow);
+        env.noteOn();
+        env.setParams (slow);
+        for (int i = 0; i < 48000; ++i)
+            if (env.process() >= 0.999f)
+                return (i + 1) / 48000.0;
+        return 1.0;
+    };
+    INFO ("set before=" << attackTime (false) << " set after noteOn=" << attackTime (true));
+    CHECK (attackTime (true) == Catch::Approx (attackTime (false)).epsilon (0.001));
+    CHECK (attackTime (true) == Catch::Approx (0.2).epsilon (0.01));
+}
+
+TEST_CASE ("Vintage spreads every stage of both envelopes independently", "[vintage][voice][env]")
+{
+    // For each envelope (filter, amp) and each time stage (A, D, R) the time to
+    // cross level 0.5 scales by exp(z_stage * kEnvTimeLog) with its own deviate.
+    struct Times { double a = 0, d = 0, r = 0; };
+    auto measure = [] (int v, bool vintage, bool filter) {
+        Voice voice;
+        voice.prepare (48000.0, 0x1234u + 7919u * (uint32_t) v);
+        SynthParams p;
+        p.vintage = vintage;
+        p.slop = 1.0f;
+        const AdsrEnvelope::Params decayToZero { 0.05f, 0.2f, 0.0f, 0.3f };
+        const AdsrEnvelope::Params holdFull { 0.05f, 0.2f, 1.0f, 0.3f };
+        auto level = [&] { return filter ? voice.getFilterEnvLevel() : voice.getAmpLevel(); };
+        float dummy = 0.0f;
+        Times t;
+        // Attack and decay: sustain 0 so the decay falls through 0.5.
+        (filter ? p.filterEnv : p.ampEnv) = decayToZero;
+        if (filter) p.ampEnv = holdFull; // keep the voice alive
+        voice.start (57, 1.0f, 1);
+        int peakAt = -1;
+        for (int i = 0; i < 48000 && t.d == 0.0; ++i)
+        {
+            voice.render (p, &dummy, 1);
+            if (t.a == 0.0 && level() >= 0.5f) t.a = (i + 1) / 48000.0;
+            if (peakAt < 0 && level() >= 1.0f) peakAt = i;
+            if (peakAt >= 0 && level() <= 0.5f) t.d = (i - peakAt) / 48000.0;
+        }
+        // Release: sustain full, note off, time to fall to 0.5.
+        voice.prepare (48000.0, 0x1234u + 7919u * (uint32_t) v);
+        p.filterEnv = p.ampEnv = holdFull;
+        voice.start (57, 1.0f, 1);
+        for (int i = 0; i < 24000; ++i) voice.render (p, &dummy, 1);
+        voice.release();
+        for (int i = 0; i < 96000 && t.r == 0.0; ++i)
+        {
+            voice.render (p, &dummy, 1);
+            if (level() <= 0.5f) t.r = (i + 1) / 48000.0;
+        }
+        return t;
+    };
+    using VS = VintageSpread;
+    for (int v = 0; v < SynthEngine::kNumVoices; ++v)
+        for (bool filter : { false, true })
+        {
+            const Times on = measure (v, true, filter), off = measure (v, false, filter);
+            Voice ref;
+            ref.prepare (48000.0, 0x1234u + 7919u * (uint32_t) v);
+            const auto& sp = ref.getVintageSpread();
+            const double ea = sp.timeScale (filter ? VS::kFA : VS::kAA, 1.0f);
+            const double ed = sp.timeScale (filter ? VS::kFD : VS::kAD, 1.0f);
+            const double er = sp.timeScale (filter ? VS::kFR : VS::kAR, 1.0f);
+            INFO ("voice " << v << (filter ? " filter" : " amp") << " A " << on.a / off.a << "/" << ea << " D "
+                           << on.d / off.d << "/" << ed << " R " << on.r / off.r << "/" << er);
+            REQUIRE (off.a > 0.0);
+            REQUIRE (off.d > 0.0);
+            REQUIRE (off.r > 0.0);
+            CHECK (on.a / off.a == Catch::Approx (ea).epsilon (0.01));
+            CHECK (on.d / off.d == Catch::Approx (ed).epsilon (0.01));
+            CHECK (on.r / off.r == Catch::Approx (er).epsilon (0.01));
         }
 }

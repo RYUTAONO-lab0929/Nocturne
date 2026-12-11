@@ -52,14 +52,7 @@ public:
     }
 
 private:
-    double gaussian() noexcept
-    {
-        // Box-Muller (control rate only, so the cost is negligible).
-        double u1 = 0.5 * (rng.nextBipolar() + 1.0);
-        const double u2 = 0.5 * (rng.nextBipolar() + 1.0);
-        u1 = std::max (u1, 1.0e-12);
-        return std::sqrt (-2.0 * std::log (u1)) * std::cos (kTwoPi * u2);
-    }
+    double gaussian() noexcept { return standardNormal (rng); }
 
     Random rng;
     double decay = 0.0, innovation = 1.0;

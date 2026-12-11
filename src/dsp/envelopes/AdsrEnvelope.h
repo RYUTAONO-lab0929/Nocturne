@@ -27,7 +27,23 @@ public:
     };
 
     void prepare (double sr) noexcept { sampleRate = sr; }
-    void setParams (const Params& p) noexcept { params = p; }
+    /** Time changes apply to the stage in progress too (knob moves are heard
+        immediately, and a voice's first note uses the current settings). */
+    void setParams (const Params& p) noexcept
+    {
+        const bool timesChanged = p.attack != params.attack || p.decay != params.decay || p.release != params.release;
+        params = p;
+        if (! timesChanged)
+            return;
+        switch (stage)
+        {
+            case Stage::attack: coeff = coeffFor (params.attack, kAttackTimeConstants); break;
+            case Stage::decay: coeff = coeffFor (params.decay, kDecayTimeConstants); break;
+            case Stage::release: coeff = coeffFor (params.release, kDecayTimeConstants); break;
+            case Stage::idle:
+            case Stage::sustain: break;
+        }
+    }
 
     void noteOn() noexcept
     {

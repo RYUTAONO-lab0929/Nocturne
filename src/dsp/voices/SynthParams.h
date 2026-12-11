@@ -30,6 +30,7 @@ struct SynthParams
         bool toFreq1 = false, toShape1 = false, toPw1 = false, toLpf = false, toHpf = false;
     } polyMod;
     float slop = 0.0f;       // 0..1, Slop knob (OM p.20); 0 = perfectly stable
+    bool vintage = false;    // Vintage mode (ADD p.5): global, Slop sets the voice spread
     float subLevel = 0.0f;   // sub-oscillator (triangle, 1 octave below osc1), 0..1
     float noiseLevel = 0.0f; // white noise, 0..1
 

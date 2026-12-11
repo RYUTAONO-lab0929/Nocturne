@@ -60,3 +60,11 @@ At instantiation (and optionally on program load), draw per-voice constants `v_i
 - Standard Slop = candidate M1: one OU process per oscillator per voice (Osc 1 and Osc 2 independent, INFERRED), advanced every 32 samples with exact discretisation and linearly interpolated.
 - INFERRED constants: RMS detune = 25 cents × slop², correlation time 1 s. Starts from the stationary distribution. Seeds are derived from the voice index, so renders are reproducible.
 - slop = 0 gives exactly 0 cents (pitch path bypassed). Unison detune and Vintage mode (M3 static offsets) are NOC-VOICE-002 / NOC-VINT-002.
+
+## Nocturne implementation notes (NOC-VINT-002)
+- Vintage mode = candidate M3 on top of M1: each voice draws fixed N(0,1) deviates once (seeded by voice index) for Osc 1 / Osc 2 pitch, LPF cutoff, filter-env A/D/R, amp-env A/D/R and VCA gain. Effective deviation = deviate × k × slop (linear in Slop).
+- INFERRED full-slop standard deviations: pitch 8 cents per oscillator, cutoff 0.15 octave, envelope times ×e^(0.15 z) (≈ ±16 %), VCA 0.75 dB. Static, not drifting (component tolerances).
+- Vintage on with Slop 0 is bit-identical to Vintage off. Not modelled yet: resonance spread, HPF spread, sustain-level spread, re-randomisation events.
+- Stored with the plug-in state (`vintage_mode`); the hardware keeps it as a global (storage UNVERIFIED).
+- The toggle is not smoothed: switching it while notes sound jumps pitch/cutoff/VCA by the voice's spread (VCA up to ~2 dB at full Slop). Accepted for a global setting, like changing it on the hardware; revisit if users report clicks.
+- Fixed while implementing: envelope time changes now apply to the stage in progress (previously latched at noteOn, so a fresh voice's first note used default times).

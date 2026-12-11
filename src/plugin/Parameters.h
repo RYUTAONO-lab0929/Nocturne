@@ -50,6 +50,7 @@ inline constexpr const char* pmDestPw1 = "polymod_dest_pw1";
 inline constexpr const char* pmDestLpf = "polymod_dest_lpf";
 inline constexpr const char* pmDestHpf = "polymod_dest_hpf";
 inline constexpr const char* slop = "slop";
+inline constexpr const char* vintageMode = "vintage_mode";
 } // namespace pid
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
@@ -66,6 +67,6 @@ private:
     Osc o1, o2;
     std::atomic<float> *sub, *noise, *cut, *res, *envAmt, *key, *hpCut, *hpRes;
     std::atomic<float> *fa, *fd, *fs, *fr, *aa, *ad, *as, *ar, *vol, *sync;
-    std::atomic<float> *pmEnv, *pmOsc2, *pmFreq1, *pmShape1, *pmPw1, *pmLpf, *pmHpf, *slop;
+    std::atomic<float> *pmEnv, *pmOsc2, *pmFreq1, *pmShape1, *pmPw1, *pmLpf, *pmHpf, *slop, *vintage;
 };
 } // namespace nocturne
