@@ -1,7 +1,9 @@
 // Nocturne parameter registry.
 // Parameter IDs are PERMANENT: never rename or reuse one. Saved projects and
-// DAW automation reference these strings. Add new parameters with a higher
-// version hint; record retired IDs in docs/specs/PARAMETER_ID_HISTORY.md.
+// DAW automation reference these strings. Version hint 1 covers every
+// parameter added before the first tagged release (none shipped yet); after
+// the first release, new parameters MUST use a higher version hint.
+// Record retired IDs in docs/specs/PARAMETER_ID_HISTORY.md.
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -39,6 +41,7 @@ inline constexpr const char* aenvD = "aenv_decay";
 inline constexpr const char* aenvS = "aenv_sustain";
 inline constexpr const char* aenvR = "aenv_release";
 inline constexpr const char* masterVolume = "master_volume";
+inline constexpr const char* osc1Sync = "osc1_sync"; // added v1 (NOC-DSP-OSC-002)
 } // namespace pid
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
@@ -54,6 +57,6 @@ private:
     struct Osc { std::atomic<float>* freq; std::atomic<float>* fine; std::atomic<float>* shape; std::atomic<float>* pw; std::atomic<float>* level; };
     Osc o1, o2;
     std::atomic<float> *sub, *noise, *cut, *res, *envAmt, *key, *hpCut, *hpRes;
-    std::atomic<float> *fa, *fd, *fs, *fr, *aa, *ad, *as, *ar, *vol;
+    std::atomic<float> *fa, *fd, *fs, *fr, *aa, *ad, *as, *ar, *vol, *sync;
 };
 } // namespace nocturne

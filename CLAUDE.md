@@ -14,7 +14,7 @@ cmake --preset asan && cmake --build --preset asan && ctest --preset asan       
 
 ## Hard rules (summary — MASTER_PLAN wins)
 - `src/dsp/` stays JUCE-free and allocation-free on the audio path.
-- Parameter IDs in `src/plugin/Parameters.h` are permanent. Never rename/reuse; bump version hint for new ones.
+- Parameter IDs in `src/plugin/Parameters.h` are permanent. Never rename/reuse. Hint 1 = everything before the first tagged release; bump the hint for parameters added after it.
 - Every feature needs a test that can fail. Never weaken a test to make it pass.
 - Tag claims DOCUMENTED / MEASURED / INFERRED / UNVERIFIED / UNSUPPORTED. No MEASURED data exists yet.
 - Never copy Sequential manual text, images, presets or firmware. Summaries + page refs only.

@@ -334,3 +334,208 @@ TEST_CASE ("Engine output is finite under extreme parameters at all sample rates
         }
     }
 }
+
+namespace
+{
+// Magnitude of the DFT bin nearest to f (Hann window).
+double binMagnitude (const std::vector<float>& x, double sr, double f)
+{
+    const size_t n = x.size();
+    const double k = std::round (f * (double) n / sr);
+    std::complex<double> acc = 0.0;
+    for (size_t i = 0; i < n; ++i)
+    {
+        const double hann = 0.5 - 0.5 * std::cos (2.0 * kPi * (double) i / (double) n);
+        acc += hann * x[i] * std::polar (1.0, -2.0 * kPi * k * (double) i / (double) n);
+    }
+    return std::abs (acc);
+}
+} // namespace
+
+TEST_CASE ("Hard sync: slave output is periodic at the master frequency", "[oscillator][sync]")
+{
+    const double sr = 48000.0;
+    const double fMaster = 220.0, fSlave = 220.0 * 2.37;
+    VcoOscillator master, slave;
+    master.prepare (sr);
+    slave.prepare (sr);
+    const size_t n = 8192;
+    std::vector<float> y (n);
+    double sync = -1.0;
+    for (size_t i = 0; i < n; ++i)
+    {
+        master.process (fMaster, 0.5f, 0.5f);
+        y[i] = slave.process (fSlave, 0.5f, 0.5f, sync);
+        sync = master.getWrapFraction();
+    }
+    // With sync, energy sits on harmonics of the MASTER; without it, the slave's own pitch dominates.
+    const double r = inharmonicEnergyRatio (y, sr, fMaster);
+    INFO ("inharmonic ratio vs master = " << r);
+    CHECK (r < 0.01);
+}
+
+TEST_CASE ("Hard sync is band-limited: far less aliasing than a naive synced saw", "[oscillator][sync][aliasing]")
+{
+    const double sr = 48000.0;
+    const double fMaster = 1000.0 * 1.0137, fSlave = fMaster * 2.71;
+    const size_t n = 4096;
+    VcoOscillator master, slave, plainMaster, plainSlave;
+    for (auto* o : { &master, &slave, &plainMaster, &plainSlave })
+        o->prepare (sr);
+    std::vector<float> bl (n), plain (n), naive (n);
+    double sync = -1.0, plainSync = -1.0, pm = 0.0, ps = 0.0;
+    for (size_t i = 0; i < n; ++i)
+    {
+        master.process (fMaster, 0.5f, 0.5f);
+        bl[i] = slave.process (fSlave, 0.5f, 0.5f, sync);
+        sync = master.getWrapFraction();
+
+        // "Plain reset" reference: phase reset only, relying on the per-waveform
+        // BLEP alone (no two-sided sync correction). The real code must beat it.
+        plainMaster.process (fMaster, 0.5f, 0.5f);
+        if (plainSync >= 0.0)
+            plainSlave.setPhase (plainSync * fSlave / sr);
+        plain[i] = plainSlave.process (fSlave, 0.5f, 0.5f);
+        plainSync = plainMaster.getWrapFraction();
+
+        naive[i] = (float) (2.0 * ps - 1.0);
+        pm += fMaster / sr;
+        ps += fSlave / sr;
+        if (pm >= 1.0) { pm -= 1.0; ps = pm * fSlave / fMaster; }
+        ps -= std::floor (ps);
+    }
+    const double rBl = inharmonicEnergyRatio (bl, sr, fMaster);
+    const double rPlain = inharmonicEnergyRatio (plain, sr, fMaster);
+    const double rNaive = inharmonicEnergyRatio (naive, sr, fMaster);
+    INFO ("sync blep=" << rBl << " plain-reset=" << rPlain << " naive=" << rNaive);
+    CHECK (rBl < rNaive * 0.25); // >= 6 dB below a naive synced saw
+    CHECK (rBl < rPlain * 0.6);  // the two-sided correction itself must help (>= 2.2 dB)
+}
+
+TEST_CASE ("Sub oscillator stays band-limited when Osc 1 is hard-synced", "[oscillator][sub][sync]")
+{
+    const double sr = 48000.0;
+    const double fMaster = 1000.0 * 1.0137, fSlave = fMaster * 2.37;
+    const size_t n = 8192;
+    VcoOscillator master, slave;
+    SubOscillator sub;
+    master.prepare (sr);
+    slave.prepare (sr);
+    sub.reset();
+    std::vector<float> bl (n), naive (n);
+    double sync = -1.0, pm = 0.0, ps = 0.0;
+    bool flip = false;
+    const double dtS = fSlave / sr;
+    auto tri = [] (double p) { return p < 0.5 ? 4.0 * p - 1.0 : 3.0 - 4.0 * p; };
+    for (size_t i = 0; i < n; ++i)
+    {
+        master.process (fMaster, 0.5f, 0.5f);
+        slave.process (fSlave, 0.5f, 0.5f, sync);
+        double ph = slave.getPhase() - dtS;
+        ph -= std::floor (ph);
+        bl[i] = sub.process (ph, dtS, slave.getWrapFraction(), slave.getLastSyncFraction(), slave.getLastSyncPhaseBefore());
+        sync = master.getWrapFraction();
+
+        // Naive reference: the divider toggles on every slave reset or wrap.
+        naive[i] = (float) tri (0.5 * ((flip ? 1.0 : 0.0) + ps));
+        pm += fMaster / sr;
+        ps += dtS;
+        if (pm >= 1.0) { pm -= 1.0; ps = pm * fSlave / fMaster; flip = ! flip; }
+        else if (ps >= 1.0) { ps -= 1.0; flip = ! flip; }
+    }
+    // Both signals repeat every two master periods.
+    const double rBl = inharmonicEnergyRatio (bl, sr, fMaster * 0.5);
+    const double rNaive = inharmonicEnergyRatio (naive, sr, fMaster * 0.5);
+    INFO ("sub under sync blep=" << rBl << " naive=" << rNaive);
+    CHECK (rBl < rNaive * 0.25);
+}
+
+TEST_CASE ("Sub oscillator is a triangle one octave below Osc 1", "[oscillator][sub]")
+{
+    const double sr = 48000.0, f = 440.0 * 1.0137;
+    VcoOscillator osc;
+    SubOscillator sub;
+    osc.prepare (sr);
+    sub.reset();
+    osc.setPhase (0.0);
+    const size_t n = 16384;
+    std::vector<float> y (n);
+    const double dt = f / sr;
+    for (size_t i = 0; i < n; ++i)
+    {
+        osc.process (f, 0.5f, 0.5f);
+        double ph = osc.getPhase() - dt;
+        ph -= std::floor (ph);
+        y[i] = sub.process (ph, dt, osc.getWrapFraction());
+    }
+    const double fs = f / 2.0;
+    CHECK (std::abs (cents (estimateFrequency (y, sr), fs)) < 1.0);
+    const double h1 = binMagnitude (y, sr, fs), h2 = binMagnitude (y, sr, 2 * fs), h3 = binMagnitude (y, sr, 3 * fs);
+    INFO ("h1=" << h1 << " h2=" << h2 << " h3=" << h3);
+    CHECK (h2 / h1 < 0.01);                                  // no even harmonics
+    CHECK (h3 / h1 == Catch::Approx (1.0 / 9.0).epsilon (0.15)); // triangle: 1/n^2
+}
+
+TEST_CASE ("Parameter changes are smoothed (no zipper steps)", "[voice][smoothing]")
+{
+    // Render the same note twice: once with Osc 1 level stepping 0 -> 1 at the
+    // block boundary, once with level 1 throughout. The ratio step/reference
+    // must ramp (5 ms de-zipper) instead of jumping to 1 immediately.
+    auto render = [] (bool step) {
+        SynthEngine e;
+        e.prepare (48000.0, 4800);
+        SynthParams p;
+        p.osc1.level = step ? 0.0f : 1.0f;
+        p.osc1.shape = 0.5f;
+        p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.1f };
+        p.lpfCutoffHz = 20000.0f;
+        p.masterVolume = 1.0f;
+        e.setParams (p);
+        e.noteOn (45, 1.0f);
+        std::vector<float> l (4800), r (4800);
+        e.render (l.data(), r.data(), 4800);
+        p.osc1.level = 1.0f;
+        e.setParams (p);
+        e.render (l.data(), r.data(), 4800);
+        return l;
+    };
+    const auto stepped = render (true), reference = render (false);
+    auto meanRatio = [&] (size_t a, size_t b) {
+        double sum = 0.0;
+        int count = 0;
+        for (size_t i = a; i < b; ++i)
+            if (std::abs (reference[i]) > 0.05f)
+            {
+                sum += stepped[i] / reference[i];
+                ++count;
+            }
+        return count ? sum / count : -1.0;
+    };
+    const double early = meanRatio (0, 24), late = meanRatio (2400, 4800);
+    INFO ("early ratio=" << early << " late ratio=" << late);
+    CHECK (early > 0.0);
+    CHECK (early < 0.5);                            // ramp still in progress after 0.5 ms
+    CHECK (late == Catch::Approx (1.0).margin (0.02)); // fully settled after 50 ms
+}
+
+TEST_CASE ("Engine sync flag changes the spectrum", "[voice][sync]")
+{
+    auto render = [] (bool sync) {
+        SynthEngine e;
+        e.prepare (48000.0, 4096);
+        SynthParams p;
+        p.osc1.semitones = 7.3f;
+        p.osc1Sync = sync;
+        p.lpfCutoffHz = 20000.0f;
+        p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.1f };
+        e.setParams (p);
+        e.noteOn (57, 1.0f);
+        std::vector<float> l (8192), r (8192);
+        e.render (l.data(), r.data(), 8192);
+        return inharmonicEnergyRatio (l, 48000.0, midiToHz (57));
+    };
+    const double synced = render (true), free = render (false);
+    INFO ("synced=" << synced << " free=" << free);
+    CHECK (synced < 0.01); // locked to the master (Osc 2 at note pitch)
+    CHECK (free > 0.1);    // unsynced Osc 1 at +7.3 st is inharmonic to the note
+}
