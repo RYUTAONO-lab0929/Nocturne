@@ -42,6 +42,13 @@ inline constexpr const char* aenvS = "aenv_sustain";
 inline constexpr const char* aenvR = "aenv_release";
 inline constexpr const char* masterVolume = "master_volume";
 inline constexpr const char* osc1Sync = "osc1_sync"; // added v1 (NOC-DSP-OSC-002)
+inline constexpr const char* pmFenvAmt = "polymod_fenv_amt";
+inline constexpr const char* pmOsc2Amt = "polymod_osc2_amt";
+inline constexpr const char* pmDestFreq1 = "polymod_dest_freq1";
+inline constexpr const char* pmDestShape1 = "polymod_dest_shape1";
+inline constexpr const char* pmDestPw1 = "polymod_dest_pw1";
+inline constexpr const char* pmDestLpf = "polymod_dest_lpf";
+inline constexpr const char* pmDestHpf = "polymod_dest_hpf";
 } // namespace pid
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
@@ -58,5 +65,6 @@ private:
     Osc o1, o2;
     std::atomic<float> *sub, *noise, *cut, *res, *envAmt, *key, *hpCut, *hpRes;
     std::atomic<float> *fa, *fd, *fs, *fr, *aa, *ad, *as, *ar, *vol, *sync;
+    std::atomic<float> *pmEnv, *pmOsc2, *pmFreq1, *pmShape1, *pmPw1, *pmLpf, *pmHpf;
 };
 } // namespace nocturne

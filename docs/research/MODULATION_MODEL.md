@@ -96,3 +96,8 @@ Unknown: scale of each destination at full amount (semitones / cutoff semitones 
 | MPE Y (CC74) | | | | ✔ (PW1/PWA) | ✔ (PW2/PWA) | ✔ | | | |
 
 All ✔ cells DOCUMENTED per sections above; depth scalings UNVERIFIED.
+
+## Nocturne implementation notes (NOC-MOD-POLY-001)
+- Poly Mod runs per voice and per sample: `pm = fenvAmt * filterEnv + osc2Amt * osc2Out` (Osc 2 post-shape, INFERRED), applied to every enabled destination.
+- Full-scale depths are INFERRED placeholders pending hardware calibration (M10): Freq 1 ±4 octaves (exponential), Shape 1 ±1.0 (full range), PW 1 ±0.45, LPF/HPF cutoff ±7 octaves.
+- Audio-rate FM currently runs at the base sample rate; oversampling is tracked in NOC-DSP-OSC-006.
