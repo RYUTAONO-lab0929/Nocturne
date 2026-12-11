@@ -24,6 +24,9 @@ target_compile_features(nocturne_dsp INTERFACE cxx_std_20)
 add_executable(nocturne_render tools/rendering/nocturne_render.cpp)
 target_link_libraries(nocturne_render PRIVATE nocturne_dsp)
 
+add_executable(nocturne_bench tools/benchmarking/nocturne_bench.cpp)
+target_link_libraries(nocturne_bench PRIVATE nocturne_dsp)
+
 # ---------------------------------------------------------------- Plugin
 if(NOCTURNE_BUILD_PLUGIN)
     add_subdirectory(external/JUCE EXCLUDE_FROM_ALL)
