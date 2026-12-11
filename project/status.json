@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-12",
   "level": "pre-A",
-  "iteration": 3,
+  "iteration": 4,
   "toolchain": {
     "os": "macOS 26.6 arm64",
     "clang": "Apple clang 21.0.0",
@@ -16,17 +16,19 @@
     "standalone": "ok (local + CI build)"
   },
   "tests": {
-    "dsp_unit": "30/30 pass",
-    "asan_ubsan": "30/30 pass",
+    "dsp_unit": "40/40 pass",
+    "asan_ubsan": "40/40 pass",
     "pluginval_vst3_strict10": "SUCCESS (local + CI)"
   },
-  "in_progress": [],
+  "in_progress": [
+    "NOC-PERF-001 (partial: engine benchmark on M2)"
+  ],
   "next": [
-    "NOC-VINT-001",
-    "NOC-VINT-002",
     "NOC-MOD-LFO-001",
     "NOC-DSP-OSC-004",
-    "NOC-RES-002"
+    "NOC-RES-002",
+    "NOC-STATE-001",
+    "NOC-REL-001"
   ],
   "ableton_verified": false,
   "ci": "GitHub Actions macos-15-arm64 green on main",
@@ -45,6 +47,8 @@
     "NOC-DSP-OSC-002",
     "NOC-DSP-OSC-003",
     "NOC-DSP-SMOOTH-001",
-    "NOC-MOD-POLY-001"
+    "NOC-MOD-POLY-001",
+    "NOC-VINT-001",
+    "NOC-VINT-002"
   ]
 }

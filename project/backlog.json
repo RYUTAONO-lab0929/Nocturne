@@ -1106,7 +1106,7 @@
       "deps": [
         "NOC-DSP-VOICE-001"
       ],
-      "status": "ready",
+      "status": "done",
       "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
       "goal": "Implement Slop per OM p.20 using a low-frequency stochastic process; never per-sample white noise.",
       "refs": [
@@ -1129,7 +1129,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "issue": 30
+      "issue": 30,
+      "verification": "Merged in PR #77. CI run 48898122815 (commit 9934911): 35/35 tests incl. ASan/UBSan, pluginval strictness 10 SUCCESS. OU drift per osc per voice: 400 s RMS 24.9 cents (model 25), autocorr at tau 0.39 (ideal 0.37), max step 0.14 c/sample; squared curve ratio 0.25; seeds independent (corr 0.21); osc1 vs osc2 independent (mean |diff| 23.7 c); slop 0 and knob-return within 2e-5 cents. Review mutants (osc2 undrifted, shared drift, white noise, shared seed) all fail. Constants INFERRED."
     },
     {
       "id": "NOC-VINT-002",
@@ -1144,7 +1145,7 @@
       "deps": [
         "NOC-VINT-001"
       ],
-      "status": "ready",
+      "status": "done",
       "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
       "goal": "Static + slow per-voice component variation, correlated and independent parts; magnitudes INFERRED.",
       "refs": [
@@ -1166,7 +1167,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "issue": 31
+      "issue": 31,
+      "verification": "Merged in PR #79. CI run 48900299400 (commit 282a61f): 40/40 tests incl. ASan/UBSan, pluginval SUCCESS. Static per-voice spread (pitch, cutoff, filter/amp env A/D/R, VCA) scaled by Slop: pitch offset within 0.26 c of model, VCA within 0.1 %, env stage ratios within 0.1 %, cutoff noise-power within 1 %; Vintage on + Slop 0 bit-identical to off. Also fixed AdsrEnvelope latching times at noteOn. 8 mutants all fail. Depths INFERRED."
     },
     {
       "id": "NOC-VOICE-002",
@@ -2315,7 +2317,7 @@
       "deps": [
         "NOC-DSP-CORE-001"
       ],
-      "status": "ready",
+      "status": "in_progress",
       "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
       "goal": "Measure real-time ratio on M1.",
       "refs": [
@@ -2334,7 +2336,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "issue": 63
+      "issue": 63,
+      "verification": "Partial (PR #78): nocturne_bench + docs/validation/PERFORMANCE_REPORT.md. Apple M2 (not M1), engine only: 48k/128/6 voices worst-case thread-CPU p99 3.6 % of budget. Open: M1, in-DAW, profiling."
     },
     {
       "id": "NOC-QA-003",

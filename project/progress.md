@@ -17,3 +17,9 @@ Resume: open the repo in Claude Code and run
 - PR #75 merged: per-voice audio-rate Poly Mod (Filter Env / Osc 2 → Freq1, Shape1, PW1, LPF, HPF). Depths INFERRED. Review mutation testing found 3 weak tests; strengthened.
 - Process note: every PR gets an independent review agent that runs mutants; negative controls are recorded in issue verification.
 - Still not verified: auval, Ableton Live loading, CPU benchmark.
+
+## Iteration 4 — 2026-12-12
+- PR #77 merged: Slop as per-oscillator Ornstein-Uhlenbeck drift (INFERRED 25 cents RMS × slop², 1 s correlation). Review caught that Osc 2 drift and oscillator independence were untested; fixed.
+- PR #78 merged: engine CPU benchmark + report. This Mac is an Apple **M2**, not the M1 target. Worst case 48k/128/6 voices: p99 3.6 % of the budget. Review fixed a crash on tiny durations and removed a misuse of the MEASURED tag.
+- PR #79 merged: Vintage mode (static per-voice spread of pitch, cutoff, envelopes, VCA). Writing its test exposed a pre-existing envelope bug (times latched at noteOn); fixed. Review found D/R and filter-env spread untested; fixed.
+- Still not verified: auval, Ableton Live loading, M1 CPU, in-DAW CPU.
