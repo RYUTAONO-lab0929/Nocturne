@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  dsp-tests:
+    name: DSP unit tests + ASan/UBSan
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: Runner architecture
+        run: uname -m && sw_vers
+      - name: Install Ninja
+        run: brew install ninja
+      - name: Unit tests (dsp-only, Release)
+        run: ./scripts/test.sh --asan
+
+  plugin:
+    name: Plug-in build (VST3/AU/Standalone) + pluginval
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: Install Ninja
+        run: brew install ninja
+      - name: Build release
+        run: ./scripts/build.sh release
+      - name: Verify arm64 binaries
+        run: |
+          set -euo pipefail
+          A=build/release/Nocturne_artefacts/Release
+          for b in "$A/VST3/Nocturne.vst3/Contents/MacOS/Nocturne" "$A/AU/Nocturne.component/Contents/MacOS/Nocturne" "$A/Standalone/Nocturne.app/Contents/MacOS/Nocturne"; do
+            file "$b"
+            lipo -archs "$b" | grep -qx arm64 || { echo "::error::$b is not arm64-only"; exit 1; }
+          done
+      - name: pluginval (strictness 10, headless)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/validate.sh --skip-gui build/release/Nocturne_artefacts/Release/VST3/Nocturne.vst3
+      - name: Render smoke test
+        run: |
+          cmake --build --preset release --target nocturne_render
+          ./build/release/nocturne_render render.wav 48000 chord
+      - name: Upload artifacts (main only)
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Nocturne-macOS-arm64-${{ github.sha }}
+          path: |
+            build/release/Nocturne_artefacts/Release/VST3
+            build/release/Nocturne_artefacts/Release/AU
+            build/release/Nocturne_artefacts/Release/Standalone
+          retention-days: 14
