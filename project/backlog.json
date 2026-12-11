@@ -1,0 +1,2575 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "NOC-INFRA-001",
+      "milestone": "M0 — Repository and Development Infrastructure",
+      "title": "Repository layout, pinned JUCE 9.0.7 / Catch2 v3.9.1, CMake presets",
+      "agent": "devops-release",
+      "priority": "priority:p0",
+      "labels": [
+        "area:ci",
+        "type:feature"
+      ],
+      "deps": [],
+      "status": "done",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Create the repo skeleton, pin dependencies as submodules and provide debug/release/dsp-only/asan presets.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Create the repo skeleton, pin dependencies as submodules and provide debug/release/dsp-only/asan presets."
+      ],
+      "files": [
+        "CMakeLists.txt",
+        "CMakePresets.json",
+        ".gitmodules"
+      ],
+      "tests": [
+        "cmake --preset dsp-only && ctest"
+      ],
+      "acceptance": [
+        "JUCE pinned at ae9ad0d7 (9.0.7)",
+        "Catch2 pinned at v3.9.1",
+        "presets configure and build"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ],
+      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0."
+    },
+    {
+      "id": "NOC-INFRA-002",
+      "milestone": "M0 — Repository and Development Infrastructure",
+      "title": "Minimal buildable Nocturne VST3 / AU / Standalone",
+      "agent": "plugin-integration",
+      "priority": "priority:p0",
+      "labels": [
+        "area:ci",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-INFRA-001",
+        "NOC-DSP-CORE-001"
+      ],
+      "status": "done",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Build a playable 6-voice VST3/AU/Standalone with APVTS parameters, sample-accurate MIDI and state save/restore.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Build a playable 6-voice VST3/AU/Standalone with APVTS parameters, sample-accurate MIDI and state save/restore."
+      ],
+      "files": [
+        "src/plugin/*"
+      ],
+      "tests": [
+        "pluginval --strictness-level 10"
+      ],
+      "acceptance": [
+        "VST3 builds arm64",
+        "pluginval strictness 10 passes",
+        "Generic editor exposes every parameter"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ],
+      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0."
+    },
+    {
+      "id": "NOC-CI-001",
+      "milestone": "M0 — Repository and Development Infrastructure",
+      "title": "GitHub Actions: PR/main CI (DSP tests, sanitizers, plugin build, pluginval)",
+      "agent": "devops-release",
+      "priority": "priority:p0",
+      "labels": [
+        "area:ci",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-INFRA-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Automate configure/build/test on macOS arm64 runners, with actions pinned by SHA.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Automate configure/build/test on macOS arm64 runners, with actions pinned by SHA."
+      ],
+      "files": [
+        ".github/workflows/ci.yml"
+      ],
+      "tests": [
+        "Open a PR and inspect the run"
+      ],
+      "acceptance": [
+        "dsp-only + asan tests run on every PR",
+        "release plugin build + pluginval on PR and main",
+        "runner arch verified with uname -m and file",
+        "artifacts uploaded on main"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-INFRA-003",
+      "milestone": "M0 — Repository and Development Infrastructure",
+      "title": "Developer scripts: bootstrap, build, test, validate, doctor",
+      "agent": "devops-release",
+      "priority": "priority:p1",
+      "labels": [
+        "area:ci",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-INFRA-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Idempotent scripts with clear error messages; no sudo.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Idempotent scripts with clear error messages; no sudo."
+      ],
+      "files": [
+        "scripts/*.sh"
+      ],
+      "tests": [
+        "run each script twice"
+      ],
+      "acceptance": [
+        "each script exits non-zero with a clear message on failure",
+        "doctor reports toolchain, disk space, submodules"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-INFRA-004",
+      "milestone": "M0 — Repository and Development Infrastructure",
+      "title": "Owner decision: project licence (JUCE is AGPLv3 or commercial)",
+      "agent": "project-director",
+      "priority": "priority:p0",
+      "labels": [
+        "area:release",
+        "type:research"
+      ],
+      "deps": [],
+      "status": "blocked",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "The owner must choose AGPLv3-compatible licensing or a JUCE commercial licence before any public binary release.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "The owner must choose AGPLv3-compatible licensing or a JUCE commercial licence before any public binary release."
+      ],
+      "files": [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md"
+      ],
+      "tests": [],
+      "acceptance": [
+        "LICENSE file reflects the owner's decision",
+        "THIRD_PARTY_NOTICES updated"
+      ],
+      "risks": [
+        "Publishing binaries linked with JUCE without AGPL compliance or a commercial licence violates the JUCE licence."
+      ]
+    },
+    {
+      "id": "NOC-RES-001",
+      "milestone": "M1 — Research and Complete Specification",
+      "title": "Prophet-6 official documentation study, parity matrix, parameter matrix, signal flow",
+      "agent": "analog-research",
+      "priority": "priority:p0",
+      "labels": [
+        "area:research",
+        "type:research"
+      ],
+      "deps": [],
+      "status": "done",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Read Operation Manual 2.1 and OS 1.6.7 addendum fully; write docs/research/* and docs/specs/*.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Read Operation Manual 2.1 and OS 1.6.7 addendum fully; write docs/research/* and docs/specs/*."
+      ],
+      "files": [
+        "docs/research/*",
+        "docs/specs/*"
+      ],
+      "tests": [
+        "column count check"
+      ],
+      "acceptance": [
+        "14 research/spec files",
+        "PARAMETER_MATRIX.csv with 23 columns",
+        "every claim tagged"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ],
+      "verification": "Analog Research Agent read manual 2.1 (100 pp.) and addendum 1.6.7 (6 pp.); 14 files written; PARAMETER_MATRIX.csv verified: 107 rows, all 23 columns (104 DOCUMENTED, 1 INFERRED, 2 UNVERIFIED). Director spot-checked SIGNAL_FLOW.md and VINTAGE_MODEL.md."
+    },
+    {
+      "id": "NOC-RES-002",
+      "milestone": "M1 — Research and Complete Specification",
+      "title": "Align engine parameter ranges with PARAMETER_MATRIX (osc freq 0–60 st, cutoff 0–164 steps, key track off/half/full …)",
+      "agent": "analog-research",
+      "priority": "priority:p1",
+      "labels": [
+        "area:research",
+        "type:research"
+      ],
+      "deps": [
+        "NOC-RES-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Map every documented panel range to a Nocturne parameter with explicit scaling; mark scaling curves INFERRED where undocumented.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Map every documented panel range to a Nocturne parameter with explicit scaling; mark scaling curves INFERRED where undocumented."
+      ],
+      "files": [
+        "docs/specs/*"
+      ],
+      "tests": [],
+      "acceptance": [
+        "mapping table in docs/specs/PARAMETER_MAPPING.md",
+        "implementation status columns updated"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-RES-003",
+      "milestone": "M1 — Research and Complete Specification",
+      "title": "Resolve documented inconsistencies (resonance 0–127 vs 0–255, FX select ranges, 4t/8t sync typo)",
+      "agent": "analog-research",
+      "priority": "priority:p2",
+      "labels": [
+        "area:research",
+        "type:research"
+      ],
+      "deps": [
+        "NOC-RES-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Decide a Nocturne behaviour for each inconsistency and record rationale.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Decide a Nocturne behaviour for each inconsistency and record rationale."
+      ],
+      "files": [
+        "docs/research/REFERENCES.md"
+      ],
+      "tests": [],
+      "acceptance": [
+        "each item in REFERENCES.md has a decision"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-DSP-CORE-001",
+      "milestone": "M2 — DSP Core and Basic Synthesizer",
+      "title": "JUCE-free DSP engine + offline render CLI",
+      "agent": "plugin-integration",
+      "priority": "priority:p0",
+      "labels": [
+        "area:dsp",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-INFRA-001"
+      ],
+      "status": "done",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Header-only engine usable from tests, CLI and future ports.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Header-only engine usable from tests, CLI and future ports."
+      ],
+      "files": [
+        "src/dsp/*",
+        "tools/rendering/nocturne_render.cpp"
+      ],
+      "tests": [
+        "ctest dsp-only"
+      ],
+      "acceptance": [
+        "engine builds without JUCE",
+        "nocturne_render writes WAV"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ],
+      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0."
+    },
+    {
+      "id": "NOC-DSP-OSC-001",
+      "milestone": "M2 — DSP Core and Basic Synthesizer",
+      "title": "Baseline band-limited VCO (PolyBLEP saw/pulse, PolyBLAMP triangle, PW, free-running phase)",
+      "agent": "oscillator-dsp",
+      "priority": "priority:p0",
+      "labels": [
+        "area:oscillator",
+        "area:dsp",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-CORE-001"
+      ],
+      "status": "done",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Alias-reduced baseline oscillator with ±1 cent tuning.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Alias-reduced baseline oscillator with ±1 cent tuning."
+      ],
+      "files": [
+        "src/dsp/oscillators/VcoOscillator.h"
+      ],
+      "tests": [
+        "test_dsp_core.cpp [oscillator]"
+      ],
+      "acceptance": [
+        "±1 cent at 44.1–192 kHz",
+        "alias energy ≥6 dB below naive for saw and triangle"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ],
+      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0. Measured inharmonic energy ratio: saw 0.00335 vs naive 0.0933 (−14.4 dB); triangle 0.000254 vs naive 0.00233 (−9.6 dB)."
+    },
+    {
+      "id": "NOC-DSP-ENV-001",
+      "milestone": "M2 — DSP Core and Basic Synthesizer",
+      "title": "Baseline exponential ADSR with click-free retrigger",
+      "agent": "modulation-voice",
+      "priority": "priority:p0",
+      "labels": [
+        "area:modulation",
+        "area:dsp",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-CORE-001"
+      ],
+      "status": "done",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "RC-style ADSR; attack time 0→1 exact; release defined as −40 dB time.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "RC-style ADSR; attack time 0→1 exact; release defined as −40 dB time."
+      ],
+      "files": [
+        "src/dsp/envelopes/AdsrEnvelope.h"
+      ],
+      "tests": [
+        "[envelope]"
+      ],
+      "acceptance": [
+        "attack within 2 samples",
+        "release within 2%",
+        "retrigger continuous"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ],
+      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0."
+    },
+    {
+      "id": "NOC-DSP-LPF-001",
+      "milestone": "M2 — DSP Core and Basic Synthesizer",
+      "title": "Baseline 4-pole ZDF low-pass with bounded self-oscillation",
+      "agent": "filter-circuit",
+      "priority": "priority:p0",
+      "labels": [
+        "area:filter",
+        "area:dsp",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-CORE-001"
+      ],
+      "status": "done",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Generic TPT cascade baseline (explicitly not a P6 circuit claim).",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Generic TPT cascade baseline (explicitly not a P6 circuit claim)."
+      ],
+      "files": [
+        "src/dsp/filters/LadderLowpass.h"
+      ],
+      "tests": [
+        "[filter]"
+      ],
+      "acceptance": [
+        "20–28 dB/oct measured slope",
+        "self-oscillation bounded"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ],
+      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0."
+    },
+    {
+      "id": "NOC-DSP-HPF-001",
+      "milestone": "M2 — DSP Core and Basic Synthesizer",
+      "title": "Baseline 2-pole resonant TPT SVF high-pass",
+      "agent": "filter-circuit",
+      "priority": "priority:p0",
+      "labels": [
+        "area:filter",
+        "area:dsp",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-CORE-001"
+      ],
+      "status": "done",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "12 dB/oct resonant HPF baseline.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "12 dB/oct resonant HPF baseline."
+      ],
+      "files": [
+        "src/dsp/filters/LadderLowpass.h"
+      ],
+      "tests": [
+        "[filter]"
+      ],
+      "acceptance": [
+        "50 Hz below 1 kHz cutoff attenuated >35 dB"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ],
+      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0."
+    },
+    {
+      "id": "NOC-DSP-VOICE-001",
+      "milestone": "M2 — DSP Core and Basic Synthesizer",
+      "title": "6-voice allocation, oldest-first stealing, sustain, all notes/sound off",
+      "agent": "modulation-voice",
+      "priority": "priority:p0",
+      "labels": [
+        "area:modulation",
+        "area:midi",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-CORE-001"
+      ],
+      "status": "done",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Baseline polyphony with independent per-voice state.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Baseline polyphony with independent per-voice state."
+      ],
+      "files": [
+        "src/dsp/voices/*"
+      ],
+      "tests": [
+        "[voice]"
+      ],
+      "acceptance": [
+        "7th note steals oldest",
+        "sustain holds",
+        "All Sound Off → silence"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ],
+      "verification": "Local, macOS 26.6 arm64 (Apple M1, 16 GB), Apple clang 21, CMake 4.2.1, 2026-12-12: ctest dsp-only 14/14 passed; ctest asan (ASan+UBSan) 14/14 passed; release build of Nocturne_VST3/AU/Standalone succeeded, binary `Mach-O 64-bit bundle arm64`, ad-hoc signed; pluginval v1.0.4 --strictness-level 10 SUCCESS (with and without GUI tests); nocturne_render 6-note chord at 48 kHz: peak 0.698, no clipping, release tail decays to 0."
+    },
+    {
+      "id": "NOC-DSP-OSC-002",
+      "milestone": "M2 — DSP Core and Basic Synthesizer",
+      "title": "Hard sync (Osc 2 → Osc 1 per manual p.19) with band-limited reset",
+      "agent": "oscillator-dsp",
+      "priority": "priority:p0",
+      "labels": [
+        "area:oscillator",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-OSC-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Sync with sub-sample reset position and BLEP correction of the reset discontinuity.",
+      "refs": [
+        "docs/research/OSCILLATOR_MODEL.md",
+        "OM 2.1 p.19"
+      ],
+      "impl": [
+        "Sync with sub-sample reset position and BLEP correction of the reset discontinuity."
+      ],
+      "files": [
+        "src/dsp/oscillators/*"
+      ],
+      "tests": [
+        "aliasing FFT test with sync"
+      ],
+      "acceptance": [
+        "alias energy under sync measured and ≤ naive −6 dB",
+        "sync parameter automatable"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-DSP-OSC-003",
+      "milestone": "M2 — DSP Core and Basic Synthesizer",
+      "title": "Sub oscillator per documentation (triangle, 1 octave below Osc 1)",
+      "agent": "oscillator-dsp",
+      "priority": "priority:p1",
+      "labels": [
+        "area:oscillator",
+        "type:bug"
+      ],
+      "deps": [
+        "NOC-DSP-OSC-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Current baseline sub is a pulse; the manual describes a triangle sub (OM p.21). Correct it.",
+      "refs": [
+        "docs/research/OSCILLATOR_MODEL.md"
+      ],
+      "impl": [
+        "Current baseline sub is a pulse; the manual describes a triangle sub (OM p.21). Correct it."
+      ],
+      "files": [
+        "src/dsp/voices/Voice.h"
+      ],
+      "tests": [
+        "harmonic analysis test"
+      ],
+      "acceptance": [
+        "sub spectrum shows odd harmonics with 1/n² rolloff",
+        "test updated"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-DSP-OSC-004",
+      "milestone": "M2 — DSP Core and Basic Synthesizer",
+      "title": "Osc 2 Low Freq mode and Keyboard on/off",
+      "agent": "oscillator-dsp",
+      "priority": "priority:p1",
+      "labels": [
+        "area:oscillator",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-OSC-001",
+        "NOC-RES-002"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Implement documented Osc 2 low-frequency and key-tracking-off behaviour.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Implement documented Osc 2 low-frequency and key-tracking-off behaviour."
+      ],
+      "files": [
+        "src/dsp/*",
+        "src/plugin/Parameters.*"
+      ],
+      "tests": [
+        "frequency tests"
+      ],
+      "acceptance": [
+        "LF mode reaches sub-audio rates",
+        "key off holds pitch"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-DSP-OSC-005",
+      "milestone": "M2 — DSP Core and Basic Synthesizer",
+      "title": "Waveshape morphing study: replace baseline crossfade with a continuous waveshape model",
+      "agent": "oscillator-dsp",
+      "priority": "priority:p1",
+      "labels": [
+        "area:oscillator",
+        "type:research"
+      ],
+      "deps": [
+        "NOC-DSP-OSC-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Compare ≥3 morph algorithms on waveform continuity, harmonic trajectories, phase alignment and modulation behaviour; adopt the best.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Compare ≥3 morph algorithms on waveform continuity, harmonic trajectories, phase alignment and modulation behaviour; adopt the best."
+      ],
+      "files": [
+        "src/dsp/oscillators/*"
+      ],
+      "tests": [
+        "harmonic trajectory tests"
+      ],
+      "acceptance": [
+        "comparison report in docs/architecture/OSC_MORPH.md with plots",
+        "chosen algorithm alias-safe"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-DSP-MIX-001",
+      "milestone": "M2 — DSP Core and Basic Synthesizer",
+      "title": "Mixer stage model with justified nonlinearity and headroom",
+      "agent": "filter-circuit",
+      "priority": "priority:p1",
+      "labels": [
+        "area:dsp",
+        "area:filter",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-CORE-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Replace the fixed 0.5 gain with a documented mixer model (headroom, level-dependent harmonics, gain spread).",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Replace the fixed 0.5 gain with a documented mixer model (headroom, level-dependent harmonics, gain spread)."
+      ],
+      "files": [
+        "src/dsp/*"
+      ],
+      "tests": [
+        "THD test"
+      ],
+      "acceptance": [
+        "THD vs level curve plotted",
+        "rationale documented (no blanket tanh)"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-DSP-VCA-001",
+      "milestone": "M2 — DSP Core and Basic Synthesizer",
+      "title": "VCA model, velocity routing and Amp Env Amount",
+      "agent": "filter-circuit",
+      "priority": "priority:p1",
+      "labels": [
+        "area:dsp",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-CORE-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Implement documented velocity destinations (filter/amp) and amp env amount; evaluate VCA nonlinearity need.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Implement documented velocity destinations (filter/amp) and amp env amount; evaluate VCA nonlinearity need."
+      ],
+      "files": [
+        "src/dsp/voices/*"
+      ],
+      "tests": [
+        "velocity tests"
+      ],
+      "acceptance": [
+        "velocity to amp/filter switchable as documented"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-DSP-SMOOTH-001",
+      "milestone": "M2 — DSP Core and Basic Synthesizer",
+      "title": "Per-sample smoothing for cutoff, levels, PW, shape",
+      "agent": "plugin-integration",
+      "priority": "priority:p0",
+      "labels": [
+        "area:dsp",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-CORE-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Remove zipper noise on automation.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Remove zipper noise on automation."
+      ],
+      "files": [
+        "src/dsp/*"
+      ],
+      "tests": [
+        "step-response test"
+      ],
+      "acceptance": [
+        "step change of cutoff produces no spectral splatter above threshold"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-DSP-LPF-002",
+      "milestone": "M3 — High-Fidelity Analog Modeling",
+      "title": "Nonlinear LPF model comparison and selection",
+      "agent": "filter-circuit",
+      "priority": "priority:p0",
+      "labels": [
+        "area:filter",
+        "type:research"
+      ],
+      "deps": [
+        "NOC-DSP-LPF-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Compare TPT with per-stage nonlinearity, nonlinear state-space, circuit-ODE candidates; pick by stability + character.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Compare TPT with per-stage nonlinearity, nonlinear state-space, circuit-ODE candidates; pick by stability + character."
+      ],
+      "files": [
+        "src/dsp/filters/*",
+        "docs/architecture/LPF_MODELS.md"
+      ],
+      "tests": [
+        "filter regression tests"
+      ],
+      "acceptance": [
+        "report with frequency/THD/self-osc plots",
+        "bounded solver iterations with fallback",
+        "no claim of P6 identity"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-DSP-HPF-002",
+      "milestone": "M3 — High-Fidelity Analog Modeling",
+      "title": "HPF/LPF ordering and interaction (hypothesis H1: HPF→LPF)",
+      "agent": "filter-circuit",
+      "priority": "priority:p1",
+      "labels": [
+        "area:filter",
+        "type:research"
+      ],
+      "deps": [
+        "NOC-DSP-HPF-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Make order switchable internally, document hypothesis, add to hardware measurement list.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Make order switchable internally, document hypothesis, add to hardware measurement list."
+      ],
+      "files": [
+        "src/dsp/voices/Voice.h"
+      ],
+      "tests": [],
+      "acceptance": [
+        "both orders tested"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-DSP-OSC-006",
+      "milestone": "M3 — High-Fidelity Analog Modeling",
+      "title": "Oversampling / anti-aliasing for sync, PWM and audio-rate FM",
+      "agent": "oscillator-dsp",
+      "priority": "priority:p1",
+      "labels": [
+        "area:oscillator",
+        "area:performance",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-OSC-002"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Measure aliasing vs CPU for 1x/2x/4x/8x and choose per quality mode.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Measure aliasing vs CPU for 1x/2x/4x/8x and choose per quality mode."
+      ],
+      "files": [
+        "src/dsp/*"
+      ],
+      "tests": [
+        "aliasing benchmarks"
+      ],
+      "acceptance": [
+        "measured table in docs/validation"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-DSP-ENV-002",
+      "milestone": "M3 — High-Fidelity Analog Modeling",
+      "title": "Envelope knob-to-time curves and filter-envelope response technique (OM pp.25–26)",
+      "agent": "modulation-voice",
+      "priority": "priority:p1",
+      "labels": [
+        "area:modulation",
+        "type:research"
+      ],
+      "deps": [
+        "NOC-DSP-ENV-001",
+        "NOC-MOD-POLY-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Model knob→time mapping (INFERRED) and reproduce the documented dual-route envelope response trick.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Model knob→time mapping (INFERRED) and reproduce the documented dual-route envelope response trick."
+      ],
+      "files": [
+        "src/dsp/envelopes/*"
+      ],
+      "tests": [],
+      "acceptance": [
+        "mapping documented",
+        "trick reproducible in a test"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-DSP-DIST-001",
+      "milestone": "M3 — High-Fidelity Analog Modeling",
+      "title": "Distortion stage",
+      "agent": "filter-circuit",
+      "priority": "priority:p1",
+      "labels": [
+        "area:dsp",
+        "area:effects",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-CORE-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Implement the documented distortion amount with an oversampled waveshaper.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Implement the documented distortion amount with an oversampled waveshaper."
+      ],
+      "files": [
+        "src/dsp/effects/*"
+      ],
+      "tests": [
+        "THD tests"
+      ],
+      "acceptance": [
+        "alias-safe",
+        "bypass bit-exact at 0"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-MOD-LFO-001",
+      "milestone": "M4 — Modulation and Performance Features",
+      "title": "LFO: tri/saw/rev-saw/square/random, rate, initial amount, mod wheel, clock sync, destinations",
+      "agent": "modulation-voice",
+      "priority": "priority:p0",
+      "labels": [
+        "area:modulation",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-CORE-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Implement the documented LFO and destinations (Freq1, Freq2, PW1+2, Amp, LPF, HPF).",
+      "refs": [
+        "docs/research/MODULATION_MODEL.md"
+      ],
+      "impl": [
+        "Implement the documented LFO and destinations (Freq1, Freq2, PW1+2, Amp, LPF, HPF)."
+      ],
+      "files": [
+        "src/dsp/modulation/*"
+      ],
+      "tests": [
+        "[lfo] tests"
+      ],
+      "acceptance": [
+        "rate accuracy test",
+        "each destination verified"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-MOD-POLY-001",
+      "milestone": "M4 — Modulation and Performance Features",
+      "title": "Poly Mod: Filter Env and Osc 2 sources, bipolar amounts, 5 destinations, audio-rate",
+      "agent": "modulation-voice",
+      "priority": "priority:p0",
+      "labels": [
+        "area:modulation",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-OSC-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Per-voice poly mod as documented (OM pp.36–37), oversampled when audio-rate.",
+      "refs": [
+        "docs/research/MODULATION_MODEL.md"
+      ],
+      "impl": [
+        "Per-voice poly mod as documented (OM pp.36–37), oversampled when audio-rate."
+      ],
+      "files": [
+        "src/dsp/modulation/*"
+      ],
+      "tests": [
+        "poly mod tests"
+      ],
+      "acceptance": [
+        "each destination switch verified",
+        "FM sidebands measured"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-MOD-EXP-001",
+      "milestone": "M4 — Modulation and Performance Features",
+      "title": "Aftertouch, velocity, mod wheel, pitch bend range routing",
+      "agent": "modulation-voice",
+      "priority": "priority:p1",
+      "labels": [
+        "area:modulation",
+        "area:midi",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-MOD-LFO-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Documented aftertouch destinations, bend range, curves.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Documented aftertouch destinations, bend range, curves."
+      ],
+      "files": [
+        "src/dsp/modulation/*",
+        "src/plugin/*"
+      ],
+      "tests": [],
+      "acceptance": [
+        "routing tests"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-VINT-001",
+      "milestone": "M4 — Modulation and Performance Features",
+      "title": "Slop: per-voice slow stochastic pitch drift (OU / band-limited walk), seeded",
+      "agent": "modulation-voice",
+      "priority": "priority:p0",
+      "labels": [
+        "area:vintage",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-VOICE-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Implement Slop per OM p.20 using a low-frequency stochastic process; never per-sample white noise.",
+      "refs": [
+        "docs/research/VINTAGE_MODEL.md"
+      ],
+      "impl": [
+        "Implement Slop per OM p.20 using a low-frequency stochastic process; never per-sample white noise."
+      ],
+      "files": [
+        "src/dsp/vintage/*"
+      ],
+      "tests": [
+        "drift analysis test"
+      ],
+      "acceptance": [
+        "drift spectrum below 10 Hz",
+        "seeded reproducibility test",
+        "slop=0 → ±1 cent"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-VINT-002",
+      "milestone": "M4 — Modulation and Performance Features",
+      "title": "Vintage mode: per-voice variation of osc/filter/env/amp scaled by Slop (OS 1.6.7)",
+      "agent": "modulation-voice",
+      "priority": "priority:p0",
+      "labels": [
+        "area:vintage",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-VINT-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Static + slow per-voice component variation, correlated and independent parts; magnitudes INFERRED.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Static + slow per-voice component variation, correlated and independent parts; magnitudes INFERRED."
+      ],
+      "files": [
+        "src/dsp/vintage/*"
+      ],
+      "tests": [
+        "seeded tests"
+      ],
+      "acceptance": [
+        "voice-to-voice spread measurable",
+        "off → standard slop"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-VOICE-002",
+      "milestone": "M4 — Modulation and Performance Features",
+      "title": "Unison (2–6 voices, detune via Slop) and chord memory",
+      "agent": "modulation-voice",
+      "priority": "priority:p1",
+      "labels": [
+        "area:modulation",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-VOICE-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Documented unison and chord memory.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Documented unison and chord memory."
+      ],
+      "files": [
+        "src/dsp/voices/*"
+      ],
+      "tests": [],
+      "acceptance": [
+        "voice counts",
+        "chord memory recall"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-VOICE-003",
+      "milestone": "M4 — Modulation and Performance Features",
+      "title": "Glide modes FR/FRA/FT/FTA",
+      "agent": "modulation-voice",
+      "priority": "priority:p1",
+      "labels": [
+        "area:modulation",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-VOICE-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Fixed-rate and fixed-time glide with/without legato.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Fixed-rate and fixed-time glide with/without legato."
+      ],
+      "files": [
+        "src/dsp/voices/*"
+      ],
+      "tests": [],
+      "acceptance": [
+        "glide time tests"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-VOICE-004",
+      "milestone": "M4 — Modulation and Performance Features",
+      "title": "Key modes / note priority and click-free stealing fade",
+      "agent": "modulation-voice",
+      "priority": "priority:p1",
+      "labels": [
+        "area:modulation",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-VOICE-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Implement the 6 documented key modes and a short steal fade.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Implement the 6 documented key modes and a short steal fade."
+      ],
+      "files": [
+        "src/dsp/voices/*"
+      ],
+      "tests": [
+        "click detection test"
+      ],
+      "acceptance": [
+        "no click >−60 dB transient on steal"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-STEREO-001",
+      "milestone": "M4 — Modulation and Performance Features",
+      "title": "Per-voice pan spread, mono mode",
+      "agent": "modulation-voice",
+      "priority": "priority:p1",
+      "labels": [
+        "area:modulation",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-VOICE-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Alternating L/R per-voice placement scaled by Pan Spread; mono-compatible.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Alternating L/R per-voice placement scaled by Pan Spread; mono-compatible."
+      ],
+      "files": [
+        "src/dsp/voices/*"
+      ],
+      "tests": [],
+      "acceptance": [
+        "stereo correlation test"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-FX-001",
+      "milestone": "M5 — Effects and Sequencing",
+      "title": "Effects framework: two slots (reverbs B only), mix, param 1/2, sync, true bypass",
+      "agent": "effects",
+      "priority": "priority:p0",
+      "labels": [
+        "area:effects",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-CORE-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Routing per EFFECTS_MODEL.md; dry path unchanged; prepare-time allocation.",
+      "refs": [
+        "docs/research/EFFECTS_MODEL.md"
+      ],
+      "impl": [
+        "Routing per EFFECTS_MODEL.md; dry path unchanged; prepare-time allocation."
+      ],
+      "files": [
+        "src/dsp/effects/*"
+      ],
+      "tests": [],
+      "acceptance": [
+        "bypass bit-exact",
+        "mix law tests"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-FX-BBD",
+      "milestone": "M5 — Effects and Sequencing",
+      "title": "Bucket-brigade delay",
+      "agent": "effects",
+      "priority": "priority:p1",
+      "labels": [
+        "area:effects",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-FX-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Independent original model of the bucket-brigade delay with the documented two parameters.",
+      "refs": [
+        "docs/research/EFFECTS_MODEL.md"
+      ],
+      "impl": [
+        "Independent original model of the bucket-brigade delay with the documented two parameters."
+      ],
+      "files": [
+        "src/dsp/effects/*"
+      ],
+      "tests": [
+        "impulse response analysis"
+      ],
+      "acceptance": [
+        "distinct algorithm (IR/spectral test differs from siblings)",
+        "sync where documented",
+        "no NaN at extremes"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-FX-DDL",
+      "milestone": "M5 — Effects and Sequencing",
+      "title": "Digital delay",
+      "agent": "effects",
+      "priority": "priority:p1",
+      "labels": [
+        "area:effects",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-FX-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Independent original model of the digital delay with the documented two parameters.",
+      "refs": [
+        "docs/research/EFFECTS_MODEL.md"
+      ],
+      "impl": [
+        "Independent original model of the digital delay with the documented two parameters."
+      ],
+      "files": [
+        "src/dsp/effects/*"
+      ],
+      "tests": [
+        "impulse response analysis"
+      ],
+      "acceptance": [
+        "distinct algorithm (IR/spectral test differs from siblings)",
+        "sync where documented",
+        "no NaN at extremes"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-FX-CHO",
+      "milestone": "M5 — Effects and Sequencing",
+      "title": "Chorus",
+      "agent": "effects",
+      "priority": "priority:p1",
+      "labels": [
+        "area:effects",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-FX-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Independent original model of the chorus with the documented two parameters.",
+      "refs": [
+        "docs/research/EFFECTS_MODEL.md"
+      ],
+      "impl": [
+        "Independent original model of the chorus with the documented two parameters."
+      ],
+      "files": [
+        "src/dsp/effects/*"
+      ],
+      "tests": [
+        "impulse response analysis"
+      ],
+      "acceptance": [
+        "distinct algorithm (IR/spectral test differs from siblings)",
+        "sync where documented",
+        "no NaN at extremes"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-FX-PH",
+      "milestone": "M5 — Effects and Sequencing",
+      "title": "Phasers 1/2/3 (distinct algorithms)",
+      "agent": "effects",
+      "priority": "priority:p1",
+      "labels": [
+        "area:effects",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-FX-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Independent original model of the phasers 1/2/3 (distinct algorithms) with the documented two parameters.",
+      "refs": [
+        "docs/research/EFFECTS_MODEL.md"
+      ],
+      "impl": [
+        "Independent original model of the phasers 1/2/3 (distinct algorithms) with the documented two parameters."
+      ],
+      "files": [
+        "src/dsp/effects/*"
+      ],
+      "tests": [
+        "impulse response analysis"
+      ],
+      "acceptance": [
+        "distinct algorithm (IR/spectral test differs from siblings)",
+        "sync where documented",
+        "no NaN at extremes"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-FX-FL",
+      "milestone": "M5 — Effects and Sequencing",
+      "title": "Flangers 1/2",
+      "agent": "effects",
+      "priority": "priority:p1",
+      "labels": [
+        "area:effects",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-FX-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Independent original model of the flangers 1/2 with the documented two parameters.",
+      "refs": [
+        "docs/research/EFFECTS_MODEL.md"
+      ],
+      "impl": [
+        "Independent original model of the flangers 1/2 with the documented two parameters."
+      ],
+      "files": [
+        "src/dsp/effects/*"
+      ],
+      "tests": [
+        "impulse response analysis"
+      ],
+      "acceptance": [
+        "distinct algorithm (IR/spectral test differs from siblings)",
+        "sync where documented",
+        "no NaN at extremes"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-FX-RING",
+      "milestone": "M5 — Effects and Sequencing",
+      "title": "Ring modulator with low-note tracking",
+      "agent": "effects",
+      "priority": "priority:p1",
+      "labels": [
+        "area:effects",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-FX-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Independent original model of the ring modulator with low-note tracking with the documented two parameters.",
+      "refs": [
+        "docs/research/EFFECTS_MODEL.md"
+      ],
+      "impl": [
+        "Independent original model of the ring modulator with low-note tracking with the documented two parameters."
+      ],
+      "files": [
+        "src/dsp/effects/*"
+      ],
+      "tests": [
+        "impulse response analysis"
+      ],
+      "acceptance": [
+        "distinct algorithm (IR/spectral test differs from siblings)",
+        "sync where documented",
+        "no NaN at extremes"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-FX-HALL",
+      "milestone": "M5 — Effects and Sequencing",
+      "title": "Hall reverb",
+      "agent": "effects",
+      "priority": "priority:p1",
+      "labels": [
+        "area:effects",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-FX-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Independent original model of the hall reverb with the documented two parameters.",
+      "refs": [
+        "docs/research/EFFECTS_MODEL.md"
+      ],
+      "impl": [
+        "Independent original model of the hall reverb with the documented two parameters."
+      ],
+      "files": [
+        "src/dsp/effects/*"
+      ],
+      "tests": [
+        "impulse response analysis"
+      ],
+      "acceptance": [
+        "distinct algorithm (IR/spectral test differs from siblings)",
+        "sync where documented",
+        "no NaN at extremes"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-FX-ROOM",
+      "milestone": "M5 — Effects and Sequencing",
+      "title": "Room reverb",
+      "agent": "effects",
+      "priority": "priority:p1",
+      "labels": [
+        "area:effects",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-FX-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Independent original model of the room reverb with the documented two parameters.",
+      "refs": [
+        "docs/research/EFFECTS_MODEL.md"
+      ],
+      "impl": [
+        "Independent original model of the room reverb with the documented two parameters."
+      ],
+      "files": [
+        "src/dsp/effects/*"
+      ],
+      "tests": [
+        "impulse response analysis"
+      ],
+      "acceptance": [
+        "distinct algorithm (IR/spectral test differs from siblings)",
+        "sync where documented",
+        "no NaN at extremes"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-FX-PLATE",
+      "milestone": "M5 — Effects and Sequencing",
+      "title": "Plate reverb",
+      "agent": "effects",
+      "priority": "priority:p1",
+      "labels": [
+        "area:effects",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-FX-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Independent original model of the plate reverb with the documented two parameters.",
+      "refs": [
+        "docs/research/EFFECTS_MODEL.md"
+      ],
+      "impl": [
+        "Independent original model of the plate reverb with the documented two parameters."
+      ],
+      "files": [
+        "src/dsp/effects/*"
+      ],
+      "tests": [
+        "impulse response analysis"
+      ],
+      "acceptance": [
+        "distinct algorithm (IR/spectral test differs from siblings)",
+        "sync where documented",
+        "no NaN at extremes"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-FX-SPRING",
+      "milestone": "M5 — Effects and Sequencing",
+      "title": "Spring reverb",
+      "agent": "effects",
+      "priority": "priority:p1",
+      "labels": [
+        "area:effects",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-FX-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Independent original model of the spring reverb with the documented two parameters.",
+      "refs": [
+        "docs/research/EFFECTS_MODEL.md"
+      ],
+      "impl": [
+        "Independent original model of the spring reverb with the documented two parameters."
+      ],
+      "files": [
+        "src/dsp/effects/*"
+      ],
+      "tests": [
+        "impulse response analysis"
+      ],
+      "acceptance": [
+        "distinct algorithm (IR/spectral test differs from siblings)",
+        "sync where documented",
+        "no NaN at extremes"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-CLOCK-001",
+      "milestone": "M5 — Effects and Sequencing",
+      "title": "Clock: internal BPM 30–250, DAW sync, divisions, block-size-independent timing",
+      "agent": "modulation-voice",
+      "priority": "priority:p0",
+      "labels": [
+        "area:modulation",
+        "area:midi",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-CORE-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Sample-accurate clock following host transport.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Sample-accurate clock following host transport."
+      ],
+      "files": [
+        "src/dsp/sequencing/*"
+      ],
+      "tests": [
+        "sequencer timing test"
+      ],
+      "acceptance": [
+        "timing identical across block sizes 32–2048"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-SEQ-001",
+      "milestone": "M5 — Effects and Sequencing",
+      "title": "Arpeggiator: up/down/up-down/random/assign, octaves, hold",
+      "agent": "modulation-voice",
+      "priority": "priority:p1",
+      "labels": [
+        "area:modulation",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-CLOCK-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Documented arpeggiator.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Documented arpeggiator."
+      ],
+      "files": [
+        "src/dsp/sequencing/*"
+      ],
+      "tests": [],
+      "acceptance": [
+        "pattern tests"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-SEQ-002",
+      "milestone": "M5 — Effects and Sequencing",
+      "title": "64-step polyphonic sequencer (6 notes/step, rest, tie, record, playback)",
+      "agent": "modulation-voice",
+      "priority": "priority:p1",
+      "labels": [
+        "area:modulation",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-CLOCK-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Documented sequencer.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Documented sequencer."
+      ],
+      "files": [
+        "src/dsp/sequencing/*"
+      ],
+      "tests": [],
+      "acceptance": [
+        "step/tie/rest tests",
+        "state serialised"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-GUI-001",
+      "milestone": "M6 — Nocturne GUI",
+      "title": "Design system + custom LookAndFeel (palette, typography, licensed fonts)",
+      "agent": "gui-design",
+      "priority": "priority:p1",
+      "labels": [
+        "area:gui",
+        "type:feature"
+      ],
+      "deps": [],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Design system + custom LookAndFeel (palette, typography, licensed fonts). Concept: assets/design/nocturne-concept-approved.webp.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Design system + custom LookAndFeel (palette, typography, licensed fonts). Concept: assets/design/nocturne-concept-approved.webp."
+      ],
+      "files": [
+        "src/gui/*"
+      ],
+      "tests": [
+        "GUI snapshot test"
+      ],
+      "acceptance": [
+        "every control drives a real parameter",
+        "screenshot regression image stored"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-GUI-002",
+      "milestone": "M6 — Nocturne GUI",
+      "title": "Walnut frame and piano-black panel renderer (cached)",
+      "agent": "gui-design",
+      "priority": "priority:p1",
+      "labels": [
+        "area:gui",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-GUI-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Walnut frame and piano-black panel renderer (cached). Concept: assets/design/nocturne-concept-approved.webp.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Walnut frame and piano-black panel renderer (cached). Concept: assets/design/nocturne-concept-approved.webp."
+      ],
+      "files": [
+        "src/gui/*"
+      ],
+      "tests": [
+        "GUI snapshot test"
+      ],
+      "acceptance": [
+        "every control drives a real parameter",
+        "screenshot regression image stored"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-GUI-003",
+      "milestone": "M6 — Nocturne GUI",
+      "title": "Gold knob component: drag, wheel, fine, double-click reset, value popup, a11y",
+      "agent": "gui-design",
+      "priority": "priority:p1",
+      "labels": [
+        "area:gui",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-GUI-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Gold knob component: drag, wheel, fine, double-click reset, value popup, a11y. Concept: assets/design/nocturne-concept-approved.webp.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Gold knob component: drag, wheel, fine, double-click reset, value popup, a11y. Concept: assets/design/nocturne-concept-approved.webp."
+      ],
+      "files": [
+        "src/gui/*"
+      ],
+      "tests": [
+        "GUI snapshot test"
+      ],
+      "acceptance": [
+        "every control drives a real parameter",
+        "screenshot regression image stored"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-GUI-004",
+      "milestone": "M6 — Nocturne GUI",
+      "title": "Red 7-segment display and LED components",
+      "agent": "gui-design",
+      "priority": "priority:p1",
+      "labels": [
+        "area:gui",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-GUI-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Red 7-segment display and LED components. Concept: assets/design/nocturne-concept-approved.webp.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Red 7-segment display and LED components. Concept: assets/design/nocturne-concept-approved.webp."
+      ],
+      "files": [
+        "src/gui/*"
+      ],
+      "tests": [
+        "GUI snapshot test"
+      ],
+      "acceptance": [
+        "every control drives a real parameter",
+        "screenshot regression image stored"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-GUI-005",
+      "milestone": "M6 — Nocturne GUI",
+      "title": "Panel layout per approved concept + added sections, all controls bound to parameters",
+      "agent": "gui-design",
+      "priority": "priority:p1",
+      "labels": [
+        "area:gui",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-GUI-002",
+        "NOC-GUI-003",
+        "NOC-GUI-004"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Panel layout per approved concept + added sections, all controls bound to parameters. Concept: assets/design/nocturne-concept-approved.webp.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Panel layout per approved concept + added sections, all controls bound to parameters. Concept: assets/design/nocturne-concept-approved.webp."
+      ],
+      "files": [
+        "src/gui/*"
+      ],
+      "tests": [
+        "GUI snapshot test"
+      ],
+      "acceptance": [
+        "every control drives a real parameter",
+        "screenshot regression image stored"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-GUI-006",
+      "milestone": "M6 — Nocturne GUI",
+      "title": "Preset browser",
+      "agent": "gui-design",
+      "priority": "priority:p1",
+      "labels": [
+        "area:gui",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-GUI-005",
+        "NOC-STATE-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Preset browser. Concept: assets/design/nocturne-concept-approved.webp.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Preset browser. Concept: assets/design/nocturne-concept-approved.webp."
+      ],
+      "files": [
+        "src/gui/*"
+      ],
+      "tests": [
+        "GUI snapshot test"
+      ],
+      "acceptance": [
+        "every control drives a real parameter",
+        "screenshot regression image stored"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-GUI-007",
+      "milestone": "M6 — Nocturne GUI",
+      "title": "MIDI learn, undo/redo, resizing/Retina",
+      "agent": "gui-design",
+      "priority": "priority:p1",
+      "labels": [
+        "area:gui",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-GUI-005"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "MIDI learn, undo/redo, resizing/Retina. Concept: assets/design/nocturne-concept-approved.webp.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "MIDI learn, undo/redo, resizing/Retina. Concept: assets/design/nocturne-concept-approved.webp."
+      ],
+      "files": [
+        "src/gui/*"
+      ],
+      "tests": [
+        "GUI snapshot test"
+      ],
+      "acceptance": [
+        "every control drives a real parameter",
+        "screenshot regression image stored"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-MIDI-001",
+      "milestone": "M7 — Presets and DAW Integration",
+      "title": "MIDI CC/NRPN map per MIDI_IMPLEMENTATION.md",
+      "agent": "plugin-integration",
+      "priority": "priority:p1",
+      "labels": [
+        "area:midi",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-RES-002"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Receive documented CC/NRPN.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Receive documented CC/NRPN."
+      ],
+      "files": [
+        "src/midi/*"
+      ],
+      "tests": [],
+      "acceptance": [
+        "each mapped CC tested"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-MIDI-002",
+      "milestone": "M7 — Presets and DAW Integration",
+      "title": "MPE (OS 1.6.7 lower zone ch 2–7, per-note bend, CC74) and DAW MPE usage",
+      "agent": "plugin-integration",
+      "priority": "priority:p1",
+      "labels": [
+        "area:midi",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-MIDI-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "MPE support.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "MPE support."
+      ],
+      "files": [
+        "src/midi/*"
+      ],
+      "tests": [],
+      "acceptance": [
+        "per-note bend test"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-STATE-001",
+      "milestone": "M7 — Presets and DAW Integration",
+      "title": "Preset file format, versioned state migration, validation of external data",
+      "agent": "plugin-integration",
+      "priority": "priority:p0",
+      "labels": [
+        "area:presets",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-INFRA-002"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Robust preset/state format.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Robust preset/state format."
+      ],
+      "files": [
+        "src/state/*"
+      ],
+      "tests": [
+        "fuzz tests"
+      ],
+      "acceptance": [
+        "old-version state loads",
+        "malformed files rejected"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-PRESET-001",
+      "milestone": "M7 — Presets and DAW Integration",
+      "title": "100+ original factory presets with defined musical purpose",
+      "agent": "sound-design",
+      "priority": "priority:p1",
+      "labels": [
+        "area:presets",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-STATE-001",
+        "NOC-VINT-002",
+        "NOC-FX-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Category counts per MASTER_PLAN §10.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Category counts per MASTER_PLAN §10."
+      ],
+      "files": [
+        "assets/presets/*"
+      ],
+      "tests": [
+        "preset render test"
+      ],
+      "acceptance": [
+        "all render without silence/clipping/NaN",
+        "marked not human-auditioned"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-QA-001",
+      "milestone": "M8 — Quality Assurance and Optimization",
+      "title": "Python analysis toolkit (FFT, STFT, f0, THD, envelopes, drift, IR, reports)",
+      "agent": "audio-qa",
+      "priority": "priority:p1",
+      "labels": [
+        "area:testing",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-CORE-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "tools/analysis with pytest.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "tools/analysis with pytest."
+      ],
+      "files": [
+        "tools/analysis/*"
+      ],
+      "tests": [
+        "pytest"
+      ],
+      "acceptance": [
+        "pytest passes on synthetic known signals"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-QA-002",
+      "milestone": "M8 — Quality Assurance and Optimization",
+      "title": "Audio regression tests (seeded, feature-based, documented tolerances)",
+      "agent": "audio-qa",
+      "priority": "priority:p1",
+      "labels": [
+        "area:testing",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-QA-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Non-circular regression tests.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Non-circular regression tests."
+      ],
+      "files": [
+        "tests/regression/*"
+      ],
+      "tests": [],
+      "acceptance": [
+        "tolerances documented"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-PERF-001",
+      "milestone": "M8 — Quality Assurance and Optimization",
+      "title": "CPU benchmark (48k/128/6 voices p99) and profiling",
+      "agent": "audio-qa",
+      "priority": "priority:p1",
+      "labels": [
+        "area:performance",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-DSP-CORE-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Measure real-time ratio on M1.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Measure real-time ratio on M1."
+      ],
+      "files": [
+        "tests/performance/*"
+      ],
+      "tests": [],
+      "acceptance": [
+        "PERFORMANCE_REPORT.md with measured numbers"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-QA-003",
+      "milestone": "M8 — Quality Assurance and Optimization",
+      "title": "Stress and long-run tests",
+      "agent": "audio-qa",
+      "priority": "priority:p2",
+      "labels": [
+        "area:testing",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-QA-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Long-run stability.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Long-run stability."
+      ],
+      "files": [
+        "tests/performance/*"
+      ],
+      "tests": [],
+      "acceptance": [
+        "1 h render no NaN/dropouts"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-QA-004",
+      "milestone": "M8 — Quality Assurance and Optimization",
+      "title": "Ableton Live 12 smoke test / manual checklist",
+      "agent": "audio-qa",
+      "priority": "priority:p1",
+      "labels": [
+        "area:testing",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-REL-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Verify in Live without touching user projects.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Verify in Live without touching user projects."
+      ],
+      "files": [
+        "docs/validation/ABLETON.md"
+      ],
+      "tests": [],
+      "acceptance": [
+        "each MASTER_PLAN §17 item verified or listed as manual"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-REL-001",
+      "milestone": "M9 — Installable macOS Release",
+      "title": "install.sh / uninstall.sh (user-space, backup + rollback)",
+      "agent": "devops-release",
+      "priority": "priority:p0",
+      "labels": [
+        "area:release",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-INFRA-002"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "User-space install without sudo.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "User-space install without sudo."
+      ],
+      "files": [
+        "scripts/install.sh",
+        "scripts/uninstall.sh"
+      ],
+      "tests": [
+        "install twice"
+      ],
+      "acceptance": [
+        "reinstall idempotent",
+        "failed copy rolls back"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-REL-002",
+      "milestone": "M9 — Installable macOS Release",
+      "title": "update.sh (release download + checksum + arch check; --from-source) and opt-in git hook",
+      "agent": "devops-release",
+      "priority": "priority:p1",
+      "labels": [
+        "area:release",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-REL-001",
+        "NOC-REL-003"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Safe updates.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Safe updates."
+      ],
+      "files": [
+        "scripts/update.sh"
+      ],
+      "tests": [],
+      "acceptance": [
+        "checksum mismatch aborts"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-REL-003",
+      "milestone": "M9 — Installable macOS Release",
+      "title": "Packaging + release workflow (zips, SHA256SUMS, reports, SBOM)",
+      "agent": "devops-release",
+      "priority": "priority:p1",
+      "labels": [
+        "area:release",
+        "area:ci",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-CI-001",
+        "NOC-INFRA-004"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Tag-driven release.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Tag-driven release."
+      ],
+      "files": [
+        ".github/workflows/release.yml",
+        "scripts/package.sh"
+      ],
+      "tests": [],
+      "acceptance": [
+        "artifacts verified arm64"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-REL-004",
+      "milestone": "M9 — Installable macOS Release",
+      "title": "README, user manual, DSP architecture doc",
+      "agent": "devops-release",
+      "priority": "priority:p2",
+      "labels": [
+        "area:release",
+        "type:feature"
+      ],
+      "deps": [],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Documentation.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Documentation."
+      ],
+      "files": [
+        "docs/*"
+      ],
+      "tests": [],
+      "acceptance": [
+        "manual covers every control"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-CAL-001",
+      "milestone": "M10 — Hardware Calibration and Emulation Fidelity",
+      "title": "Hardware measurement protocol and capture tool",
+      "agent": "analog-research",
+      "priority": "priority:p2",
+      "labels": [
+        "area:research",
+        "area:testing",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-QA-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Protocol + MIDI/audio capture scripts.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Protocol + MIDI/audio capture scripts."
+      ],
+      "files": [
+        "tools/calibration/*"
+      ],
+      "tests": [],
+      "acceptance": [
+        "protocol doc",
+        "capture dry-run"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-CAL-002",
+      "milestone": "M10 — Hardware Calibration and Emulation Fidelity",
+      "title": "Parameter fitting pipeline (SciPy, train/validation split)",
+      "agent": "audio-qa",
+      "priority": "priority:p2",
+      "labels": [
+        "area:testing",
+        "type:feature"
+      ],
+      "deps": [
+        "NOC-CAL-001"
+      ],
+      "status": "ready",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Fitting machinery ready for real data.",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Fitting machinery ready for real data."
+      ],
+      "files": [
+        "tools/calibration/*"
+      ],
+      "tests": [],
+      "acceptance": [
+        "works on synthetic data clearly labelled synthetic"
+      ],
+      "risks": [
+        "See docs/research/UNKNOWN_PARAMETERS.md"
+      ]
+    },
+    {
+      "id": "NOC-CAL-003",
+      "milestone": "M10 — Hardware Calibration and Emulation Fidelity",
+      "title": "Calibrate models against a real Prophet-6",
+      "agent": "analog-research",
+      "priority": "priority:p2",
+      "labels": [
+        "area:research"
+      ],
+      "deps": [
+        "NOC-CAL-002"
+      ],
+      "status": "needs-hardware",
+      "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
+      "goal": "Requires access to a Prophet-6 unit (owner).",
+      "refs": [
+        "docs/MASTER_PLAN.md"
+      ],
+      "impl": [
+        "Requires access to a Prophet-6 unit (owner)."
+      ],
+      "files": [
+        "tools/calibration/*"
+      ],
+      "tests": [],
+      "acceptance": [
+        "MEASURED data committed with metadata"
+      ],
+      "risks": [
+        "No hardware available"
+      ]
+    }
+  ]
+}

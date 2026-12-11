@@ -1,0 +1,102 @@
+#include "PluginProcessor.h"
+
+namespace nocturne
+{
+NocturneProcessor::NocturneProcessor()
+    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "NocturneState", createParameterLayout()),
+      snapshot (apvts)
+{
+}
+
+void NocturneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+{
+    engine.prepare (sampleRate, samplesPerBlock);
+    engine.setParams (snapshot.read (pitchBendSemis));
+}
+
+bool NocturneProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    const auto out = layouts.getMainOutputChannelSet();
+    return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
+}
+
+void NocturneProcessor::handleMidi (const juce::MidiMessage& m) noexcept
+{
+    if (m.isNoteOn())
+        engine.noteOn (m.getNoteNumber(), m.getFloatVelocity());
+    else if (m.isNoteOff())
+        engine.noteOff (m.getNoteNumber());
+    else if (m.isSustainPedalOn())
+        engine.setSustain (true);
+    else if (m.isSustainPedalOff())
+        engine.setSustain (false);
+    else if (m.isAllNotesOff())
+        engine.allNotesOff();
+    else if (m.isAllSoundOff())
+        engine.allSoundOff();
+    else if (m.isPitchWheel())
+        pitchBendSemis = static_cast<float> ((m.getPitchWheelValue() - 8192) / 8192.0 * pitchBendRange);
+}
+
+void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    juce::ScopedNoDenormals noDenormals;
+    const int numSamples = buffer.getNumSamples();
+    const int numCh = buffer.getNumChannels();
+    if (numCh == 0)
+        return;
+
+    engine.setParams (snapshot.read (pitchBendSemis));
+
+    float* left = buffer.getWritePointer (0);
+    float* right = numCh > 1 ? buffer.getWritePointer (1) : left;
+
+    // Sample-accurate MIDI: render up to each event, then apply it.
+    int pos = 0;
+    for (const auto metadata : midi)
+    {
+        const int eventPos = juce::jlimit (0, numSamples, metadata.samplePosition);
+        if (eventPos > pos)
+        {
+            engine.render (left + pos, right + pos, eventPos - pos);
+            pos = eventPos;
+        }
+        handleMidi (metadata.getMessage());
+        engine.setParams (snapshot.read (pitchBendSemis));
+    }
+    if (pos < numSamples)
+        engine.render (left + pos, right + pos, numSamples - pos);
+
+    for (int ch = 2; ch < numCh; ++ch)
+        buffer.clear (ch, 0, numSamples);
+}
+
+juce::AudioProcessorEditor* NocturneProcessor::createEditor()
+{
+    // Temporary fully-operable editor; the Nocturne panel GUI is tracked in M6.
+    return new juce::GenericAudioProcessorEditor (*this);
+}
+
+void NocturneProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    auto state = apvts.copyState();
+    state.setProperty ("stateVersion", kStateVersion, nullptr);
+    if (auto xml = state.createXml())
+        copyXmlToBinary (*xml, destData);
+}
+
+void NocturneProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    if (data == nullptr || sizeInBytes <= 0 || sizeInBytes > 4 * 1024 * 1024)
+        return; // reject empty or implausibly large state
+    if (auto xml = getXmlFromBinary (data, sizeInBytes))
+        if (xml->hasTagName (apvts.state.getType()))
+            apvts.replaceState (juce::ValueTree::fromXml (*xml));
+}
+} // namespace nocturne
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+{
+    return new nocturne::NocturneProcessor();
+}

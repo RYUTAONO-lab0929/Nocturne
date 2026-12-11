@@ -1,0 +1,98 @@
+# Modulation Model
+
+Tags/citations: see `REFERENCES.md`.
+
+## 1. LFO
+
+| Topic | Summary | Tag / source |
+|---|---|---|
+| Shapes | Triangle, Sawtooth, Reverse Sawtooth, Square, Random (sample & hold) | DOCUMENTED [OM p.34-35]. WEB lists "sine" instead of triangle (conflict, REFERENCES #7) |
+| Hidden noise | Random shape with Frequency fully clockwise produces white noise | DOCUMENTED [OM p.34-35] |
+| Polarity | Triangle and Random are bipolar; Square, Saw, Reverse Saw are unipolar (positive only) | DOCUMENTED [OM p.34] |
+| S&H | Random holds a new random value for one cycle | DOCUMENTED [OM p.34] |
+| Rate | Sub-audio up into the audible range | DOCUMENTED [OM p.34] |
+| Sync | LFO Sync locks rate to arp/seq/MIDI clock (BPM) | DOCUMENTED [OM p.35, p.40] |
+| Key reset | By default the LFO cycle resets on key press, except when other notes are already held (described under LFO Sync) | DOCUMENTED [OM p.35]. Whether reset also applies with Sync off: UNVERIFIED |
+| Initial Amount | Constant LFO depth to selected destinations; at zero, depth comes only from the Mod Wheel | DOCUMENTED [OM p.35, p.58] |
+| Destinations (on/off each) | Freq 1, Freq 2, PW 1+2 (one switch for both), Amp, LP Filter, HP Filter | DOCUMENTED [OM p.35]; NRPN 93-98 [OM p.79] |
+| Mod Wheel | Adds LFO depth to the same selected destinations | DOCUMENTED [OM p.58] |
+| Aftertouch | Can add (positive) or add inverted-waveform (negative) LFO depth | DOCUMENTED [OM p.61] |
+
+Ranges [OM p.79]: LFO Freq 0-254 (NRPN 88), Initial Amt 0-255 (89), Shape 0-4 (90), Sync 0-1 (91), destination switches 0-1 (93-98).
+
+Unverified / inferred:
+- Rate range in Hz and synced division table — UNVERIFIED. INFERRED: when synced, the Freq knob selects divisions of BPM.
+- Shape index order 0-4 — INFERRED to follow manual order (tri, saw, rev saw, square, random). UNVERIFIED.
+- Global vs per-voice LFO — UNVERIFIED (INFERRED global; key reset behaviour "unless other notes held" fits a single shared LFO).
+- Wheel/initial combination law (sum vs max, clamping) — UNVERIFIED. INFERRED: `depth = clamp(initial + wheel*k + at*at_amt)`.
+
+## 2. Poly Mod
+
+| Item | Content | Source |
+|---|---|---|
+| Sources | **Filter Envelope** (bipolar amount), **Oscillator 2** (bipolar amount) | DOCUMENTED [OM p.36-37]; [WEB] |
+| Destinations | **Osc 1 frequency (Freq 1)**, **Osc 1 waveshape (Shape 1)**, **Osc 1 pulse width (PW 1)**, **LP filter cutoff**, **HP filter cutoff** | DOCUMENTED [OM p.36-37] |
+| Routing | Each source's amount knob applies to all enabled destinations (destinations are shared on/off switches) | DOCUMENTED [OM p.36-37] |
+| Osc 2 character | Mod character follows Osc 2 waveshape; Osc 2 Low Freq mode turns it into an extra LFO | DOCUMENTED [OM p.19, p.37] |
+| Typical uses | FM (Osc 2→Freq 1), sync sweeps (Filt Env→Freq 1 with Sync on), audio-rate filter mod | DOCUMENTED [OM p.19, p.36-37] |
+| Per-voice | Poly Mod is per voice (name and source = per-voice Filter Env & Osc 2) | INFERRED |
+
+Ranges [OM p.80]: PolyMod Filter Env Amt 0-254 (143), Osc 2 Amt 0-254 (144), dest switches 145-149 (0-1).
+
+Unknown: scale of each destination at full amount (semitones / cutoff semitones / shape units) — UNVERIFIED. INFERRED: Osc 2 → Freq 1 exponential FM; Osc 2 output taken post-shape including PW.
+
+## 3. Aftertouch (channel pressure)
+
+- Mono/channel aftertouch: pressure on any key affects all held notes. DOCUMENTED [OM p.59].
+- Amount: bipolar (NRPN 109, 0-254). DOCUMENTED [OM p.60, p.79].
+- Destinations (each on/off): **Freq 1, Freq 2, LFO Amount, Amp, LP Filter, HP Filter**. DOCUMENTED [OM p.60-61]; NRPN 110-115 [OM p.79-80].
+- Amp destination with Amp Env Amount at full has no effect (VCA already max). DOCUMENTED [OM p.61].
+- Response curves: 4 [OM p.16] → 8 in OS 1.6.7 [ADD p.5].
+- Poly key pressure is listed as received [OM p.73]; whether it drives anything outside MPE: UNVERIFIED.
+
+## 4. Velocity
+
+- Filter velocity on/off per filter (scales env amount effect). DOCUMENTED [OM p.23].
+- Amp velocity on/off (modulates VCA env amount). DOCUMENTED [OM p.28].
+- Velocity curves: 8 global curves 0-7 [OM p.16] (NRPN 1041 says 0-3, conflict).
+- Velocity is not documented as a Poly Mod or LFO source.
+
+## 5. Wheels, pedals, MIDI controllers
+
+| Controller | Routing | Source |
+|---|---|---|
+| Pitch wheel | Bend range 0-12 semitones per program (NRPN 31 0-24) | DOCUMENTED [OM p.57, p.59, p.79] |
+| Mod wheel | Scales LFO to LFO-selected destinations | DOCUMENTED [OM p.58] |
+| Expression pedal 1 | Volume | DOCUMENTED [OM p.11] |
+| Expression pedal 2 | LP filter cutoff | DOCUMENTED [OM p.11] |
+| Sustain pedal | Sustain; CC64 holds envelopes in sustain | DOCUMENTED [OM p.10, p.74] |
+| CC4 Foot Controller | "directly assignable" — target not documented | DOCUMENTED existence [OM p.74]; target UNVERIFIED |
+| CC74 Brightness | Added to LPF cutoff | DOCUMENTED [OM p.74] |
+| CC7 Volume | Combined with master and voice (program) volume | DOCUMENTED [OM p.74] |
+| MPE | Per-voice pitch bend, CC74 Y-axis to LPF/PW1/PW2/PW-all, see MIDI_IMPLEMENTATION | DOCUMENTED [ADD p.2-4] |
+
+## 6. Other modulation
+
+- Glide: 4 modes FR, FRA, FT, FTA; rate 0-127; polyphonic glide. DOCUMENTED [OM p.49-50, p.79]; [WEB].
+- Key tracking to filters: off/half/full. DOCUMENTED [OM p.23].
+- Pan Spread: per-voice alternating L/R panning. DOCUMENTED [OM p.59].
+- Slop: per-voice oscillator detune drift (see VINTAGE_MODEL). DOCUMENTED [OM p.20].
+
+## 7. Consolidated matrix
+
+| Source \ Dest | Freq1 | Freq2 | Shape1 | PW1 | PW2 | LPF | HPF | Amp | LFO amt |
+|---|---|---|---|---|---|---|---|---|---|
+| LFO (initial + wheel) | ✔ | ✔ | | ✔ (PW1+2) | ✔ (PW1+2) | ✔ | ✔ | ✔ | |
+| Poly Mod Filter Env | ✔ | | ✔ | ✔ | | ✔ | ✔ | | |
+| Poly Mod Osc 2 | ✔ | | ✔ | ✔ | | ✔ | ✔ | | |
+| Aftertouch | ✔ | ✔ | | | | ✔ | ✔ | ✔ | ✔ |
+| Filter Env (direct) | | | | | | ✔ | ✔ | | |
+| Amp Env | | | | | | | | ✔ | |
+| Velocity | | | | | | ✔ (sw) | ✔ (sw) | ✔ (sw) | |
+| Key track | (pitch) | (pitch unless key off) | | | | ✔ | ✔ | | |
+| Pitch wheel | ✔ | ✔ | | | | | | | |
+| Mod wheel | via LFO | | | | | | | | ✔ |
+| Exp. pedal / CC74 | | | | | | ✔ | | (vol pedal) | |
+| MPE Y (CC74) | | | | ✔ (PW1/PWA) | ✔ (PW2/PWA) | ✔ | | | |
+
+All ✔ cells DOCUMENTED per sections above; depth scalings UNVERIFIED.

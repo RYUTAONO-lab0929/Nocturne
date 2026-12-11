@@ -1,0 +1,61 @@
+# Oscillator Model
+
+Tags/citations: see `REFERENCES.md`.
+
+## 1. Documented behaviour
+
+| Topic | Summary | Tag / source |
+|---|---|---|
+| Count | Two VCOs per voice, plus sub-octave and white noise; levels set in the mixer | DOCUMENTED [OM p.17]; "two discrete VCOs" [WEB] |
+| Waveshape | Each osc morphs continuously triangle → sawtooth → variable-width pulse, with in-between shapes | DOCUMENTED [OM p.17-18] |
+| Frequency | Semitone-stepped coarse control; overall 9-octave span, 16 Hz-8 kHz, when combined with keyboard transpose | DOCUMENTED [OM p.18] |
+| Fine (Osc 2 only) | ±quarter-tone (±50 cents), centred at 12 o'clock, cent steps | DOCUMENTED [OM p.18] |
+| Pulse width | Square at knob centre; narrows toward both extremes (bidirectional) | DOCUMENTED [OM p.18] |
+| Hard sync | Osc 1 (slave) resets on each Osc 2 (master) cycle start | DOCUMENTED [OM p.19] |
+| Osc 2 Low Freq | Turns Osc 2 into an LFO-rate source for Poly Mod; freq/fine/shape/PW still apply | DOCUMENTED [OM p.19] |
+| Osc 2 Keyboard off | Osc 2 ignores keyboard and MIDI notes and stays at base frequency; still modulatable | DOCUMENTED [OM p.19] |
+| Sub octave | Triangle one octave below Osc 1 | DOCUMENTED [OM p.21] |
+| Noise | White noise generator | DOCUMENTED [OM p.21] |
+| Stability | Oscillators described as very stable; drift is added deliberately via Slop | DOCUMENTED [OM p.17, p.20] |
+| Master tune | Global ±50 cents fine, ±12 semitone transpose, affects all oscillators | DOCUMENTED [OM p.13] |
+| Alt tunings | 16 built-in alternative tunings + normal; replaceable via SysEx | DOCUMENTED [OM p.16, p.68-71] |
+
+## 2. Documented ranges (NRPN, OM p.79)
+
+| Param | NRPN | Range | Notes |
+|---|---|---|---|
+| Osc 1 Freq | 0 | 0-60 | 61 semitone steps (INFERRED: 5 octaves on the knob; with ±2 oct keyboard transpose ≈ 9 octaves, matching OM p.18) |
+| Osc 1 Sync | 1 | 0-1 | |
+| Osc 1 Level | 2 | 0-127 | mixer |
+| Osc 1 Shape | 3 | 0-254 | |
+| Osc 1 Pulse Width | 4 | 0-255 | |
+| Osc 2 Freq | 5 | 0-60 | |
+| Osc 2 Freq Fine | 6 | 0-254 | INFERRED centre 127 → 0 cents; ≈0.39 cent/step if ±50 cents span |
+| Osc 2 Level | 7 | 0-127 | |
+| Osc 2 Shape | 8 | 0-254 | |
+| Osc 2 Pulse Width | 9 | 0-255 | |
+| Osc 2 Low Freq | 10 | 0-1 | |
+| Osc 2 Key On/Off | 11 | 0-1 | |
+| Sub Level | 27 | 0-127 | |
+| Noise Level | 32 | 0-127 | |
+| Slop | 33 | 0-127 | see VINTAGE_MODEL |
+
+## 3. Inferred / unverified details
+
+- **Shape breakpoints** — UNVERIFIED. INFERRED: 0 = triangle, ~127 = sawtooth, 254 = pulse, crossfading between adjacent pairs (manual says "smoothly transition", OM p.18). Whether the morph is a crossfade of waveforms or a waveshaper on a core ramp is unknown.
+- **Pulse width at Shape = pulse only?** The manual says PW applies "when ... set to pulse/square" (OM p.18, p.35). INFERRED: PW has no audible effect at pure triangle/saw; in the saw→pulse transition region it partially affects the blend. UNVERIFIED.
+- **PW limits** — INFERRED that extremes are very narrow but not silent (manual: "very narrow pulse"). Exact min duty cycle UNVERIFIED; Nocturne should clamp to avoid DC/silence (e.g. 2-98%).
+- **Osc 2 Low Freq range** — rate span UNVERIFIED. INFERRED: base frequency scaled down by a large fixed ratio (several octaves) so the 0-60 control lands in sub-audio.
+- **Sync character** — INFERRED: hard reset of Osc 1 phase; DSP should use band-limited reset (e.g. polyBLEP/minBLEP at the reset point).
+- **Sub-octave derivation** — INFERRED: derived from Osc 1 by frequency division (flip-flop) then shaped to triangle, so it follows Osc 1 pitch modulation incl. FM. UNVERIFIED.
+- **Noise colour** — documented "white"; spectral tilt of the analog source UNVERIFIED.
+- **Pitch modulation scaling** — LFO/Poly Mod/aftertouch → freq depth in semitones at full amount: UNVERIFIED.
+- **Osc FM type** — Poly Mod Osc 2 → Freq 1 is described as FM (OM p.37). INFERRED exponential (pitch-CV) FM, as in analog Poly Mod designs; linear-vs-exponential UNVERIFIED.
+
+## 4. Nocturne DSP recommendations (INFERRED)
+
+1. Phase-accumulator core per oscillator with polyBLEP/polyBLAMP anti-aliasing for saw, pulse, triangle corners; 2x oversampling when Poly Mod Osc2→Freq1 or sync is active.
+2. Shape morph implemented as piecewise crossfade tri↔saw↔pulse with equal-power option (behaviour to be tuned by ear; no measurement available).
+3. Exponential pitch path: `f = f0 * 2^((note + coarse + fine + mods + slop)/12)`.
+4. Sub osc = Osc 1 phase / 2 → triangle.
+5. Osc 2 Key-Off: ignore note pitch but keep pitch-bend? UNVERIFIED — the manual only says modulation still applies (OM p.19).

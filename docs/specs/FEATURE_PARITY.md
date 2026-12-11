@@ -1,0 +1,82 @@
+# Feature Parity Matrix
+
+Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFERENCES.md`). Priority: P0 = core MVP, P1 = expected for parity, P2 = nice-to-have. Implementation status is NOT_STARTED for all rows.
+
+## In scope
+
+| Feature | Evidence | Priority | Impl. status | Notes |
+|---|---|---|---|---|
+| 6-voice polyphony, voice allocation | D (OM p.1) | P0 | NOT_STARTED | Allocation/steal policy U |
+| Osc 1 & 2 continuous shape tri→saw→pulse | D (OM p.17-18) | P0 | NOT_STARTED | Morph curve U |
+| Pulse width (bidirectional from square) | D (OM p.18) | P0 | NOT_STARTED | |
+| Osc coarse freq (semitones, 0-60) | D (OM p.18, p.79) | P0 | NOT_STARTED | |
+| Osc 2 fine ±50 cents | D (OM p.18) | P0 | NOT_STARTED | |
+| Hard sync Osc1→Osc2 | D (OM p.19) | P0 | NOT_STARTED | |
+| Osc 2 Low Freq mode | D (OM p.19) | P1 | NOT_STARTED | Rate range U |
+| Osc 2 Keyboard on/off | D (OM p.19) | P1 | NOT_STARTED | |
+| Sub octave (triangle, -1 oct Osc1) | D (OM p.21) | P0 | NOT_STARTED | |
+| White noise | D (OM p.21) | P0 | NOT_STARTED | |
+| Mixer (4 levels), overdrivable | D (OM p.21) | P0 | NOT_STARTED | Saturation curve U |
+| 4-pole resonant LPF, self-oscillating | D (OM p.22) | P0 | NOT_STARTED | |
+| 2-pole resonant HPF | D (OM p.22) | P0 | NOT_STARTED | Self-osc U |
+| Filter order | U | P0 | NOT_STARTED | Default H1 HPF→LPF (SIGNAL_FLOW) |
+| Bipolar filter env amount per filter | D (OM p.23) | P0 | NOT_STARTED | |
+| Filter velocity on/off per filter | D (OM p.23) | P0 | NOT_STARTED | |
+| Filter key tracking off/half/full | D (OM p.23) | P0 | NOT_STARTED | |
+| Filter ADSR (shared) | D (OM p.24) | P0 | NOT_STARTED | Time ranges U |
+| Filter env "response" Poly Mod trick | D procedure / U mechanism (OM p.25-26) | P2 | NOT_STARTED | Emerges from independent paths (ENVELOPE_MODEL E1) |
+| Amp ADSR + Env Amount + velocity | D (OM p.26-28) | P0 | NOT_STARTED | |
+| LFO 5 shapes + hidden noise | D (OM p.34-35) | P0 | NOT_STARTED | Rate range U |
+| LFO destinations (6) + Initial Amt | D (OM p.35) | P0 | NOT_STARTED | |
+| LFO sync to clock | D (OM p.35) | P1 | NOT_STARTED | Divisions U |
+| LFO key reset | D (OM p.35) | P1 | NOT_STARTED | |
+| Mod wheel → LFO depth | D (OM p.58) | P0 | NOT_STARTED | |
+| Poly Mod (2 sources, 5 destinations) | D (OM p.36-37) | P0 | NOT_STARTED | |
+| Aftertouch (bipolar amt, 6 dest) | D (OM p.60-61) | P1 | NOT_STARTED | |
+| Pitch bend range 0-12 | D (OM p.59) | P0 | NOT_STARTED | NRPN 0-24 conflict |
+| Glide (4 modes, rate, on/off) | D (OM p.49-50) | P1 | NOT_STARTED | |
+| Unison 2-6 voices, detune via Slop | D (OM p.50-53) | P1 | NOT_STARTED | |
+| Unison chord memory (≤6 notes, saved) | D (OM p.51-52) | P2 | NOT_STARTED | |
+| Key assign modes (6) | D (OM p.52, p.59) | P1 | NOT_STARTED | Unison only |
+| Slop (osc drift) | D (OM p.20) | P0 | NOT_STARTED | Model M1/M2 (I) |
+| Vintage mode (per-voice variation) | D (ADD p.5) | P1 | NOT_STARTED | Model M3/M4 (I) |
+| Pan spread per voice | D (OM p.59) | P1 | NOT_STARTED | |
+| Program volume | D (OM p.47) | P0 | NOT_STARTED | |
+| Stereo analog distortion | D (OM p.48) | P1 | NOT_STARTED | Curve U |
+| FX A/B series, 13 types, mix, 2 params | D (OM p.28-33) | P1 | NOT_STARTED | FL1/FL2 params U |
+| FX true bypass | D (OM p.28) | P1 | NOT_STARTED | Bit-exact dry when off |
+| Delay clock sync (1 s max, halving rule) | D (OM p.31) | P1 | NOT_STARTED | Triplet entries typo (I) |
+| Hold (latch) | D (OM p.49) | P1 | NOT_STARTED | |
+| Arpeggiator (5 modes, 1-3 oct, 10 values, relatch) | D (OM p.38-41) | P1 | NOT_STARTED | Swing amount U |
+| Arp beat sync | D (OM p.39) | P2 | NOT_STARTED | |
+| Clock BPM 30-250, tap tempo, host sync | D (OM p.40) | P1 | NOT_STARTED | Plugin: host tempo replaces MIDI clock |
+| Step sequencer 64 steps, 6 notes/step, rests, ties, transpose | D (OM p.41-46) | P2 | NOT_STARTED | |
+| Arp/seq MIDI note output | D (OM p.44) | P2 | NOT_STARTED | Plugin MIDI out |
+| Global master tune / transpose | D (OM p.13) | P1 | NOT_STARTED | |
+| Velocity curves (8) | D (OM p.16) | P2 | NOT_STARTED | Shapes U |
+| Aftertouch curves (8, OS1.6.7) | D (ADD p.5) | P2 | NOT_STARTED | Shapes U |
+| Alternative tunings (16 built-in) | D (OM p.68-71) | P2 | NOT_STARTED | Tables documented; SysEx import out of scope |
+| Stereo/Mono global | D (OM p.17) | P2 | NOT_STARTED | |
+| MIDI CC map (documented numbers) | D (OM p.76) | P1 | NOT_STARTED | |
+| NRPN receive (documented numbers) | D (OM p.79-80) | P2 | NOT_STARTED | |
+| CC74 brightness, CC64 sustain, CC7 volume | D (OM p.74) | P1 | NOT_STARTED | |
+| MPE (ch 2-7, per-voice PB, Y→LPF/PW) | D (ADD p.2-4) | P2 | NOT_STARTED | Z routing U |
+| Program storage / presets (original content only) | D (OM p.2) | P1 | NOT_STARTED | Do not copy factory presets |
+| Basic/init preset | D (OM p.5) | P0 | NOT_STARTED | Original Nocturne init patch |
+| Live panel mode / compare | D (OM p.4-5) | P2 | NOT_STARTED | Plugin A/B compare equivalent |
+
+## Out of scope (hardware-specific)
+
+| Feature | Evidence | Reason |
+|---|---|---|
+| Poly chain (12 voices via MIDI) | D (OM p.8, p.39, p.45, p.53) | Requires two hardware units; a plugin can simply allow more voices if desired |
+| USB-MIDI port, MIDI DIN ports/Thru, Clock Port, SysEx port, MIDI Out port selection | D (OM p.10, p.14, p.65) | Host handles MIDI I/O |
+| Local Control | D (OM p.15) | No physical keyboard |
+| Pot modes (Relative/Passthru/Jump) | D (OM p.15-16) | Physical potentiometers; host/GUI handles knob behaviour |
+| Seq jack audio trigger/gate modes, footswitch polarity | D (OM p.10, p.15-16) | Physical jack; possible P2 sidechain feature later |
+| Expression pedal jacks | D (OM p.11) | Mapped instead to MIDI CC7/CC74 |
+| Oscillator/filter auto-calibration, wheel calibration | D (OM p.63-64) | Analog-hardware maintenance |
+| OS update, boot loader | D (OM p.66, p.86) | Firmware |
+| SysEx program/global dumps, device inquiry | D (OM p.81-84) | Program byte layout undocumented; compatibility would need verification |
+| 1000-slot bank layout (user/factory banks) | D (OM p.2) | Replaced by plugin preset system; factory content not reproducible |
+| Physical transpose buttons, master volume knob, LED dot indicator | D (OM p.4, p.15, p.48) | Hardware UI; transpose may exist as a plugin param |

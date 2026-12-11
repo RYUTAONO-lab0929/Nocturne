@@ -1,0 +1,48 @@
+# Unknown Parameters (need hardware measurement)
+
+Nothing here can be filled from official documents. Each item lists the measurement that would resolve it. Until measured, Nocturne uses INFERRED defaults documented in the model files. Status for all rows: **UNVERIFIED**.
+
+| ID | Area | Unknown | Suggested measurement |
+|---|---|---|---|
+| U-OSC-1 | Osc | Shape morph curve (positions of pure tri/saw/pulse on 0-254; crossfade law) | Record single osc at ~110 Hz sweeping shape in steps; spectral + waveform analysis |
+| U-OSC-2 | Osc | PW min/max duty; PW effect outside pulse shape | Scope captures at PW extremes and at shape = saw |
+| U-OSC-3 | Osc | Absolute pitch at Freq 0 and 60, transpose span | Tuner at each octave step |
+| U-OSC-4 | Osc | Osc 2 Low Freq rate range | Record Osc 2 LF used as Poly Mod → Freq 1, measure period |
+| U-OSC-5 | Osc | Sub osc derivation (follows FM? phase relation) | Record sub alone with Poly Mod Osc2→Freq1 on |
+| U-OSC-6 | Osc | Waveform DC offsets, level differences per shape | Calibrated level measurement |
+| U-SLOP-1 | Slop | Detune RMS & rate vs Slop value | Long tuner/pitch-tracker logs at Slop 0/32/64/127 |
+| U-SLOP-2 | Slop | Static vs drifting offset; Osc1/Osc2 independence | Pitch tracking of both oscs separately over minutes |
+| U-SLOP-3 | Unison | Detune distribution across stacked voices | Record each voice in unison individually (pan spread trick) |
+| U-VINT-1 | Vintage | Per-voice variation magnitude for cutoff, env times, VCA gain, pitch | Play same note on each voice (voice rotation), compare |
+| U-VINT-2 | Vintage | When values are re-randomised | Compare captures across power cycles / program loads |
+| U-FLT-1 | LPF | Hz at cutoff 0 and 164; steps per octave | Self-osc pitch vs cutoff value |
+| U-FLT-2 | LPF | Resonance → feedback curve; self-osc threshold; passband loss | Sweep resonance with saw input; frequency response |
+| U-FLT-3 | LPF | Input saturation curve vs mixer level | THD vs mixer level with cutoff open |
+| U-FLT-4 | HPF | Topology, max resonance, self-osc capability | Frequency response with noise input |
+| U-FLT-5 | Filters | Series order HPF→LPF vs LPF→HPF (or parallel) | Resonance interaction test: both resonant, compare peak behaviour |
+| U-FLT-6 | Filters | Env amount max sweep; key tracking pivot; velocity depth | Self-osc pitch measurements |
+| U-ENV-1 | Env | A/D/R time range and knob curve | Record gated tones at value steps 0..127 |
+| U-ENV-2 | Env | Segment shapes (attack overshoot, exp curves) | Amp env captured with DC-ish source / high sample rate |
+| U-ENV-3 | Env | Filter env "response curve" Poly Mod trick mechanism | Compare self-osc pitch traces with/without Poly Mod path |
+| U-ENV-4 | Env | Retrigger from current level vs zero | Fast repeated notes in mono/unison |
+| U-LFO-1 | LFO | Rate range Hz; sync divisions; shape order 0-4 | Record LFO→Freq 1 at value steps |
+| U-LFO-2 | LFO | Global vs per-voice; reset behaviour w/ sync off | Chord with staggered note-ons |
+| U-LFO-3 | LFO | Initial amt / wheel / aftertouch summing law; depth units | Pitch tracking at known settings |
+| U-PM-1 | Poly Mod | Depth scaling per destination; FM linear vs exponential | Spectral analysis of Osc2→Freq1 FM |
+| U-AT-1 | AT | Depth scaling per destination; 8 curve shapes | Pressure sweeps |
+| U-VEL-1 | Vel | 8 velocity curve shapes; depth into filter/VCA | Velocity sweeps |
+| U-GLD-1 | Glide | Rate range for FR/FT modes | Pitch tracking |
+| U-DIST-1 | Distortion | Transfer curve, gain range, tone, stereo | THD/IMD vs amount |
+| U-FX-1 | FX | Delay time ranges for bbd/ddl; feedback max; BBD tone | Impulse responses |
+| U-FX-2 | FX | Chorus/phaser/flanger rate & depth ranges; FL1/FL2 parameter meaning | Sweep params with noise input |
+| U-FX-3 | FX | Reverb RT60 ranges, ER behaviour, spring tone | Impulse responses |
+| U-FX-4 | FX | Ring mod frequency range; low-note tracking behaviour | Sine input tests |
+| U-FX-5 | FX | Mix law (crossfade vs send); per-slot vs global mix | Level tests |
+| U-FX-6 | FX | Sync value mapping onto Param 1 range | Step through values with sync on |
+| U-OUT-1 | Output | Pan spread law and max width | L/R level per voice |
+| U-OUT-2 | Output | Program volume curve; overall headroom | Level tests |
+| U-OUT-3 | Signal flow | Distortion before/after FX | Distort + reverb: listen for distorted tails |
+| U-MIDI-1 | MIDI | NRPN index ↔ enum meaning for Unison Mode, Key Mode, Seq Mode/Play Mode, FX select | NRPN transmit monitoring while changing panel |
+| U-MIDI-2 | MIDI | SysEx program byte layout | Program dumps with single-parameter changes |
+| U-ARP-1 | Arp | Swing amount for 8th S / 16th S; gate length | MIDI note out capture |
+| U-SEQ-1 | Seq | Gate length per step, tie/rest encoding | MIDI note out capture |

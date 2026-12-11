@@ -1,0 +1,78 @@
+cmake_minimum_required(VERSION 3.25)
+
+project(Nocturne VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+if(APPLE AND NOT CMAKE_OSX_ARCHITECTURES)
+    set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "" FORCE)
+endif()
+set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
+
+option(NOCTURNE_BUILD_PLUGIN "Build the JUCE plugin targets" ON)
+option(NOCTURNE_BUILD_TESTS "Build unit tests" ON)
+option(NOCTURNE_SANITIZERS "Build tests with ASan/UBSan" OFF)
+
+# ---------------------------------------------------------------- DSP core
+# Header-only, JUCE-free engine. Reusable by tests, CLI and future ports.
+add_library(nocturne_dsp INTERFACE)
+target_include_directories(nocturne_dsp INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_features(nocturne_dsp INTERFACE cxx_std_20)
+
+add_executable(nocturne_render tools/rendering/nocturne_render.cpp)
+target_link_libraries(nocturne_render PRIVATE nocturne_dsp)
+
+# ---------------------------------------------------------------- Plugin
+if(NOCTURNE_BUILD_PLUGIN)
+    add_subdirectory(external/JUCE EXCLUDE_FROM_ALL)
+
+    juce_add_plugin(Nocturne
+        COMPANY_NAME "Nocturne Audio"
+        BUNDLE_ID "dev.nocturne.synth"
+        PLUGIN_MANUFACTURER_CODE Nctn
+        PLUGIN_CODE Nct6
+        FORMATS VST3 AU Standalone
+        PRODUCT_NAME "Nocturne"
+        IS_SYNTH TRUE
+        NEEDS_MIDI_INPUT TRUE
+        NEEDS_MIDI_OUTPUT FALSE
+        IS_MIDI_EFFECT FALSE
+        EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+        VST3_CATEGORIES Instrument Synth
+        AU_MAIN_TYPE kAudioUnitType_MusicDevice
+        COPY_PLUGIN_AFTER_BUILD FALSE)
+
+    target_sources(Nocturne PRIVATE
+        src/plugin/PluginProcessor.cpp
+        src/plugin/Parameters.cpp)
+
+    target_compile_definitions(Nocturne PUBLIC
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_VST3_CAN_REPLACE_VST2=0)
+
+    target_link_libraries(Nocturne
+        PRIVATE
+            nocturne_dsp
+            juce::juce_audio_utils
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_lto_flags
+            juce::juce_recommended_warning_flags)
+endif()
+
+# ---------------------------------------------------------------- Tests
+if(NOCTURNE_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(external/Catch2 EXCLUDE_FROM_ALL)
+    add_executable(nocturne_unit_tests tests/unit/test_dsp_core.cpp)
+    target_link_libraries(nocturne_unit_tests PRIVATE nocturne_dsp Catch2::Catch2WithMain)
+    if(NOCTURNE_SANITIZERS)
+        target_compile_options(nocturne_unit_tests PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(nocturne_unit_tests PRIVATE -fsanitize=address,undefined)
+    endif()
+    include(${CMAKE_CURRENT_SOURCE_DIR}/external/Catch2/extras/Catch.cmake)
+    catch_discover_tests(nocturne_unit_tests)
+endif()

@@ -1,0 +1,11 @@
+{
+  "updated": "2026-12-12",
+  "level": "pre-A",
+  "iteration": 1,
+  "toolchain": {"os": "macOS 26.6 arm64", "clang": "Apple clang 21.0.0", "cmake": "4.2.1", "juce": "9.0.7 ae9ad0d7", "catch2": "v3.9.1", "pluginval": "v1.0.4"},
+  "builds": {"vst3": "ok (local, arm64, ad-hoc)", "au": "ok (local build; auval not yet run)", "standalone": "ok (local build)"},
+  "tests": {"dsp_unit": "14/14 pass", "asan_ubsan": "14/14 pass", "pluginval_vst3_strict10": "SUCCESS"},
+  "in_progress": [],
+  "next": ["NOC-CI-001", "NOC-INFRA-003", "NOC-DSP-SMOOTH-001", "NOC-DSP-OSC-002", "NOC-MOD-POLY-001", "NOC-VINT-001"],
+  "ableton_verified": false
+}
