@@ -16,7 +16,8 @@ class Voice
 {
 public:
     static constexpr float kEnvOctaves = 7.0f;      // full-scale filter envelope range
-    static constexpr double kSmoothSeconds = 0.005; // de-zipper time (NOC-DSP-SMOOTH-001)
+    static constexpr double kSmoothSeconds = 0.005;
+    static constexpr float kSlopOff = 1.0e-4f; // de-zipper time (NOC-DSP-SMOOTH-001)
 
     // Poly Mod full-scale depths (INFERRED, not documented; calibrate in M10).
     static constexpr double kPolyModFreqOctaves = 4.0;   // Freq 1: +-4 octaves, exponential
@@ -115,7 +116,11 @@ public:
 
             // Slop: slow per-oscillator drift. Always advanced (keeps the process
             // stationary); slop = 0 yields exactly 0 cents, i.e. bit-identical pitch.
-            const float slop = smooth[kSlop].next();
+            // The exponential smoother only approaches 0 asymptotically, so a
+            // knob turned back to 0 is treated as off below kSlopOff (1e-4 ->
+            // at most 2.5e-7 cents RMS, inaudible), restoring the exact path.
+            const float slopRaw = smooth[kSlop].next();
+            const float slop = slopRaw > kSlopOff ? slopRaw : 0.0f;
             const float c1 = drift1.next (slop), c2 = drift2.next (slop);
             const double f1 = slop > 0.0f ? f1Base * std::exp2 (c1 / 1200.0) : f1Base;
             const double f2 = slop > 0.0f ? f2Base * std::exp2 (c2 / 1200.0) : f2Base;

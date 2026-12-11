@@ -777,7 +777,7 @@ TEST_CASE ("Slop drift has the documented-model statistics (OU, RMS, correlation
     // Smoothness: one control step moves ~rms*sqrt(2*(1-e^-dt/tau)) = ~0.9 cents
     // (4-sigma ~3.6 cents) spread over 32 samples -> ~0.11 cents/sample expected.
     // Per-sample white noise of the same RMS would jump ~25+ cents per sample.
-    CHECK (maxStep < 0.5);
+    CHECK (maxStep < 0.25);
 }
 
 TEST_CASE ("Slop amount follows a squared curve and zero means no drift", "[vintage][slop]")
@@ -829,38 +829,69 @@ TEST_CASE ("Slop is reproducible per seed and independent across voices/oscillat
     CHECK (std::abs (corr) < 0.5);
 }
 
-TEST_CASE ("Voices drift independently with Slop and are exact without it", "[vintage][slop][voice]")
+namespace
 {
-    // Six voices prepared exactly as SynthEngine does (seed per voice index).
-    auto voiceCents = [] (float slop) {
-        std::vector<double> out;
-        for (int v = 0; v < SynthEngine::kNumVoices; ++v)
+// Pitch (cents vs A3) of one voice, sounding only Osc 1 or only Osc 2, measured
+// over [skip, skip + len) samples. The slop schedule changes at `switchAt`.
+double slopVoiceCents (int voiceIndex, bool osc2Only, float slopBefore, float slopAfter, int switchAt, int skip, int len)
+{
+    Voice voice;
+    voice.prepare (48000.0, 0x1234u + 7919u * (uint32_t) voiceIndex); // as SynthEngine
+    SynthParams p;
+    p.osc1.level = osc2Only ? 0.0f : 1.0f;
+    p.osc2.level = osc2Only ? 1.0f : 0.0f;
+    p.lpfCutoffHz = 20000.0f;
+    p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.1f };
+    voice.start (57, 1.0f, 1);
+    std::vector<float> y ((size_t) (skip + len), 0.0f);
+    p.slop = slopBefore;
+    voice.render (p, y.data(), switchAt);
+    p.slop = slopAfter;
+    voice.render (p, y.data() + switchAt, skip + len - switchAt);
+    const std::vector<float> w (y.begin() + skip, y.end());
+    return cents (estimateFrequency (w, 48000.0), midiToHz (57));
+}
+
+double spreadOf (const std::vector<double>& c)
+{
+    double m = 0, s = 0;
+    for (double x : c) m += x;
+    m /= (double) c.size();
+    for (double x : c) s += (x - m) * (x - m);
+    return std::sqrt (s / (double) c.size());
+}
+} // namespace
+
+TEST_CASE ("Slop drifts Osc 1 and Osc 2 of every voice, independently of each other", "[vintage][slop][voice]")
+{
+    std::vector<double> c1, c2;
+    double meanAbsDiff = 0.0;
+    for (int v = 0; v < SynthEngine::kNumVoices; ++v)
+    {
+        // 0.2 s window: drift (tau = 1 s) is roughly constant inside it
+        c1.push_back (slopVoiceCents (v, false, 1.0f, 1.0f, 0, 9600, 9600));
+        c2.push_back (slopVoiceCents (v, true, 1.0f, 1.0f, 0, 9600, 9600));
+        meanAbsDiff += std::abs (c1.back() - c2.back()) / SynthEngine::kNumVoices;
+    }
+    INFO ("osc1 spread=" << spreadOf (c1) << " osc2 spread=" << spreadOf (c2) << " mean |c1-c2|=" << meanAbsDiff);
+    CHECK (spreadOf (c1) > 2.0); // voices differ (Osc 1 drifts)
+    CHECK (spreadOf (c2) > 2.0); // voices differ (Osc 2 drifts)
+    CHECK (meanAbsDiff > 2.0);   // the two oscillators of one voice drift independently
+}
+
+TEST_CASE ("Slop 0 is exact tuning, also after turning the knob back down", "[vintage][slop][voice]")
+{
+    // Estimator resolution on a clean 1 s tone is far below 0.001 cents; the
+    // smallest drift that could leak through (a residual slop of 1e-3) would
+    // still be ~25e-6 * N(0,1) cents per oscillator, so we additionally require
+    // the knob-return case to be within the same bound as never-touched.
+    for (int v = 0; v < SynthEngine::kNumVoices; ++v)
+        for (bool osc2 : { false, true })
         {
-            Voice voice;
-            voice.prepare (48000.0, 0x1234u + 7919u * (uint32_t) v);
-            SynthParams p;
-            p.slop = slop;
-            p.lpfCutoffHz = 20000.0f;
-            p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.1f };
-            voice.start (57, 1.0f, 1);
-            std::vector<float> y (9600, 0.0f);
-            voice.render (p, y.data(), 9600);
-            std::fill (y.begin(), y.end(), 0.0f);
-            voice.render (p, y.data(), 9600); // 0.2 s window: drift ~constant within it
-            out.push_back (cents (estimateFrequency (y, 48000.0), midiToHz (57)));
+            const double never = slopVoiceCents (v, osc2, 0.0f, 0.0f, 0, 4800, 48000);
+            const double back = slopVoiceCents (v, osc2, 1.0f, 0.0f, 24000, 48000, 48000); // 1 s after return
+            INFO ("voice " << v << " osc2=" << osc2 << " never=" << never << " back=" << back);
+            CHECK (std::abs (never) < 0.001);
+            CHECK (std::abs (back) < 0.001);
         }
-        return out;
-    };
-    auto spread = [] (const std::vector<double>& c) {
-        double m = 0, s = 0;
-        for (double x : c) m += x;
-        m /= (double) c.size();
-        for (double x : c) s += (x - m) * (x - m);
-        return std::sqrt (s / (double) c.size());
-    };
-    const auto withSlop = voiceCents (1.0f), without = voiceCents (0.0f);
-    INFO ("spread with slop=" << spread (withSlop) << " cents");
-    CHECK (spread (withSlop) > 2.0);
-    for (double c : without)
-        CHECK (std::abs (c) < 0.05); // vintage off and slop 0: exact tuning
 }
