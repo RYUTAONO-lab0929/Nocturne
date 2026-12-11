@@ -37,6 +37,12 @@ public:
         Otherwise -1. Used to drive hard sync of another oscillator. */
     double getWrapFraction() const noexcept { return wrapFraction; }
 
+    /** After process(): if a sync reset was applied in this call, the reset's
+        distance before the current sample (as passed in) and the phase the
+        oscillator had at the reset instant; otherwise -1 and 0. */
+    double getLastSyncFraction() const noexcept { return lastSyncFraction; }
+    double getLastSyncPhaseBefore() const noexcept { return lastSyncBefore; }
+
     /** Generates one sample (output is delayed by one sample, see header).
         @param freqHz      instantaneous frequency (may change every sample)
         @param shape       0 = triangle, 0.5 = sawtooth, 1 = pulse
@@ -50,6 +56,8 @@ public:
         const Weights w = weightsFor (clamp (shape, 0.0f, 1.0f));
 
         double correctPrevious = 0.0, correctCurrent = 0.0;
+        lastSyncFraction = -1.0;
+        lastSyncBefore = 0.0;
         if (syncReset >= 0.0 && dt > 0.0)
         {
             const double d = clamp (syncReset, 0.0, 1.0);
@@ -64,6 +72,8 @@ public:
             correctPrevious = 0.5 * jump * d * d;
             correctCurrent = -0.5 * (jump - natural) * (1.0 - d) * (1.0 - d);
             phase = newPhase;
+            lastSyncFraction = d;
+            lastSyncBefore = before;
         }
 
         const double current = w.tri * triangle (dt) + w.saw * saw (dt) + w.pulse * pulse (dt, pw) + correctCurrent;
@@ -165,32 +175,52 @@ private:
     double phase = 0.0;
     double delayed = 0.0;
     double wrapFraction = -1.0;
+    double lastSyncFraction = -1.0;
+    double lastSyncBefore = 0.0;
 };
 
 /** Sub-octave oscillator: triangle one octave below a parent oscillator
     (DOCUMENTED, OM p.21). Derived by dividing the parent's phase with a
     flip-flop (INFERRED, OSCILLATOR_MODEL.md), so it tracks every pitch
-    modulation of the parent. Output is delayed one sample to stay aligned
-    with VcoOscillator. */
+    modulation of the parent. A hard-sync reset of the parent clocks the
+    divider like a wrap (INFERRED) and the resulting value step is corrected
+    with the same two-sided PolyBLEP as the VCO. Output is delayed one sample
+    to stay aligned with VcoOscillator. */
 class SubOscillator
 {
 public:
     void reset() noexcept { flip = false; delayed = 0.0; }
 
-    /** @param parentPhase  parent phase at the current sample (before it advances)
+    /** @param parentPhase  parent phase at the current sample (after any reset)
         @param parentDt     parent phase increment (cycles/sample)
-        @param parentWrapFraction  parent getWrapFraction() after its process() */
-    float process (double parentPhase, double parentDt, double parentWrapFraction) noexcept
+        @param parentWrapFraction  parent getWrapFraction() after its process()
+        @param syncFraction        parent getLastSyncFraction() (-1 if no reset)
+        @param syncPhaseBefore     parent getLastSyncPhaseBefore() */
+    float process (double parentPhase, double parentDt, double parentWrapFraction,
+                   double syncFraction = -1.0, double syncPhaseBefore = 0.0) noexcept
     {
+        double correctPrevious = 0.0, correctCurrent = 0.0;
+        if (syncFraction >= 0.0)
+        {
+            const double d = syncFraction;
+            const double subBefore = 0.5 * ((flip ? 1.0 : 0.0) + syncPhaseBefore);
+            flip = ! flip;
+            const double subAfter = 0.5 * (flip ? 1.0 : 0.0);
+            const double jump = naiveTriangle (subAfter) - naiveTriangle (subBefore);
+            correctPrevious = 0.5 * jump * d * d;
+            correctCurrent = -0.5 * jump * (1.0 - d) * (1.0 - d);
+        }
         const double subPhase = 0.5 * ((flip ? 1.0 : 0.0) + parentPhase);
-        const double out = delayed;
-        delayed = VcoOscillator::triangleAt (subPhase, 0.5 * parentDt);
+        const double out = delayed + correctPrevious;
+        delayed = VcoOscillator::triangleAt (subPhase, 0.5 * parentDt) + correctCurrent;
         if (parentWrapFraction >= 0.0)
             flip = ! flip;
         return static_cast<float> (out);
     }
 
 private:
+    static double naiveTriangle (double p) noexcept { return p < 0.5 ? 4.0 * p - 1.0 : 3.0 - 4.0 * p; }
+
     bool flip = false;
     double delayed = 0.0;
 };

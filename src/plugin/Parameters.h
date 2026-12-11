@@ -1,7 +1,9 @@
 // Nocturne parameter registry.
 // Parameter IDs are PERMANENT: never rename or reuse one. Saved projects and
-// DAW automation reference these strings. Add new parameters with a higher
-// version hint; record retired IDs in docs/specs/PARAMETER_ID_HISTORY.md.
+// DAW automation reference these strings. Version hint 1 covers every
+// parameter added before the first tagged release (none shipped yet); after
+// the first release, new parameters MUST use a higher version hint.
+// Record retired IDs in docs/specs/PARAMETER_ID_HISTORY.md.
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>

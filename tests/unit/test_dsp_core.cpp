@@ -379,16 +379,25 @@ TEST_CASE ("Hard sync is band-limited: far less aliasing than a naive synced saw
     const double sr = 48000.0;
     const double fMaster = 1000.0 * 1.0137, fSlave = fMaster * 2.71;
     const size_t n = 4096;
-    VcoOscillator master, slave;
-    master.prepare (sr);
-    slave.prepare (sr);
-    std::vector<float> bl (n), naive (n);
-    double sync = -1.0, pm = 0.0, ps = 0.0;
+    VcoOscillator master, slave, plainMaster, plainSlave;
+    for (auto* o : { &master, &slave, &plainMaster, &plainSlave })
+        o->prepare (sr);
+    std::vector<float> bl (n), plain (n), naive (n);
+    double sync = -1.0, plainSync = -1.0, pm = 0.0, ps = 0.0;
     for (size_t i = 0; i < n; ++i)
     {
         master.process (fMaster, 0.5f, 0.5f);
         bl[i] = slave.process (fSlave, 0.5f, 0.5f, sync);
         sync = master.getWrapFraction();
+
+        // "Plain reset" reference: phase reset only, relying on the per-waveform
+        // BLEP alone (no two-sided sync correction). The real code must beat it.
+        plainMaster.process (fMaster, 0.5f, 0.5f);
+        if (plainSync >= 0.0)
+            plainSlave.setPhase (plainSync * fSlave / sr);
+        plain[i] = plainSlave.process (fSlave, 0.5f, 0.5f);
+        plainSync = plainMaster.getWrapFraction();
+
         naive[i] = (float) (2.0 * ps - 1.0);
         pm += fMaster / sr;
         ps += fSlave / sr;
@@ -396,9 +405,49 @@ TEST_CASE ("Hard sync is band-limited: far less aliasing than a naive synced saw
         ps -= std::floor (ps);
     }
     const double rBl = inharmonicEnergyRatio (bl, sr, fMaster);
+    const double rPlain = inharmonicEnergyRatio (plain, sr, fMaster);
     const double rNaive = inharmonicEnergyRatio (naive, sr, fMaster);
-    INFO ("sync blep=" << rBl << " naive=" << rNaive);
-    CHECK (rBl < rNaive * 0.25); // at least 6 dB less alias energy
+    INFO ("sync blep=" << rBl << " plain-reset=" << rPlain << " naive=" << rNaive);
+    CHECK (rBl < rNaive * 0.25); // >= 6 dB below a naive synced saw
+    CHECK (rBl < rPlain * 0.6);  // the two-sided correction itself must help (>= 2.2 dB)
+}
+
+TEST_CASE ("Sub oscillator stays band-limited when Osc 1 is hard-synced", "[oscillator][sub][sync]")
+{
+    const double sr = 48000.0;
+    const double fMaster = 1000.0 * 1.0137, fSlave = fMaster * 2.37;
+    const size_t n = 8192;
+    VcoOscillator master, slave;
+    SubOscillator sub;
+    master.prepare (sr);
+    slave.prepare (sr);
+    sub.reset();
+    std::vector<float> bl (n), naive (n);
+    double sync = -1.0, pm = 0.0, ps = 0.0;
+    bool flip = false;
+    const double dtS = fSlave / sr;
+    auto tri = [] (double p) { return p < 0.5 ? 4.0 * p - 1.0 : 3.0 - 4.0 * p; };
+    for (size_t i = 0; i < n; ++i)
+    {
+        master.process (fMaster, 0.5f, 0.5f);
+        slave.process (fSlave, 0.5f, 0.5f, sync);
+        double ph = slave.getPhase() - dtS;
+        ph -= std::floor (ph);
+        bl[i] = sub.process (ph, dtS, slave.getWrapFraction(), slave.getLastSyncFraction(), slave.getLastSyncPhaseBefore());
+        sync = master.getWrapFraction();
+
+        // Naive reference: the divider toggles on every slave reset or wrap.
+        naive[i] = (float) tri (0.5 * ((flip ? 1.0 : 0.0) + ps));
+        pm += fMaster / sr;
+        ps += dtS;
+        if (pm >= 1.0) { pm -= 1.0; ps = pm * fSlave / fMaster; flip = ! flip; }
+        else if (ps >= 1.0) { ps -= 1.0; flip = ! flip; }
+    }
+    // Both signals repeat every two master periods.
+    const double rBl = inharmonicEnergyRatio (bl, sr, fMaster * 0.5);
+    const double rNaive = inharmonicEnergyRatio (naive, sr, fMaster * 0.5);
+    INFO ("sub under sync blep=" << rBl << " naive=" << rNaive);
+    CHECK (rBl < rNaive * 0.25);
 }
 
 TEST_CASE ("Sub oscillator is a triangle one octave below Osc 1", "[oscillator][sub]")

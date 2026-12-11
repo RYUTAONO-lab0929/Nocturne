@@ -59,3 +59,10 @@ Tags/citations: see `REFERENCES.md`.
 3. Exponential pitch path: `f = f0 * 2^((note + coarse + fine + mods + slop)/12)`.
 4. Sub osc = Osc 1 phase / 2 → triangle.
 5. Osc 2 Key-Off: ignore note pitch but keep pitch-bend? UNVERIFIED — the manual only says modulation still applies (OM p.19).
+
+## Nocturne implementation notes (NOC-DSP-OSC-002/003)
+- Hard sync uses a sub-sample reset with a two-sided PolyBLEP; every VCO output carries a constant 1-sample latency for the look-ahead.
+- Known limitations (INFERRED impact small, tracked for NOC-DSP-OSC-006 oversampling work):
+  - The slope discontinuity a reset introduces in the triangle component is not BLAMP-corrected.
+  - If two discontinuities fall in the same sample (e.g. the slave is within one sample of its own wrap when the master resets it), the per-waveform BLEP and the sync BLEP overlap and the correction is inexact. Standard PolyBLEP limitation.
+- The sub-octave divider is clocked by both natural Osc 1 wraps and sync resets (INFERRED: a flip-flop clocked by the VCO reset edge); its value step is band-limited the same way.

@@ -101,6 +101,8 @@ public:
             const float subLvl = smooth[kSub].next(), noiseLvl = smooth[kNoise].next();
             const float cutLog2 = smooth[kCutoffLog2].next();
             const float res = smooth[kRes].next();
+            const float hpLog2 = smooth[kHpfLog2].next(), hpRes = smooth[kHpfRes].next();
+            const float envAmt = smooth[kEnvAmt].next();
 
             // Master first so its wrap can reset the slave on the next sample.
             const float o2 = osc2.process (f2, sh2, pw2);
@@ -109,7 +111,8 @@ public:
 
             double ph1 = osc1.getPhase() - dt1; // phase used for this sample
             ph1 -= std::floor (ph1);
-            const float s = sub.process (ph1, dt1, osc1.getWrapFraction());
+            const float s = sub.process (ph1, dt1, osc1.getWrapFraction(), osc1.getLastSyncFraction(),
+                                         osc1.getLastSyncPhaseBefore());
 
             float mix = lvl1 * o1 + lvl2 * o2 + subLvl * s;
             if (noiseLvl > 0.0f)
@@ -119,23 +122,25 @@ public:
             // this with a justified mixer model.
             mix *= 0.5f;
 
-            const double cutOct = keyOct + p.lpfEnvAmount * kEnvOctaves * fe;
+            const double cutOct = keyOct + envAmt * kEnvOctaves * fe;
             const double cutoff = std::exp2 (static_cast<double> (cutLog2) + cutOct);
             float y = lpf.process (mix, cutoff, res);
-            y = hpf.process (y, p.hpfCutoffHz, p.hpfResonance);
+            y = hpf.process (y, std::exp2 (static_cast<double> (hpLog2)), hpRes);
 
             out[i] += sanitize (y * ae * velocityGain());
         }
     }
 
 private:
-    enum SmoothIndex { kLevel1, kLevel2, kShape1, kShape2, kPw1, kPw2, kSub, kNoise, kCutoffLog2, kRes, kNumSmooth };
+    enum SmoothIndex { kLevel1, kLevel2, kShape1, kShape2, kPw1, kPw2, kSub, kNoise, kCutoffLog2, kRes, kHpfLog2, kHpfRes, kEnvAmt, kNumSmooth };
 
     void setSmootherTargets (const SynthParams& p) noexcept
     {
         const float t[kNumSmooth] = { p.osc1.level, p.osc2.level, p.osc1.shape, p.osc2.shape, p.osc1.pulseWidth,
                                       p.osc2.pulseWidth, p.subLevel, p.noiseLevel,
-                                      static_cast<float> (std::log2 (std::max (p.lpfCutoffHz, 1.0f))), p.lpfResonance };
+                                      static_cast<float> (std::log2 (std::max (p.lpfCutoffHz, 1.0f))), p.lpfResonance,
+                                      static_cast<float> (std::log2 (std::max (p.hpfCutoffHz, 1.0f))), p.hpfResonance,
+                                      p.lpfEnvAmount };
         for (int i = 0; i < kNumSmooth; ++i)
         {
             smooth[i].setTarget (t[i]);
