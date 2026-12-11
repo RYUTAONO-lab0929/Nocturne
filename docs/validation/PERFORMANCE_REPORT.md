@@ -4,7 +4,7 @@
 
 ## Environment
 - Mac: **Apple M2** (`machdep.cpu.brand_string`), 16 GB, macOS 26.6. MASTER_PLAN targets an **M1**; these are not M1 results.
-- Build: `dsp-only` preset (Release, Apple clang, arm64), base commit 59eda19.
+- Build: `dsp-only` preset (Release, Apple clang, arm64), benchmarked code = branch base 3ad6aa6 (before Slop was merged).
 - Load average during the run ≈ 3 (other apps open; not an idle machine).
 - Scenario: 6 held voices (6-note chord, sustain 1.0), 200 warm-up blocks, then steady state; the tool fails if fewer than 6 voices are active at the end or the output is silent. *worst*: sync, all 5 Poly Mod destinations, sub, noise, env→LPF, HPF. *typical*: two oscillators + sub + resonant LPF. Slop/Vintage are not in this run.
 
