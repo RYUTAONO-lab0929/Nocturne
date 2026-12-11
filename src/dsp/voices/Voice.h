@@ -13,6 +13,13 @@
 
 namespace nocturne::dsp
 {
+/** Per-sample global LFO output for one render chunk (engine-owned arrays). */
+struct LfoBlock
+{
+    const float* value = nullptr;   // shape value x depth (bipolar -1..1 or unipolar 0..1)
+    const float* ampGain = nullptr; // 1 - depth * (1 - unipolar value), in 0..1
+};
+
 class Voice
 {
 public:
@@ -27,6 +34,11 @@ public:
     static constexpr float kPolyModShapeUnits = 1.0f;    // Shape 1: +-full shape range
     static constexpr float kPolyModPwUnits = 0.45f;      // PW 1: +-0.45 duty cycle
     static constexpr double kPolyModFilterOctaves = 7.0; // LPF / HPF cutoff: +-7 octaves
+
+    // LFO full-depth ranges (INFERRED, not documented; calibrate in M10).
+    static constexpr double kLfoFreqOctaves = 1.0;   // Freq 1 / Freq 2: +-1 octave
+    static constexpr float kLfoPwUnits = 0.45f;      // PW 1+2: +-0.45 duty cycle
+    static constexpr double kLfoFilterOctaves = 4.0; // LPF / HPF cutoff: +-4 octaves
 
     void prepare (double sr, uint32_t seed) noexcept
     {
@@ -87,7 +99,7 @@ public:
     float getFilterEnvLevel() const noexcept { return filterEnv.getLevel(); }
 
     /** Adds this voice's output into out[0..n). */
-    void render (const SynthParams& p, float* out, int n) noexcept
+    void render (const SynthParams& p, float* out, int n, const LfoBlock& lfo = {}) noexcept
     {
         setSmootherTargets (p);
         if (! isActive())
@@ -144,17 +156,31 @@ public:
             // The exponential smoother only approaches 0 asymptotically, so a
             // knob turned back to 0 is treated as off below kSlopOff (1e-4 ->
             // at most 2.5e-7 cents RMS, inaudible), restoring the exact path.
+            const float lfoV = lfo.value != nullptr ? lfo.value[i] : 0.0f;
+            const auto& lr = p.lfo;
+
             const float slopRaw = smooth[kSlop].next();
             const float slop = slopRaw > kSlopOff ? slopRaw : 0.0f;
             const float vSlop = p.vintage ? slop : 0.0f; // Vintage spread follows the same knob
             const double c1 = drift1.next (slop) + vintageSpread.pitchCents (VintageSpread::kOsc1, vSlop);
             const double c2 = drift2.next (slop) + vintageSpread.pitchCents (VintageSpread::kOsc2, vSlop);
-            const double f1 = slop > 0.0f ? f1Base * std::exp2 (c1 / 1200.0) : f1Base;
-            const double f2 = slop > 0.0f ? f2Base * std::exp2 (c2 / 1200.0) : f2Base;
+            double f1 = slop > 0.0f ? f1Base * std::exp2 (c1 / 1200.0) : f1Base;
+            double f2 = slop > 0.0f ? f2Base * std::exp2 (c2 / 1200.0) : f2Base;
+            float pw1L = pw1, pw2L = pw2;
+            if (lfo.value != nullptr)
+            {
+                if (lr.toFreq1) f1 *= std::exp2 (kLfoFreqOctaves * lfoV);
+                if (lr.toFreq2) f2 *= std::exp2 (kLfoFreqOctaves * lfoV);
+                if (lr.toPw12)
+                {
+                    pw1L = clamp (pw1 + kLfoPwUnits * lfoV, 0.02f, 0.98f);
+                    pw2L = clamp (pw2 + kLfoPwUnits * lfoV, 0.02f, 0.98f);
+                }
+            }
 
             // Master first: its output is a Poly Mod source and its wrap can
             // reset the slave on the next sample.
-            const float o2 = osc2.process (f2, sh2, pw2);
+            const float o2 = osc2.process (f2, sh2, pw2L);
 
             // Poly Mod: per-voice, per-sample (audio-rate). Oversampling of the
             // audio-rate path is tracked in NOC-DSP-OSC-006.
@@ -162,7 +188,7 @@ public:
             const auto& route = p.polyMod;
             const double f1Mod = route.toFreq1 ? f1 * std::exp2 (kPolyModFreqOctaves * pm) : f1;
             const float sh1Mod = route.toShape1 ? clamp (sh1 + kPolyModShapeUnits * pm, 0.0f, 1.0f) : sh1;
-            const float pw1Mod = route.toPw1 ? clamp (pw1 + kPolyModPwUnits * pm, 0.02f, 0.98f) : pw1;
+            const float pw1Mod = route.toPw1 ? clamp (pw1L + kPolyModPwUnits * pm, 0.02f, 0.98f) : pw1L;
             const double lpfPm = route.toLpf ? kPolyModFilterOctaves * pm : 0.0;
             const double hpfPm = route.toHpf ? kPolyModFilterOctaves * pm : 0.0;
 
@@ -184,10 +210,14 @@ public:
             mix *= 0.5f;
 
             const double cutOct = keyOct + envAmt * kEnvOctaves * fe + lpfPm
-                                  + (vSlop > 0.0f ? vintageSpread.cutoffOctaves (vSlop) : 0.0);
+                                  + (vSlop > 0.0f ? vintageSpread.cutoffOctaves (vSlop) : 0.0)
+                                  + (lfo.value != nullptr && lr.toLpf ? kLfoFilterOctaves * lfoV : 0.0);
             const double cutoff = std::exp2 (static_cast<double> (cutLog2) + cutOct);
             float y = lpf.process (mix, cutoff, res);
-            y = hpf.process (y, std::exp2 (static_cast<double> (hpLog2) + hpfPm), hpRes);
+            const double hpfLfo = lfo.value != nullptr && lr.toHpf ? kLfoFilterOctaves * lfoV : 0.0;
+            y = hpf.process (y, std::exp2 (static_cast<double> (hpLog2) + hpfPm + hpfLfo), hpRes);
+            if (lfo.ampGain != nullptr && lr.toAmp)
+                y *= lfo.ampGain[i];
 
             if (vSlop > 0.0f)
             {

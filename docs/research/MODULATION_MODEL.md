@@ -101,3 +101,10 @@ All ✔ cells DOCUMENTED per sections above; depth scalings UNVERIFIED.
 - Poly Mod runs per voice and per sample: `pm = fenvAmt * filterEnv + osc2Amt * osc2Out` (Osc 2 post-shape, INFERRED), applied to every enabled destination.
 - Full-scale depths are INFERRED placeholders pending hardware calibration (M10): Freq 1 ±4 octaves (exponential), Shape 1 ±1.0 (full range), PW 1 ±0.45, LPF/HPF cutoff ±7 octaves.
 - Audio-rate FM currently runs at the base sample rate; oversampling is tracked in NOC-DSP-OSC-006.
+
+## Nocturne implementation notes (NOC-MOD-LFO-001, baseline)
+- One global LFO in the engine, evaluated per sample and passed to voices in 64-sample chunks. Key reset when no other note is held. Free-running between notes.
+- Shapes in manual order; triangle starts at 0 rising; random holds one value per cycle (seeded, reproducible).
+- Depth = clamp(initial amount + mod wheel, 0, 1), smoothed 5 ms (law INFERRED). Depth 0 or no destination leaves the output bit-identical.
+- INFERRED full-depth ranges: Freq 1/2 ±1 octave, PW 1+2 ±0.45, LPF/HPF ±4 octaves; Amp gain = 1 − depth·(1 − u), u = LFO mapped to 0..1 (bipolar shapes rescaled), so the VCA never exceeds unity or inverts.
+- Rate 0.05–500 Hz (INFERRED). Not yet: clock sync (NOC-CLOCK-001), random-at-max-rate white noise, aftertouch depth (NOC-MOD-EXP-001). LFO waveforms are not band-limited at audio rates.

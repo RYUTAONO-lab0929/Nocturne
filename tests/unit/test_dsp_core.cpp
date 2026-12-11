@@ -14,6 +14,7 @@
 #include "dsp/oscillators/VcoOscillator.h"
 #include "dsp/vintage/SlopDrift.h"
 #include "dsp/vintage/VintageSpread.h"
+#include "dsp/modulation/Lfo.h"
 #include "dsp/voices/SynthEngine.h"
 
 using namespace nocturne::dsp;
@@ -1109,4 +1110,251 @@ TEST_CASE ("Vintage spreads every stage of both envelopes independently", "[vint
             CHECK (on.d / off.d == Catch::Approx (ed).epsilon (0.01));
             CHECK (on.r / off.r == Catch::Approx (er).epsilon (0.01));
         }
+}
+
+TEST_CASE ("LFO rate is accurate across sample rates", "[lfo]")
+{
+    for (double sr : { 44100.0, 48000.0, 96000.0 })
+        for (float hz : { 0.1f, 1.0f, 10.0f, 100.0f })
+        {
+            Lfo lfo;
+            lfo.prepare (sr, 1u);
+            const int n = (int) (sr * 20.0);
+            int wraps = 0;
+            double prev = lfo.getPhase();
+            for (int i = 0; i < n; ++i)
+            {
+                lfo.process (Lfo::Shape::sawtooth, hz);
+                if (lfo.getPhase() < prev) ++wraps;
+                prev = lfo.getPhase();
+            }
+            const double measured = (wraps + lfo.getPhase()) / 20.0;
+            INFO ("sr=" << sr << " rate=" << hz << " measured=" << measured);
+            CHECK (measured == Catch::Approx (hz).epsilon (0.001));
+        }
+}
+
+TEST_CASE ("LFO shapes have the documented polarity and form", "[lfo]")
+{
+    auto cycle = [] (Lfo::Shape s) {
+        Lfo lfo;
+        lfo.prepare (1000.0, 3u);
+        std::vector<float> v;
+        for (int i = 0; i < 1000; ++i) v.push_back (lfo.process (s, 1.0f)); // one cycle, 1000 samples
+        return v;
+    };
+    const auto tri = cycle (Lfo::Shape::triangle), saw = cycle (Lfo::Shape::sawtooth),
+               rev = cycle (Lfo::Shape::reverseSawtooth), sq = cycle (Lfo::Shape::square);
+    auto mm = [] (const std::vector<float>& v) { return std::make_pair (*std::min_element (v.begin(), v.end()), *std::max_element (v.begin(), v.end())); };
+    // Bipolar triangle, starting at 0 rising
+    CHECK (mm (tri).first == Catch::Approx (-1.0f).margin (0.01));
+    CHECK (mm (tri).second == Catch::Approx (1.0f).margin (0.01));
+    CHECK (tri[0] == 0.0f);
+    CHECK (tri[100] > tri[50]);
+    // Unipolar positive ramps
+    CHECK (mm (saw).first >= 0.0f);
+    CHECK (mm (saw).second == Catch::Approx (1.0f).margin (0.01));
+    CHECK (saw[900] > saw[100]);
+    CHECK (mm (rev).first >= 0.0f);
+    CHECK (rev[900] < rev[100]);
+    // Unipolar square, 50 % duty
+    int high = 0;
+    for (float x : sq) { CHECK ((x == 0.0f || x == 1.0f)); high += x == 1.0f ? 1 : 0; }
+    CHECK (high == 500);
+    // Random: one held value per cycle, bipolar, changes between cycles
+    Lfo lfo;
+    lfo.prepare (1000.0, 5u);
+    std::vector<float> held;
+    double lo = 1, hi = -1;
+    for (int c = 0; c < 200; ++c)
+    {
+        const float first = lfo.process (Lfo::Shape::random, 1.0f);
+        for (int i = 1; i < 1000; ++i)
+            REQUIRE (lfo.process (Lfo::Shape::random, 1.0f) == first);
+        held.push_back (first);
+        lo = std::min (lo, (double) first);
+        hi = std::max (hi, (double) first);
+    }
+    int changes = 0;
+    for (size_t i = 1; i < held.size(); ++i) changes += held[i] != held[i - 1] ? 1 : 0;
+    CHECK (changes > 190);
+    CHECK (lo < -0.8);
+    CHECK (hi > 0.8);
+}
+
+namespace
+{
+// Engine render with the LFO set up by `setup`; note 57 played from silence
+// (key reset => LFO phase 0 at the note). Returns mono output.
+std::vector<float> renderLfo (const std::function<void (SynthParams&)>& setup, int n, float wheel = 0.0f)
+{
+    SynthEngine e;
+    e.prepare (48000.0, 512);
+    SynthParams p;
+    p.lpfCutoffHz = 20000.0f;
+    p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.05f };
+    p.masterVolume = 1.0f;
+    p.lfo.shape = 3; // square: first half of each cycle = 1, second = 0
+    p.lfo.rateHz = 1.0f;
+    setup (p);
+    e.setParams (p);
+    e.setModWheel (wheel);
+    e.noteOn (57, 1.0f);
+    std::vector<float> l ((size_t) n), r ((size_t) n);
+    for (int pos = 0; pos < n; pos += 256)
+        e.render (l.data() + pos, r.data() + pos, std::min (256, n - pos));
+    return l;
+}
+
+std::vector<float> slice (const std::vector<float>& x, double t0, double t1)
+{
+    return std::vector<float> (x.begin() + (long) (t0 * 48000), x.begin() + (long) (t1 * 48000));
+}
+} // namespace
+
+TEST_CASE ("LFO reaches each destination with the right effect", "[lfo][voice]")
+{
+    // Square LFO at 1 Hz: 0.05-0.45 s = LFO high (1 x depth), 0.55-0.95 s = low (0).
+    auto ratioHighLow = [] (const std::vector<float>& y, auto measure) {
+        return measure (slice (y, 0.05, 0.45)) / measure (slice (y, 0.55, 0.95));
+    };
+    auto freq = [] (const std::vector<float>& w) { return estimateFrequency (w, 48000.0); };
+    auto rms = [] (const std::vector<float>& w) { return rmsOf (w, 0); };
+
+    SECTION ("Freq 1 and Freq 2 independently (+1 octave at full depth)")
+    {
+        for (bool second : { false, true })
+        {
+            const auto routed = renderLfo ([second] (SynthParams& p) {
+                p.lfo.initialAmount = 1.0f;
+                p.osc1.level = second ? 0.0f : 1.0f;
+                p.osc2.level = second ? 1.0f : 0.0f;
+                (second ? p.lfo.toFreq2 : p.lfo.toFreq1) = true;
+            }, 48000);
+            const auto other = renderLfo ([second] (SynthParams& p) {
+                p.lfo.initialAmount = 1.0f;
+                p.osc1.level = second ? 0.0f : 1.0f;
+                p.osc2.level = second ? 1.0f : 0.0f;
+                (second ? p.lfo.toFreq1 : p.lfo.toFreq2) = true; // the other oscillator
+            }, 48000);
+            INFO ("osc" << (second ? 2 : 1) << " routed ratio=" << ratioHighLow (routed, freq) << " other=" << ratioHighLow (other, freq));
+            CHECK (std::abs (cents (ratioHighLow (routed, freq), 2.0)) < 1.0);
+            CHECK (std::abs (cents (ratioHighLow (other, freq), 1.0)) < 0.1);
+        }
+    }
+    SECTION ("PW 1+2 moves both pulse widths")
+    {
+        auto asym = [] (const std::vector<float>& w) {
+            return (double) *std::max_element (w.begin(), w.end()) + *std::min_element (w.begin(), w.end());
+        };
+        for (bool second : { false, true })
+        {
+            auto y = renderLfo ([second] (SynthParams& p) {
+                p.lfo.initialAmount = 1.0f;
+                p.lfo.toPw12 = true;
+                p.osc1.shape = p.osc2.shape = 1.0f;
+                p.osc1.level = second ? 0.0f : 1.0f;
+                p.osc2.level = second ? 1.0f : 0.0f;
+            }, 48000);
+            const double hi = asym (slice (y, 0.05, 0.45)), lo = asym (slice (y, 0.55, 0.95));
+            INFO ("osc" << (second ? 2 : 1) << " asym high=" << hi << " low=" << lo);
+            CHECK (std::abs (lo) < 0.02);  // 50 % duty when LFO low
+            CHECK (hi < -0.2);             // much wider pulse -> negative asymmetry
+        }
+    }
+    SECTION ("Amp: gain 1 - depth when the unipolar LFO is low")
+    {
+        const auto y = renderLfo ([] (SynthParams& p) { p.lfo.initialAmount = 0.5f; p.lfo.toAmp = true; p.osc1.shape = 0.0f; p.osc2.level = 0.0f; }, 48000);
+        INFO ("rms high/low=" << ratioHighLow (y, rms));
+        CHECK (ratioHighLow (y, rms) == Catch::Approx (2.0).epsilon (0.01));
+    }
+    SECTION ("Amp with a bipolar shape: full depth swings the gain from 0 to 1")
+    {
+        // Triangle at 1 Hz: peak (+1) near 0.25 s, trough (-1) near 0.75 s.
+        // Bipolar shapes are mapped to 0..1 for the VCA, so the trough is silence
+        // and the peak is unity gain (no phase inversion, no gain above 1).
+        const auto y = renderLfo ([] (SynthParams& p) {
+            p.lfo.shape = 0; p.lfo.initialAmount = 1.0f; p.lfo.toAmp = true; p.osc1.shape = 0.0f; p.osc2.level = 0.0f;
+        }, 48000);
+        const auto ref = renderLfo ([] (SynthParams& p) { p.osc1.shape = 0.0f; p.osc2.level = 0.0f; }, 48000);
+        const double peak = rms (slice (y, 0.23, 0.27)) / rms (slice (ref, 0.23, 0.27));
+        const double trough = rms (slice (y, 0.73, 0.77)) / rms (slice (ref, 0.73, 0.77));
+        const double mid = rms (slice (y, 0.48, 0.52)) / rms (slice (ref, 0.48, 0.52));
+        INFO ("gain peak=" << peak << " mid=" << mid << " trough=" << trough);
+        CHECK (peak == Catch::Approx (1.0).margin (0.02));
+        CHECK (mid == Catch::Approx (0.5).margin (0.03));
+        CHECK (trough < 0.03);
+    }
+    SECTION ("LP filter opens by 4 octaves at full depth")
+    {
+        // Depth 0.25 -> +1 octave. Compare each half with a static render at the
+        // equivalent cutoff (same voice, same noise sequence): this checks the
+        // LFO mapping without assuming how ladder noise power scales with cutoff.
+        auto noise = [] (float initial, float cutoff) {
+            return [initial, cutoff] (SynthParams& p) {
+                p.lfo.initialAmount = initial; p.lfo.toLpf = true;
+                p.osc1.level = p.osc2.level = 0.0f; p.noiseLevel = 1.0f; p.lpfCutoffHz = cutoff;
+            };
+        };
+        const auto y = renderLfo (noise (0.25f, 1000.0f), 48000);
+        const auto at2k = renderLfo (noise (0.0f, 2000.0f), 48000), at1k = renderLfo (noise (0.0f, 1000.0f), 48000);
+        const double high = rms (slice (y, 0.05, 0.45)) / rms (slice (at2k, 0.05, 0.45));
+        const double low = rms (slice (y, 0.55, 0.95)) / rms (slice (at1k, 0.55, 0.95));
+        INFO ("LFO-high vs static 2 kHz=" << high << " LFO-low vs static 1 kHz=" << low);
+        CHECK (high == Catch::Approx (1.0).epsilon (0.02));
+        CHECK (low == Catch::Approx (1.0).epsilon (0.02));
+    }
+    SECTION ("HP filter rises with the LFO")
+    {
+        const auto y = renderLfo ([] (SynthParams& p) {
+            p.lfo.initialAmount = 0.25f; p.lfo.toHpf = true; // +1 octave
+            p.osc1.shape = 0.0f; p.osc2.level = 0.0f; p.hpfCutoffHz = 110.0f;
+        }, 48000);
+        INFO ("rms high/low=" << ratioHighLow (y, rms));
+        CHECK (ratioHighLow (y, rms) < 0.75); // fundamental (110 Hz) cut harder when HPF at 220 Hz
+    }
+}
+
+TEST_CASE ("LFO depth: mod wheel adds to initial amount; no depth or no routing is bit-identical", "[lfo][voice]")
+{
+    auto routed = [] (float initial) {
+        return [initial] (SynthParams& p) { p.lfo.initialAmount = initial; p.lfo.toFreq1 = true; p.osc2.level = 0.0f; };
+    };
+    const auto none = renderLfo ([] (SynthParams&) {}, 24000);
+    CHECK (renderLfo (routed (0.0f), 24000) == none);                       // depth 0
+    CHECK (renderLfo ([] (SynthParams& p) { p.lfo.initialAmount = 1.0f; }, 24000) == none); // no destination
+    // Wheel alone gives the same modulation as the same initial amount.
+    const auto byWheel = renderLfo (routed (0.0f), 48000, 0.5f), byInitial = renderLfo (routed (0.5f), 48000);
+    auto f = [] (const std::vector<float>& w) { return estimateFrequency (w, 48000.0); };
+    const double rw = f (slice (byWheel, 0.05, 0.45)) / f (slice (byWheel, 0.55, 0.95));
+    const double ri = f (slice (byInitial, 0.05, 0.45)) / f (slice (byInitial, 0.55, 0.95));
+    INFO ("wheel ratio=" << rw << " initial ratio=" << ri);
+    CHECK (std::abs (cents (rw, std::sqrt (2.0))) < 1.0);
+    CHECK (std::abs (cents (ri, std::sqrt (2.0))) < 1.0);
+    // Sum, clamped at full depth: 0.75 + 0.75 behaves like 1.0
+    const auto sum = renderLfo (routed (0.75f), 48000, 0.75f);
+    CHECK (std::abs (cents (f (slice (sum, 0.05, 0.45)) / f (slice (sum, 0.55, 0.95)), 2.0)) < 1.0);
+}
+
+TEST_CASE ("LFO restarts on a key press only when no other note is held", "[lfo]")
+{
+    SynthEngine e;
+    e.prepare (48000.0, 512);
+    SynthParams p;
+    p.lfo.rateHz = 0.7f;
+    e.setParams (p);
+    std::vector<float> l (1000), r (1000);
+    e.render (l.data(), r.data(), 1000); // free-running before any note
+    REQUIRE (e.getLfoPhase() > 0.0);
+    e.noteOn (60, 1.0f);
+    CHECK (e.getLfoPhase() == 0.0); // reset: nothing was held
+    e.render (l.data(), r.data(), 1000);
+    const double before = e.getLfoPhase();
+    e.noteOn (64, 1.0f);
+    CHECK (e.getLfoPhase() == before); // another note held: no reset
+    e.noteOff (60);
+    e.noteOff (64);
+    e.render (l.data(), r.data(), 1000);
+    e.noteOn (67, 1.0f);
+    CHECK (e.getLfoPhase() == 0.0); // all released again: reset
 }
