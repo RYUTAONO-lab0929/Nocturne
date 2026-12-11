@@ -80,6 +80,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     addBool (pid::pmDestHpf, "Poly Mod Dest HP Filter");
 
     layout.add (makeFloat (pid::slop, "Slop", NormalisableRange<float> (0.0f, 1.0f), 0.0f));
+    // Vintage mode is a global setting on the hardware (ADD p.5; storage UNVERIFIED).
+    // Here it is saved with the plug-in state like every other parameter.
+    addBool (pid::vintageMode, "Vintage Mode");
     return layout;
 }
 
@@ -93,7 +96,7 @@ ParameterSnapshot::ParameterSnapshot (juce::AudioProcessorValueTreeState& s)
       as (raw (s, pid::aenvS)), ar (raw (s, pid::aenvR)), vol (raw (s, pid::masterVolume)),
       sync (raw (s, pid::osc1Sync)), pmEnv (raw (s, pid::pmFenvAmt)), pmOsc2 (raw (s, pid::pmOsc2Amt)),
       pmFreq1 (raw (s, pid::pmDestFreq1)), pmShape1 (raw (s, pid::pmDestShape1)), pmPw1 (raw (s, pid::pmDestPw1)),
-      pmLpf (raw (s, pid::pmDestLpf)), pmHpf (raw (s, pid::pmDestHpf)), slop (raw (s, pid::slop))
+      pmLpf (raw (s, pid::pmDestLpf)), pmHpf (raw (s, pid::pmDestHpf)), slop (raw (s, pid::slop)), vintage (raw (s, pid::vintageMode))
 {
 }
 
@@ -125,6 +128,7 @@ dsp::SynthParams ParameterSnapshot::read (float pitchBendSemis) const noexcept
     p.polyMod.toLpf = pmLpf->load() >= 0.5f;
     p.polyMod.toHpf = pmHpf->load() >= 0.5f;
     p.slop = slop->load();
+    p.vintage = vintage->load() >= 0.5f;
     p.pitchBendSemis = pitchBendSemis;
     return p;
 }

@@ -72,4 +72,13 @@ public:
 private:
     uint32_t state;
 };
+/** Standard normal deviate (Box-Muller). Control-rate / setup use only. */
+inline double standardNormal (Random& rng) noexcept
+{
+    double u1 = 0.5 * (rng.nextBipolar() + 1.0);
+    const double u2 = 0.5 * (rng.nextBipolar() + 1.0);
+    u1 = std::max (u1, 1.0e-12);
+    return std::sqrt (-2.0 * std::log (u1)) * std::cos (kTwoPi * u2);
+}
+
 } // namespace nocturne::dsp
