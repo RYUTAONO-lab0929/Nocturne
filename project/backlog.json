@@ -1032,7 +1032,7 @@
       "deps": [
         "NOC-DSP-OSC-001"
       ],
-      "status": "ready",
+      "status": "done",
       "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
       "goal": "Per-voice poly mod as documented (OM pp.36–37), oversampled when audio-rate.",
       "refs": [
@@ -1054,7 +1054,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "issue": 28
+      "issue": 28,
+      "verification": "Merged in PR #75. CI run 48896058684 (macos-15-arm64, commit 1965cd7): 30/30 tests incl. ASan/UBSan, pluginval strictness 10 SUCCESS. Local: env->Freq1 ±1 oct within 1 cent; FM sideband/carrier 0.144 routed vs 5e-7; PW h2/h1 0.64 vs 1.6e-6 and direction via asymmetry ±0.41; Shape h2/h1 0.494 vs 1.6e-6; LPF h8/h1 0.047 vs 9.2e-5; HPF fundamental 2.87 vs 898; unrouted bit-identical. Independent review found 3 surviving mutants (shape route, PW sign, sub dt); tests added and all 3 mutants now fail. Depths INFERRED."
     },
     {
       "id": "NOC-MOD-EXP-001",
