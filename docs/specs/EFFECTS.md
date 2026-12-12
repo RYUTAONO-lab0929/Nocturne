@@ -47,13 +47,13 @@ Shipped algorithms come from `fx::makeEffect` (`src/dsp/effects/Effects.h`; shar
 
 ### Phasers 1/2/3 (`PH1`, `PH2`, `PH3`, NOC-FX-PH)
 - DOCUMENTED (OM p.29, p.32-33): PH1 vintage 6-stage, high resonance; PH2 vintage 6-stage, lower resonance; PH3 emulates an original Oberheim phaser. Param 1 = rate, Param 2 = depth.
-- INFERRED (values UNVERIFIED): first-order all-pass chain sharing one break frequency; output (1 − fb)/2 · (v + chain(v)) with v = input + fb · previous chain output — notches stay exact at chain phase −180° whatever the feedback, and DC gain is exactly 1, so resonance narrows the peaks between notches instead of raising the level.
+- INFERRED (values UNVERIFIED): first-order all-pass chain sharing one break frequency; output (1 − fb)/2 · (v + chain(v)) with v = input + fb · chain(v), the loop solved without a unit delay (the chain is affine in its input) — response (1 − fb)(1 + A)/(2(1 − fb·A)) at every sample rate: notches exact at chain phase −180° whatever the feedback, peaks (A = 1, including DC) at gain exactly 1, so resonance narrows the peaks instead of raising the level.
   - PH1: 6 stages, feedback 0.7, sweep 150 Hz–5 kHz, right LFO a quarter cycle behind.
   - PH2: as PH1 with feedback 0.3.
   - PH3: 4 stages (two notches; stage count UNVERIFIED), no feedback, sweep 100 Hz–2.5 kHz, both channels in step.
   - Sine LFO 0.05–10 Hz (exponential in Param 1); the break frequency moves exponentially about the sweep's geometric centre, full range at depth 1 (linear in Param 2, 20 ms smoothing, full depth at once after reset). Clock Sync ignored.
 - Measured: full-scale noise peaks at about 2.1 (all-pass chains keep energy, not peaks); PH1's resonant tail at low break frequencies lasts up to ~1 s.
-- Tests (`tests/unit/test_phaser.cpp`): curves; voicing table; **static response from the impulse response** — notches below −60 dB exactly where theory puts them (3 for PH1/PH2, 2 for PH3), DC gain 1, gain at chain phase −90°: PH3 0.707, PH2 0.35–0.6, PH1 < 0.3; **distinct**: PH3 passes at PH1's notches, the delays and still chorus are flat there; sweep range, rate and stereo offset by model; a steady tone swells and dips; sync ignored; extremes; exact silence of output and filter state (both flushes); depth smoothing; reset; channel independence.
+- Tests (`tests/unit/test_phaser.cpp`): curves; voicing table; **static response from the impulse response** — notches below −60 dB exactly where theory puts them (3 for PH1/PH2, 2 for PH3), DC gain 1, gain at chain phase −90° matches (1 − fb)√2/(2√(1 + fb²)): PH3 0.707, PH2 0.474, PH1 0.174; **distinct**: PH3 passes at PH1's notches, the delays and still chorus are flat there; sweep range, rate and stereo offset by model; a steady tone swells and dips; sync ignored; extremes; peaks at gain 1 at 44.1/48/96 kHz; right channel's actual sound lags ¼ cycle (PH1/PH2) or equals the left (PH3); exact silence of output and filter state; tiny signals pass; depth smoothing within a block; reset; channel independence for all three.
 
 ## Not yet
 The other algorithms (NOC-FX-FL, RING, HALL, ROOM, PLATE, SPRING).

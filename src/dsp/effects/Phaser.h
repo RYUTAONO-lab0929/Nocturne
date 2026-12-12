@@ -6,12 +6,14 @@
 //
 // INFERRED (hardware values UNVERIFIED, EFFECTS_MODEL.md §4-5):
 //   * a chain of first-order all-pass stages, all sharing one break
-//     frequency; output = (1 - fb)/2 * (v + chain(v)), where v is the input
-//     plus fb times the chain's previous output. Mixing v (not the raw input)
-//     with the chain makes the notches exact wherever the chain's phase is
-//     -180 deg, whatever the feedback; the (1 - fb) factor keeps the DC gain
-//     at exactly 1, so "resonance" narrows the peaks between the notches
-//     instead of boosting the level.
+//     frequency; output = (1 - fb)/2 * (v + chain(v)), where v = input + fb *
+//     chain(v), solved without a unit delay (the chain is affine in its input:
+//     chain(v) = a^N v + c, c from the current states), so the response is
+//     (1 - fb)(1 + A) / (2 (1 - fb A)) at every sample rate. Mixing v (not the
+//     raw input) with the chain makes the notches exact wherever the chain's
+//     phase is -180 deg, whatever the feedback; the peaks (A = 1) have gain
+//     exactly 1, so "resonance" narrows the peaks between the notches instead
+//     of boosting the level.
 //   * PH1: 6 stages, feedback 0.7, sweep 150 Hz .. 5 kHz, stereo LFOs a
 //     quarter cycle apart. PH2: same with feedback 0.3. PH3: 4 stages (two
 //     notches; stage count UNVERIFIED), no feedback, sweep 100 Hz .. 2.5 kHz,
@@ -133,9 +135,19 @@ public:
             if (pr < 0.0)
                 pr += 1.0;
             lastFL = breakHz (std::sin (kTwoPi * phase), smoothedDepth);
-            lastFR = breakHz (std::sin (kTwoPi * pr), smoothedDepth);
-            l[i] = static_cast<float> (left.tick (l[i], coefficient (lastFL, sr), voicing));
-            r[i] = static_cast<float> (right.tick (r[i], coefficient (lastFR, sr), voicing));
+            const double aL = coefficient (lastFL, sr);
+            double aR = aL;
+            if (voicing.stereoOffset != 0.0)
+            {
+                lastFR = breakHz (std::sin (kTwoPi * pr), smoothedDepth);
+                aR = coefficient (lastFR, sr);
+            }
+            else
+            {
+                lastFR = lastFL;
+            }
+            l[i] = static_cast<float> (left.tick (l[i], aL, voicing));
+            r[i] = static_cast<float> (right.tick (r[i], aR, voicing));
             phase += inc;
             if (phase >= 1.0)
                 phase -= 1.0;
@@ -146,16 +158,22 @@ private:
     struct Channel
     {
         std::array<double, kMaxStages> s {};
-        double lastOut = 0.0;
 
         bool isZero() const noexcept
         {
-            return lastOut == 0.0 && std::all_of (s.begin(), s.end(), [] (double x) { return x == 0.0; });
+            return std::all_of (s.begin(), s.end(), [] (double x) { return x == 0.0; });
         }
 
         double tick (double x, double a, const PhaserVoicing& v) noexcept
         {
-            const double in = x + v.feedback * lastOut;
+            // chain(v) = g v + c: g = a^N, c = the chain's output for v = 0
+            double g = 1.0, c = 0.0;
+            for (int k = 0; k < v.stages; ++k)
+            {
+                c = a * c + s[(size_t) k];
+                g *= a;
+            }
+            const double in = (x + v.feedback * c) / (1.0 - v.feedback * g); // v = x + fb (g v + c)
             double y = in;
             for (int k = 0; k < v.stages; ++k)
             {
@@ -163,7 +181,6 @@ private:
                 s[(size_t) k] = flushTiny (y - a * out);
                 y = out;
             }
-            lastOut = flushTiny (y);
             return 0.5 * (1.0 - v.feedback) * (in + y);
         }
     };
