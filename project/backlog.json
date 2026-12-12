@@ -1742,7 +1742,7 @@
       "deps": [
         "NOC-DSP-CORE-001"
       ],
-      "status": "in_progress",
+      "status": "done",
       "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
       "goal": "Sample-accurate clock following host transport.",
       "refs": [
@@ -1763,7 +1763,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "issue": 47
+      "issue": 47,
+      "verification": "Merged in PR #88. CI run 48916086066 (commit 57bc818): 81/81 incl. ASan/UBSan, plug-in integration 6 cases/132 assertions, pluginval strictness 10 SUCCESS. Timing identical across block sizes 32-2048 (also 1, 37, 4000 random sizes) and equal to an independent long-double reference in 7 cases incl. 3 steps/sample. Smooth 30<->250 BPM ramps: every step once, in order (StepTracker). Loop/seek sequences, step-size changes, guards tested. Three review rounds (ramps, sub-sample, tiny steps, step-size change) all fixed; mutants fail."
     },
     {
       "id": "NOC-SEQ-001",

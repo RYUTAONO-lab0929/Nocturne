@@ -35,3 +35,8 @@ Resume: open the repo in Claude Code and run
 - PR #86 merged (NOC-STATE-001, closes #59): `state/ParameterSchema.h` (one JUCE-free table of the 48 parameters; plug-in layout generated from it), `state/StateFormat.h` (state version 2, v1 migration, lenient session loading, strict `NOCTURNE-PRESET` text files), plug-in integration tests in CI, `docs/specs/STATE_FORMAT.md`.
 - Review caught that builds #83–#85 wrote `stateVersion=1` in hardware units; fixed by range-based detection before merge. Re-review APPROVE; CI 48912674947 green.
 - Next: NOC-CLOCK-001 (#47), LFO sync (#27), NOC-REL-001 (#66).
+
+## Iteration 7 — 2026-12-12
+- PR #88 merged (NOC-CLOCK-001, closes #47): `dsp/sequencing/HostClock.h` follows host tempo/PPQ/play state, free-runs when stopped, per-consumer `StepTracker`; processBlock feeds the play head. Timing identical for block sizes 32–2048 and vs an independent reference. `docs/specs/CLOCK.md`; parity row PARTIAL.
+- Independent review took three rounds: tempo ramps lost/duplicated steps, sub-sample steps untested, tiny-step stall, step-size change burst/stall — all fixed with tests before merge. CI 48916086066 green.
+- Next: LFO clock sync (#27), NOC-REL-001 (#66).
