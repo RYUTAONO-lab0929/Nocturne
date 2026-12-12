@@ -68,7 +68,8 @@ void hpfResonant (SynthParams& p) // found in review: the loudest resonant case 
 TEST_CASE ("Headroom: the reference chord peaks at full scale (+-1 dB) with Master Volume at 1", "[headroom]")
 {
     // Defines the nominal voice-bus gain: all four sources at full level (saw),
-    // filter open, six voices (simulated 3.76 over 10 s before the bus gain).
+    // filter open, six voices (simulated 0.92 at Master 1 with the mixer's
+    // summing stage, MIX-001 part 2; 1.06 before it).
     // A nominal reference, not a bound on every patch (see below).
     const double peak = enginePeak (allSourcesOpen, kChord, 1.0f);
     CAPTURE (peak);
@@ -95,8 +96,10 @@ TEST_CASE ("Headroom: known engine-output cases above full scale stay as documen
     const double pulse = enginePeak (pulseLowVoicing, low, 1.0f);
     const double hpf = enginePeak (hpfResonant, cluster, 1.0f);
     CAPTURE (pulse, hpf);
-    CHECK (pulse > 1.4); // simulated 1.71 (+4.6 dBFS)
-    CHECK (pulse < 2.0);
-    CHECK (hpf > 4.0); // simulated 5.12 (+14.2 dBFS)
-    CHECK (hpf < 6.5);
+    // The mixer's summing stage (NOC-DSP-MIX-001 part 2) lowered both: pulse
+    // 1.71 -> 1.15, HPF 5.12 -> 4.28 (docs/architecture/MIXER_MODEL.md).
+    CHECK (pulse > 1.0); // simulated 1.15 (+1.2 dBFS)
+    CHECK (pulse < 1.3);
+    CHECK (hpf > 3.8); // simulated 4.28 (+12.6 dBFS)
+    CHECK (hpf < 4.8);
 }

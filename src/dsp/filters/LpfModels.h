@@ -358,15 +358,24 @@ public:
 
     float process (float in, double cutoffHz, float resonance) noexcept
     {
+        return process (in, cutoffHz, resonance, [] (double v) noexcept { return v; });
+    }
+
+    /** As process(), with `pre` applied to the input at the core's rate (after
+        upsampling at 2x), so its harmonics are filtered by the decimator.
+        The Voice passes the mixer's summing stage (NOC-DSP-MIX-001). */
+    template <typename Pre>
+    float process (float in, double cutoffHz, float resonance, Pre&& pre) noexcept
+    {
         // Clamp at the base rate, then one tan (for both high-rate samples at 2x).
         const double fc = lpf::clampFc (cutoffHz, baseRate);
         const double k = lpf::feedbackK (resonance);
         // Non-finite input is silence before it reaches the resampler's history.
         const double x = lpf::safeInput ((double) in);
         if (! twoX)
-            return static_cast<float> (lpf::flush (core.step (x, std::tan (lpf::kPi * fc / baseRate), k)));
+            return static_cast<float> (lpf::flush (core.step (pre (x), std::tan (lpf::kPi * fc / baseRate), k)));
         const double g = std::tan (lpf::kPi * fc / (2.0 * baseRate));
-        const double y = os.process (x, [&] (double v) { return core.step (lpf::safeInput (v), g, k); });
+        const double y = os.process (x, [&] (double v) { return core.step (pre (lpf::safeInput (v)), g, k); });
         return static_cast<float> (lpf::flush (y));
     }
 

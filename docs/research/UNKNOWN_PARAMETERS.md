@@ -17,7 +17,7 @@ Nothing here can be filled from official documents. Each item lists the measurem
 | U-VINT-2 | Vintage | When values are re-randomised | Compare captures across power cycles / program loads |
 | U-FLT-1 | LPF | Hz at cutoff 0 and 164; steps per octave | Self-osc pitch vs cutoff value |
 | U-FLT-2 | LPF | Resonance → feedback curve; self-osc threshold; passband loss | Sweep resonance with saw input; frequency response |
-| U-FLT-3 | LPF | Input saturation curve vs mixer level | THD vs mixer level with cutoff open |
+| U-FLT-3 | LPF | Input saturation curve vs mixer level | THD vs mixer level with cutoff open (model in place: docs/architecture/MIXER_MODEL.md, INFERRED; compare its THD table) |
 | U-FLT-4 | HPF | Topology, max resonance, self-osc capability | Frequency response with noise input |
 | U-FLT-5 | Filters | Series order HPF→LPF vs LPF→HPF (or parallel) | Resonance interaction test: both resonant, compare peak behaviour |
 | U-FLT-6 | Filters | Env amount max sweep; key tracking pivot; velocity depth | Self-osc pitch measurements |

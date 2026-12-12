@@ -8,6 +8,7 @@
 #include "../core/DspMath.h"
 #include "../envelopes/AdsrEnvelope.h"
 #include "../filters/LadderLowpass.h" // SvfHighpass
+#include "../mixer/MixerStage.h"
 #include "../filters/LpfModels.h"
 #include "../oscillators/VcoOscillator.h"
 #include "../vintage/SlopDrift.h"
@@ -245,8 +246,10 @@ public:
             if (noiseLvl > 0.0f)
                 mix += noiseLvl * noise.nextBipolar();
 
-            // Mixer headroom (baseline): fixed gain. NOC-DSP-MIX-001 replaces
-            // this with a justified mixer model.
+            // Mixer gain: 0.5 keeps one source at full level (peak 0.5) below the
+            // summing stage's knee; the stage itself (mixer::shape, applied in the
+            // LPF's oversampled path) overdrives when several sources are up
+            // (NOC-DSP-MIX-001, docs/architecture/MIXER_MODEL.md).
             mix *= 0.5f;
 
             const double cutOct = keyOct + envAmt * lpfVel * kEnvOctaves * fe + lpfPm
@@ -293,7 +296,7 @@ public:
             const HpControl hpNow = hpCtl.push ({ hpLog2Mod, hpRes });
             const float gainNow = gainCtl.push (gain);
 
-            float y = lpf.process (mix, std::exp2 (lpNow.log2Hz), lpNow.res);
+            float y = lpf.process (mix, std::exp2 (lpNow.log2Hz), lpNow.res, [] (double v) noexcept { return mixer::shape (v); });
             y = hpf.process (y, std::exp2 (hpNow.log2Hz), hpNow.res);
             out[i] += sanitize (y * gainNow);
         }

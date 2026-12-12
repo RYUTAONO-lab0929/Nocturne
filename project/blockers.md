@@ -4,7 +4,7 @@
 |---|---|---|---|
 | NOC-CAL-003 | Access to a real Prophet-6 for measurement | Physical hardware | Blocks Level C calibration (M10) only. |
 | — | Apple Developer ID signing + notarization | Requires the owner's paid Apple account/credentials | Release builds are ad-hoc signed; Gatekeeper may warn on other Macs. |
-| — | Hot patches clip at Master 1 (not a blocker: tracked so it is not lost before the release) | Not owner-only. NOC-DSP-MIX-001 part 2 (#19) | With the output stage (#20) nothing passes full scale, but the HPF-resonance cluster (+14 dBFS into the stage), LPF resonance with Poly Mod (+5.5), pulse voicings (+4.6) and effects with feedback (up to +9 dB) are hard-clipped and alias at Master 1. Whether those levels are right belongs to the mixer and filter models (docs/architecture/HEADROOM.md, Still open). |
+| — | Hot patches clip at Master 1 (not a blocker: tracked so it is not lost before the release) | Not owner-only. NOC-DSP-MIX-001 part 2 (#19) | With the output stage (#20) nothing passes full scale, but the HPF-resonance cluster (+12.6 dBFS into the stage), LPF resonance with Poly Mod (+5.5, measured before the mixer model), pulse voicings (+1.2 since the mixer model, #19 part 2) and effects with feedback (up to +9 dB) are hard-clipped and alias at Master 1. The mixer's summing stage is done (docs/architecture/MIXER_MODEL.md); the resonant levels belong to the filter models (docs/architecture/HEADROOM.md, Still open). |
 | — | Low disk space (≈9.7 GB free on 2026-12-12) | Owner's files | Large builds/caches may fail; keep build dirs small. |
 
 ## Resolved

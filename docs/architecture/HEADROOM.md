@@ -31,13 +31,13 @@ Engine output before this change (Master Volume 1, no bus gain):
 
 | Case (Master Volume 1) | Peak | Test |
 |---|---|---|
-| reference chord: all sources, saw, filter open | 1.06 | within ±1 dB of 1.0 |
+| reference chord: all sources, saw, filter open | 0.92 (1.06 before the mixer model) | within ±1 dB of 1.0 |
 | init patch, 6 voices | 0.37 (−8.6 dBFS) | < 0.5 |
 | init patch, 1 voice | 0.087 (−21 dBFS) | > 0.05 |
-| **above full scale:** both oscillators pulse PW 0.2, Osc 2 +7 st, sub + noise, low voicing 24…55 | 1.71 (+4.6 dBFS) | pinned in (1.4, 2.0) |
-| **above full scale:** HPF 100 Hz at resonance 1, pulse, all sources, cluster 40–45 | 5.12 (+14.2 dBFS) | pinned in (4.0, 6.5) |
+| **above full scale:** both oscillators pulse PW 0.2, Osc 2 +7 st, sub + noise, low voicing 24…55 | 1.15 (+1.2 dBFS; 1.71 before the mixer model) | pinned in (1.0, 1.3) |
+| **above full scale:** HPF 100 Hz at resonance 1, pulse, all sources, cluster 40–45 | 4.28 (+12.6 dBFS; 5.12 before the mixer model) | pinned in (3.8, 4.8) |
 
-The last two rows record a known problem; they are not acceptance criteria. A fix must update this table and the test together.
+The last two rows record a known problem; they are not acceptance criteria. A fix must update this table and the test together. The mixer's summing stage (NOC-DSP-MIX-001 part 2, `MIXER_MODEL.md`) changed the three rows above; the other figures in this document were simulated before it and are not re-measured.
 
 **Also above full scale.** These are simulated in the PR #124 review and are not tests:
 - **LPF resonance 1 with Osc 2 → LPF Poly Mod** (pulse, amount −1, fc 1 kHz, cluster 40–45): 1.89 (+5.5 dBFS). The Poly Mod grid in `LPF_MODELS.md` (6.3–6.7 before the bus gain) agrees.
@@ -68,9 +68,9 @@ The last two rows record a known problem; they are not acceptance criteria. A fi
 
 - **At or below the knee (−1 dBFS, 0.891)** the output is the input, bit for bit. Every patch that stays under it is unchanged by this stage, for example the init patch: 0.37 for a 6-note chord at Master 1, 0.087 for one note.
 - **Above the knee** it rounds peaks off (narrowly, see below): `y = knee + w·tanh((|x| − knee)/w)` with `w = 1 − knee`. The slope is 1 at the knee (no corner), the curve is monotonic and odd, and it approaches full scale without reaching it. 0 dBFS in gives 0.974 out; anything louder stays below 1.0, also infinity. NaN becomes 0.
-- **Where it acts:** the reference chord at Master 1 (1.06) is just above the knee and is slightly rounded. At the default Master 0.7 it stays below it (0.74). Other voicings are louder: all four sources open on the init oscillator shape already reach the knee at Master 0.7 (0.996 in the plug-in test below). The loud cases in the tables above are clipped hard: the HPF-resonance cluster (5.12 at the engine) comes out at the ceiling.
+- **Where it acts:** the reference chord at Master 1 (0.92 with the mixer model; 1.06 before it) is just above the knee and is slightly rounded. At the default Master 0.7 it stays below it (0.74). Other voicings are louder: all four sources open on the init oscillator shape already reach the knee at Master 0.7 (0.996 in the plug-in test below). The loud cases in the tables above are clipped hard: the HPF-resonance cluster (4.28 at the engine; 5.12 before the mixer model) comes out at the ceiling.
 
-**How soft it is.** The soft region is narrow: `w` is only 0.109. The output is 0.999 at +1.6 dBFS in and reaches the float ceiling (0.99999994) at +4.6 dBFS in. So above about +2 dBFS it is a clipper with flat tops: the pulse voicings (+4.6), LPF resonance with Poly Mod (+5.5), the HPF-resonance cluster (+14) and every effects case in the table above are clipped at the host rate, not just rounded.
+**How soft it is.** The soft region is narrow: `w` is only 0.109. The output is 0.999 at +1.6 dBFS in and reaches the float ceiling (0.99999994) at +4.6 dBFS in. So above about +2 dBFS it is a clipper with flat tops: LPF resonance with Poly Mod (+5.5, before the mixer model), the HPF-resonance cluster (+12.6) and every effects case in the table above are clipped at the host rate, not just rounded. The pulse voicings (+1.2 since the mixer model; +4.6 before) are now rounded rather than clipped.
 
 **Why this design** (INFERRED, U-OUT-2; nothing here is a hardware measurement):
 - **What it is for.** It bounds the plug-in's *sample* peaks, like an analog output amplifier that passes its signal unchanged until it runs into its supply rails and then flattens the peaks. That protects the Standalone app's audio output (no host mixer behind it) and keeps the plug-in's own bus inside full scale. It is not a true-peak limiter: flat tops at 0.99999994 can still give inter-sample peaks above 0 dBTP.
@@ -99,5 +99,5 @@ The last two rows record a known problem; they are not acceptance criteria. A fi
 
 ## Still open
 
-- **Levels that the stage now clips hard.** The HPF-resonance cluster (+14 dBFS into the stage), LPF resonance with Poly Mod (+5.5 dBFS), pulse voicings (+4.6 dBFS) and effects with feedback (up to +9 dB) are audibly saturated at Master 1. Whether those levels are right is a question for the mixer and filter models (NOC-DSP-MIX-001 part 2, #19) and for calibration (NOC-CAL-*), not for the output stage.
-- **Mixer model** (NOC-DSP-MIX-001 part 2): the fixed `0.5` mixer gain inside `Voice`, level-dependent harmonics into the filter, per-voice gain spread, and a THD-vs-level curve.
+- **Levels that the stage now clips hard.** The HPF-resonance cluster (+12.6 dBFS into the stage), LPF resonance with Poly Mod (+5.5 dBFS, simulated before the mixer model) and effects with feedback (up to +9 dB) are audibly saturated at Master 1. The pulse voicings dropped from +4.6 to +1.2 dBFS with the mixer model (NOC-DSP-MIX-001 part 2, `MIXER_MODEL.md`). Whether the resonant levels are right is a question for the filter models and for calibration (NOC-CAL-*), not for the output stage.
+- **Mixer model** (NOC-DSP-MIX-001 part 2): done for the summing stage and its THD-vs-level curve (`MIXER_MODEL.md`). Still open: a per-voice spread of the mixer gain, and the levels of the resonant cases above, which belong to the filter models.
