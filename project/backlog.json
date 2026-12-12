@@ -1589,7 +1589,7 @@
       "deps": [
         "NOC-FX-001"
       ],
-      "status": "ready",
+      "status": "done",
       "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
       "goal": "Independent original model of the hall reverb with the documented two parameters.",
       "refs": [
@@ -1627,7 +1627,7 @@
       "deps": [
         "NOC-FX-001"
       ],
-      "status": "ready",
+      "status": "done",
       "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
       "goal": "Independent original model of the room reverb with the documented two parameters.",
       "refs": [

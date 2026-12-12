@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-12",
   "level": "pre-A",
-  "iteration": 18,
+  "iteration": 19,
   "toolchain": {
     "os": "macOS 26.6 arm64",
     "clang": "Apple clang 21.0.0",
@@ -16,9 +16,9 @@
     "standalone": "ok (local + CI build)"
   },
   "tests": {
-    "dsp_unit": "176/176 pass",
-    "asan_ubsan": "176/176 pass",
-    "plugin_integration": "16 cases / 451 assertions pass (CI)",
+    "dsp_unit": "189/189 pass",
+    "asan_ubsan": "189/189 pass",
+    "plugin_integration": "17 cases / 491 assertions pass (CI)",
     "pluginval_vst3_strict10": "SUCCESS (local + CI)",
     "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI"
   },
@@ -26,7 +26,8 @@
     "NOC-PERF-001 (partial: engine benchmark on M2)"
   ],
   "next": [
-    "reverbs (NOC-FX-HALL / ROOM / PLATE / SPRING)",
+    "NOC-FX-PLATE (#45)",
+    "NOC-FX-SPRING (#46)",
     "NOC-DSP-LPF-002 (#22)"
   ],
   "ableton_verified": false,
@@ -59,7 +60,9 @@
     "NOC-FX-CHO",
     "NOC-FX-PH",
     "NOC-FX-FL",
-    "NOC-FX-RING"
+    "NOC-FX-RING",
+    "NOC-FX-HALL",
+    "NOC-FX-ROOM"
   ],
   "licence": "AGPL-3.0-only"
 }
