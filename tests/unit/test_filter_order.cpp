@@ -223,3 +223,24 @@ TEST_CASE ("Filter order: a change during a note waits for the voice to be idle"
     twin.render (p, d.data(), 4800);
     CHECK (maxDiff (c, d) == 0.0);
 }
+
+TEST_CASE ("Filter order: a deferred change applies at the next note from idle", "[filter-order]")
+{
+    // The voice goes idle inside a render and the next note starts at once,
+    // with no idle render in between: start() must apply the request.
+    SynthParams p;
+    bandPass (p);
+    p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.02f };
+    Voice v;
+    v.prepare (48000.0, 0x1234u);
+    v.start (45, 1.0f, 1);
+    std::vector<float> y (9600, 0.0f);
+    v.render (p, y.data(), 1200);
+    v.setFilterOrder (Order::lpfThenHpf);
+    v.release();
+    v.render (p, y.data(), 9600); // ends idle
+    REQUIRE (! v.isActive());
+    CHECK (v.getFilterOrder() == Order::hpfThenLpf); // not applied yet
+    v.start (45, 1.0f, 2);
+    CHECK (v.getFilterOrder() == Order::lpfThenHpf);
+}

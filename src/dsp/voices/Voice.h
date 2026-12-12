@@ -411,9 +411,7 @@ private:
 
     bool hpfFirst() const noexcept { return filterOrder == FilterOrder::hpfThenLpf; }
 
-    /** Before the LPF the HPF runs at the LPF core's rate with the LPF's
-        control delay (23 + 0.5); after it, at the base rate with the full
-        latency (47). */
+    /** Adopts requestedOrder (idle voices only, like applyQuality). */
     void applyFilterOrder() noexcept
     {
         if (requestedOrder == filterOrder)
@@ -422,6 +420,9 @@ private:
         configureFilterOrder();
     }
 
+    /** Before the LPF the HPF runs at the LPF core's rate with the LPF's
+        control delay (23 + 0.5); after it, at the base rate with the full
+        latency (47). */
     void configureFilterOrder() noexcept
     {
         const bool first = hpfFirst();
