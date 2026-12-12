@@ -7,11 +7,15 @@
 //
 // INFERRED (hardware values UNVERIFIED, EFFECTS_MODEL.md §4):
 //   * one short modulated delay per channel with feedback: w = x + fb * w(t-D),
-//     output (1 - fb)/2 * (w + w(t-D)). The response is
-//     (1 - fb)(1 + z^-D) / (2 (1 - fb z^-D)): a comb of notches exactly at odd
-//     multiples of 1/(2D) whatever the feedback, peaks at multiples of 1/D with
-//     gain exactly 1 (DC included), so resonance sharpens the comb instead of
-//     raising the level.
+//     output (1 - fb)/2 * (w + w(t-D)). For a whole-sample, still delay the
+//     response is (1 - fb)(1 + z^-D) / (2 (1 - fb z^-D)): a comb of notches
+//     exactly at odd multiples of 1/(2D) whatever the feedback, peaks at
+//     multiples of 1/D with gain exactly 1 (DC included), so resonance
+//     sharpens the comb instead of raising the level. Fractional delays are
+//     read with linear interpolation, a gentle low-pass inside the loop: high
+//     notches get shallower and high peaks lower (reviewer measured, 48 kHz,
+//     D = 22.25: FL1's 19th notch -22 dB, 10th peak 0.165; FL2 0.589). DC gain
+//     stays 1.
 //   * FL1 feedback 0.85, FL2 feedback 0.3; delay sweeps exponentially around
 //     2 ms between 0.5 and 8 ms at full depth (linear in Param 2, smoothed over
 //     20 ms, full depth at once after a reset); triangle LFO 0.05 .. 10 Hz

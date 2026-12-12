@@ -67,6 +67,11 @@ TEST_CASE ("Flanger curves: rate, depth, delay 0.5 .. 8 ms around 2 ms, triangle
     CHECK (Flanger::delaySeconds (1.0, 0.5) == Catch::Approx (0.004));
     CHECK (Flanger::triangle (0.0) == -1.0);
     CHECK (Flanger::triangle (0.5) == 1.0);
+    CHECK (Flanger::triangle (0.25) == 0.0); // straight lines between the corners
+    CHECK (Flanger::triangle (0.75) == 0.0);
+    CHECK (Flanger::triangle (0.125) == -0.5);
+    CHECK (Flanger::triangle (0.375) == 0.5);
+    CHECK (Flanger::triangle (0.875) == -0.5);
     CHECK (flangerFeedback (FlangerModel::fl1) == 0.85);
     CHECK (flangerFeedback (FlangerModel::fl2) == 0.3);
 }
@@ -88,6 +93,68 @@ TEST_CASE ("Flanger static response: comb of exact notches, unity peaks, resonan
         for (size_t i = 0; i < 2000; ++i)
             REQUIRE (irR[i] == ir[i]); // depth 0: both channels at 2 ms
     }
+}
+
+TEST_CASE ("Flanger with a fractional delay matches the linear-interpolated comb (44.1 kHz: 88.2 samples)", "[fx][fl]")
+{
+    // read (88.2) = 0.8 w[n-88] + 0.2 w[n-89], so the loop term is
+    // E = 0.8 z^-88 + 0.2 z^-89 and H = (1 - fb)(1 + E) / (2 (1 - fb E)).
+    const double sr = 44100.0;
+    for (auto m : { FlangerModel::fl1, FlangerModel::fl2 })
+    {
+        INFO ("model " << (int) m);
+        Flanger fl (m);
+        fl.prepare (sr, 512);
+        const int n = 44100;
+        std::vector<float> l ((size_t) n, 0.0f), r ((size_t) n, 0.0f);
+        l[0] = r[0] = 1.0f;
+        for (int s = 0; s < n; s += 512)
+            fl.process (l.data() + s, r.data() + s, std::min (512, n - s), params (typeOf (m), 0.5f, 0.0f), {});
+        const double fb = fl.getFeedback();
+        CHECK (l == r); // both channels read the same fractional delay at depth 0
+        for (double f : { 100.0, 250.0, 1000.0, 3000.0, 7777.0, 15000.0 })
+        {
+            INFO ("f " << f);
+            const double w = 2.0 * kPiD * f / sr;
+            const auto E = 0.8 * std::polar (1.0, -88.0 * w) + 0.2 * std::polar (1.0, -89.0 * w);
+            const auto H = (1.0 - fb) * (1.0 + E) / (2.0 * (1.0 - fb * E));
+            std::complex<double> h = 0.0;
+            for (int i = 0; i < n; ++i)
+                h += (double) l[(size_t) i] * std::polar (1.0, -w * i);
+            CHECK (std::abs (h - H) < 2e-3);
+        }
+    }
+}
+
+TEST_CASE ("Flanger at 22.05 and 192 kHz: full sweep stays finite and bounded", "[fx][fl]")
+{
+    for (double sr : { 22050.0, 192000.0 })
+        for (auto m : { FlangerModel::fl1, FlangerModel::fl2 })
+        {
+            INFO ("sr " << sr << " model " << (int) m);
+            Flanger fl (m);
+            fl.prepare (sr, 256);
+            unsigned seed = 3;
+            bool ok = true;
+            double minD = 1e9, maxD = 0;
+            std::vector<float> l (256), r (256);
+            for (int blk = 0; blk < (int) (3.0 * sr / 256); ++blk)
+            {
+                for (int i = 0; i < 256; ++i)
+                {
+                    seed = seed * 1664525u + 1013904223u;
+                    l[(size_t) i] = r[(size_t) i] = (seed >> 31) ? 1.0f : -1.0f;
+                }
+                fl.process (l.data(), r.data(), 256, params (typeOf (m), 0.8f, 1.0f), {});
+                minD = std::min (minD, fl.lastDelaySamplesLeft());
+                maxD = std::max (maxD, fl.lastDelaySamplesLeft());
+                for (size_t i = 0; i < 256; ++i)
+                    ok = ok && std::isfinite (l[i]) && std::abs (l[i]) <= 2.5f && std::abs (r[i]) <= 2.5f;
+            }
+            CHECK (ok);
+            CHECK (minD == Catch::Approx (0.0005 * sr).epsilon (0.01));
+            CHECK (maxD == Catch::Approx (0.008 * sr).epsilon (0.01));
+        }
 }
 
 TEST_CASE ("Distinct algorithms: FL1 vs FL2, flanger comb vs phaser and the rest", "[fx][fl][ph][ddl][cho]")
