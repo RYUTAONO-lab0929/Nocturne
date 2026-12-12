@@ -346,3 +346,84 @@ TEST_CASE ("Ramp reaches its target exactly after the set number of samples", "[
         ramp.next();
     CHECK (ramp.value() == 0.0f); // exact, not 1e-8
 }
+
+TEST_CASE ("A type chosen while Off is what plays when turned On", "[fx]")
+{
+    EffectsChain c;
+    c.prepare (kSr, 256, factory());
+    c.setSlot (0, slot (Type::bbd, 1.0f)); // x + 0.5
+    c.setEnabled (true);
+    settle (c);
+    c.setEnabled (false);
+    settle (c);
+    c.setSlot (0, slot (Type::ddl, 1.0f)); // 2x, chosen while off
+    c.setEnabled (true);
+    std::vector<float> l (960, 0.0f), r (960, 0.0f);
+    c.process (l.data(), r.data(), 960);
+    bool noOldType = true;
+    for (float x : l)
+        noOldType = noOldType && x == 0.0f; // 2 * 0 = 0; the old +0.5 never appears
+    CHECK (noOldType);
+    CHECK (c.activeType (0) == Type::ddl);
+}
+
+TEST_CASE ("Off then On again during the fade-out keeps the effect running", "[fx]")
+{
+    EffectsChain c;
+    c.prepare (kSr, 64, factory());
+    c.setSlot (1, slot (Type::hall, 1.0f)); // counter
+    c.setEnabled (true);
+    std::vector<float> l (64), r (64);
+    auto run = [&] { std::fill (l.begin(), l.end(), 0.0f); std::fill (r.begin(), r.end(), 0.0f); c.process (l.data(), r.data(), 64); };
+    for (int b = 0; b < 20; ++b)
+        run();
+    c.setEnabled (false);
+    run(); // mid fade-out
+    c.setEnabled (true);
+    run();
+    CHECK (l.front() > 1000.0f); // ~1350 x fade gain 0.87: not reset (a reset restarts near 1)
+    float maxStep = 0.0f;
+    for (size_t i = 1; i < l.size(); ++i)
+        maxStep = std::max (maxStep, std::abs (l[i] - l[i - 1]));
+    CHECK (maxStep < 10.0f); // no click
+}
+
+TEST_CASE ("Mix keeps moving while a slot is Off", "[fx]")
+{
+    EffectsChain c;
+    c.prepare (kSr, 256, factory());
+    c.setSlot (0, slot (Type::off, 0.0f));
+    c.setEnabled (true);
+    settle (c);
+    c.setSlot (0, slot (Type::off, 1.0f)); // mix moves while Off
+    settle (c);
+    c.setSlot (0, slot (Type::chorus, 1.0f)); // inverter
+    std::vector<float> l (960, 1.0f), r (960, 1.0f);
+    c.process (l.data(), r.data(), 960);
+    // only the 10 ms type fade-in remains: halfway through it, w = 1 * 0.5 -> 0
+    CHECK (std::abs (l[239]) < 0.01f);
+}
+
+TEST_CASE ("Delay sync: Param 1 range split into 11 equal parts", "[fx][sync]")
+{
+    std::vector<int> width (kDelaySyncCount, 0);
+    for (int v = 0; v <= 255; ++v)
+        ++width[(size_t) delaySyncIndex (v / 255.0f)];
+    for (int w : width)
+        CHECK ((w == 23 || w == 24));
+}
+
+TEST_CASE ("prepare() again without a factory keeps the effects", "[fx]")
+{
+    EffectsChain c;
+    c.prepare (kSr, 256, factory());
+    REQUIRE (c.isImplemented (Type::ddl));
+    c.prepare (96000.0, 512); // host changed sample rate / block size
+    CHECK (c.isImplemented (Type::ddl));
+    c.setSlot (0, slot (Type::ddl, 1.0f));
+    c.setEnabled (true);
+    settle (c);
+    std::vector<float> l (10, 0.25f), r (10, 0.25f);
+    c.process (l.data(), r.data(), 10);
+    CHECK (l.back() == 0.5f);
+}

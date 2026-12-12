@@ -11,6 +11,8 @@
 // - Turning the chain on, or changing a slot's type, starts the effect from
 //   silence (reset), so no stale tail from an earlier setting is heard.
 // All memory is allocated in prepare(); process() never allocates.
+// Threading: setSlot()/setEnabled() are not lock-free with respect to process();
+// call them on the audio thread (e.g. at the start of the block).
 #pragma once
 
 #include <algorithm>
@@ -112,9 +114,13 @@ class EffectsChain
 public:
     static constexpr double kFadeSeconds = 0.010; // On/Off, type change and Mix ramps
 
-    /** Allocates every processor the factory provides, for both slots, and scratch buffers. */
-    void prepare (double sampleRate, int maxBlock, const Factory& factory = {})
+    /** Allocates every processor the factory provides, for both slots, and scratch
+        buffers. The factory is kept, so a later prepare() without one (new sample
+        rate or block size) rebuilds the same effects. */
+    void prepare (double sampleRate, int maxBlock, const Factory& newFactory = {})
     {
+        if (newFactory)
+            factory = newFactory;
         maxBlockSize = std::max (1, maxBlock);
         for (int s = 0; s < 2; ++s)
         {
@@ -143,8 +149,19 @@ public:
     /** Global On/Off (OM p.28, p.31). */
     void setEnabled (bool shouldBeOn) noexcept
     {
+        // From fully off: start from silence with the current settings (no stale
+        // tails, no 10 ms of a type chosen before the switch). Turning back on in
+        // the middle of the fade-out keeps the running state, so nothing clicks.
         if (shouldBeOn && ! on && enable.value() == 0.0f)
-            resetAll(); // start from silence, no stale tails
+        {
+            resetAll();
+            for (auto& s : slots)
+            {
+                s.active = s.wanted.type;
+                s.level.snap (1.0f);
+                s.mix.snap (s.wanted.mix);
+            }
+        }
         on = shouldBeOn;
         enable.setTarget (on ? 1.0f : 0.0f);
     }
@@ -258,6 +275,7 @@ private:
     }
 
     std::array<Slot, 2> slots;
+    Factory factory;
     std::vector<float> chainDryL, chainDryR;
     Ramp enable;
     bool on = false;

@@ -45,7 +45,7 @@ Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFER
 | Stereo analog distortion | D (OM p.48) | P1 | NOT_STARTED | Curve U |
 | FX A/B series, 13 types, mix, 2 params | D (OM p.28-33) | P1 | PARTIAL | Framework done (slots, mix, sync times, docs/specs/EFFECTS.md); plug-in params and the 13 algorithms not yet; FL1/FL2 params U |
 | FX true bypass | D (OM p.28) | P1 | PARTIAL | Bit-exact in the DSP chain (tested); not yet wired into the plug-in |
-| Delay clock sync (1 s max, halving rule) | D (OM p.31) | P1 | NOT_STARTED | Triplet entries typo (I) |
+| Delay clock sync (1 s max, halving rule) | D (OM p.31) | P1 | PARTIAL | Division table + halving in EffectsChain.h (tested); used once the delays exist; triplet entries typo (I) |
 | Hold (latch) | D (OM p.49) | P1 | NOT_STARTED | |
 | Arpeggiator (5 modes, 1-3 oct, 10 values, relatch) | D (OM p.38-41) | P1 | NOT_STARTED | Swing amount U |
 | Arp beat sync | D (OM p.39) | P2 | NOT_STARTED | |
