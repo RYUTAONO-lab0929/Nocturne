@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-13",
   "level": "pre-A",
-  "iteration": 32,
+  "iteration": 33,
   "toolchain": {
     "os": "macOS 26.6 arm64",
     "clang": "Apple clang 21.0.0",
@@ -16,9 +16,9 @@
     "standalone": "ok (local + CI build)"
   },
   "tests": {
-    "dsp_unit": "295/295 pass",
-    "asan_ubsan": "293/293 pass locally (PR #142 first commit); CI ASan/UBSan green on the final head",
-    "plugin_integration": "317/317 ctest pass locally (319 at review); CI green",
+    "dsp_unit": "302/302 pass",
+    "asan_ubsan": "300/300 pass locally (PR #144 first commit); CI ASan/UBSan green on the final head",
+    "plugin_integration": "324/324 ctest pass locally (PR #144 first commit); CI green",
     "pluginval_vst3_strict10": "SUCCESS (local + CI); local 44.1–192 kHz run SUCCESS",
     "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI"
   },
@@ -29,8 +29,8 @@
     "NOC-REL-003 (#68): Orca worker, PR #131 changes requested; fixes local, blocked on macOS Desktop access (owner)"
   ],
   "next": [
-    "NOC-DSP-HPF-002 (#23): HPF/LPF ordering and interaction (H1: HPF->LPF), the lowest-milestone item with no hardware data needed",
-    "NOC-DSP-ENV-002 (#25): envelope knob-to-time curves",
+    "NOC-DSP-ENV-002 (#25): envelope knob-to-time curves and the filter-envelope response technique",
+    "NOC-DSP-MIX-002 (#145): stale headroom pulse record (1.27 vs 1.15)",
     "NOC-DSP-MIX-001 part 3 (#19): per-voice mixer spread (held until there is data, MIXER_MODEL.md)"
   ],
   "ableton_verified": false,
@@ -70,12 +70,14 @@
     "NOC-FX-SPRING",
     "NOC-DSP-LPF-002",
     "NOC-DSP-OSC-005",
-    "NOC-DSP-VCA-001"
+    "NOC-DSP-VCA-001",
+    "NOC-DSP-HPF-002"
   ],
   "licence": "AGPL-3.0-only",
   "done": [
     "NOC-DSP-OSC-006 (#24): aliasing vs CPU measured, quality modes Eco/Normal/High (#132, #134, #138)",
     "NOC-DSP-OSC-005 (#18): Shape morph = skewed triangle -> saw -> in-phase pulse, compared against 3 crossfades (#140)",
-    "NOC-DSP-VCA-001 (#20): HPF env amount, key amount and velocity, as the LPF's; velocity to amp/LPF/HPF switchable (#142)"
+    "NOC-DSP-VCA-001 (#20): HPF env amount, key amount and velocity, as the LPF's; velocity to amp/LPF/HPF switchable (#142)",
+    "NOC-DSP-HPF-002 (#23): HPF/LPF order switchable internally, default H1 HPF->LPF (the code had LPF->HPF) (#144)"
   ]
 }
