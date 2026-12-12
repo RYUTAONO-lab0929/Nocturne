@@ -1326,7 +1326,7 @@
       "deps": [
         "NOC-DSP-CORE-001"
       ],
-      "status": "ready",
+      "status": "done",
       "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
       "goal": "Routing per EFFECTS_MODEL.md; dry path unchanged; prepare-time allocation.",
       "refs": [
