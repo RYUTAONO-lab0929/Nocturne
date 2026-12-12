@@ -143,3 +143,9 @@ Resume: open the repo in Claude Code and run
 - Review round 1 APPROVE with two test gaps: the LPF velocity snap and the Amp Env Amount glide were untested (mutants survived). Fixed with steal and twin-ratio tests (both mutants now fail); Poly Mod route and closed-at-0 claims tagged INFERRED/UNVERIFIED; matrix curve column filled. Round 2 APPROVE. CI 48974172314 green.
 - Orca workers for #50 / #68 running separately; #50 blocked on macOS Desktop-folder access for git (owner asked).
 - Next: #20 output-stage decision (release blocker) or MIX-001 part 2 (#19).
+
+## Iteration 26 — 2026-12-12
+- PR #128 merged (NOC-DSP-VCA-001 part 2, refs #20): `dsp::OutputStage`, the plug-in's last block after Master Volume and the effects — bit-exact identity up to −1 dBFS, above it knee + w·tanh((|x| − knee)/w), bounded below full scale. Rationale in HEADROOM.md Part 2 (analog output into its rails; argued against no stage, blanket tanh, gain-riding limiter, oversampled clipper, per-voice VCA, user switch). INFERRED (U-OUT-2). The output-headroom release blocker is resolved; hot patches that now hard-clip are a non-blocking row tracked under #19 (comment posted).
+- Review round 1 (REQUEST CHANGES): the stage's position after the effects and the mono bus were untested (mutants survived), a missing include, rationale omitted "no stage", knee softness overstated. Fixed with an after-effects test (test effect L×3) and stereo+mono loops; round 2 APPROVE; wording nit fixed. CI 48979674067 green.
+- Orca: after the owner allowed Desktop access and reopened Orca, the #50 worker opened PR #129 (GUI design system, under independent review); the #68 worker is running real-build package verification.
+- Next: review/merge #129 and the #68 PR; DSP: MIX-001 part 2 (#19) or OSC-006 (#24).
