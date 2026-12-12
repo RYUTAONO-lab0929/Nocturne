@@ -42,7 +42,7 @@ Tags/citations: see `REFERENCES.md`.
 
 ## 3. Inferred / unverified details
 
-- **Shape breakpoints** — UNVERIFIED. INFERRED: 0 = triangle, ~127 = sawtooth, 254 = pulse, crossfading between adjacent pairs (manual says "smoothly transition", OM p.18). Whether the morph is a crossfade of waveforms or a waveshaper on a core ramp is unknown.
+- **Shape breakpoints** — UNVERIFIED. INFERRED: 0 = triangle, ~127 = sawtooth, 254 = pulse (OM p.18). Whether the morph is a crossfade of waveforms or a waveshaper on a core ramp is unknown. Nocturne's model (NOC-DSP-OSC-005): the triangle's peak slides to the end of the cycle (a saw at ~127), then the saw fades into a pulse in phase with it; see `docs/architecture/OSC_MORPH.md`.
 - **Pulse width at Shape = pulse only?** The manual says PW applies "when ... set to pulse/square" (OM p.18, p.35). INFERRED: PW has no audible effect at pure triangle/saw; in the saw→pulse transition region it partially affects the blend. UNVERIFIED.
 - **PW limits** — INFERRED that extremes are very narrow but not silent (manual: "very narrow pulse"). Exact min duty cycle UNVERIFIED; Nocturne should clamp to avoid DC/silence (e.g. 2-98%).
 - **Osc 2 Low Freq range** — rate span UNVERIFIED. INFERRED: base frequency scaled down by a large fixed ratio (several octaves) so the 0-60 control lands in sub-audio.
@@ -55,7 +55,7 @@ Tags/citations: see `REFERENCES.md`.
 ## 4. Nocturne DSP recommendations (INFERRED)
 
 1. Phase-accumulator core per oscillator with polyBLEP/polyBLAMP anti-aliasing for saw, pulse, triangle corners; 2x oversampling when Poly Mod Osc2→Freq1 or sync is active.
-2. Shape morph implemented as piecewise crossfade tri↔saw↔pulse with equal-power option (behaviour to be tuned by ear; no measurement available).
+2. Shape morph: a skewed triangle (Shape 0..0.5), then a crossfade from the saw to an in-phase pulse (0.5..1). A plain crossfade and an equal-power one were compared and rejected (they cancel and lose up to 14.5 dB); see `docs/architecture/OSC_MORPH.md`. No measurement available.
 3. Exponential pitch path: `f = f0 * 2^((note + coarse + fine + mods + slop)/12)`.
 4. Sub osc = Osc 1 phase / 2 → triangle.
 5. Osc 2 Key-Off: ignore note pitch but keep pitch-bend? UNVERIFIED — the manual only says modulation still applies (OM p.19).

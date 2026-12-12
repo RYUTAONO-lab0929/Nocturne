@@ -100,16 +100,19 @@ TEST_CASE ("PWM: edges that move backwards or jump are corrected too", "[osc006]
 TEST_CASE ("Pulse with a constant width: the edge rule is unchanged, from the first sample", "[osc006][osc]")
 {
     // With a constant width the edge speed is dt, exactly as before. The
-    // reference below is the plain two-sided PolyBLEP pulse, delayed one sample.
+    // reference below is the plain two-sided PolyBLEP pulse, delayed one sample:
+    // low, then high for the last `pw` of the cycle (NOC-DSP-OSC-005), i.e. the
+    // high-first pulse at width 1 - pw, negated.
     auto blep = [] (double t, double dt) {
         if (t < dt) { t /= dt; return t + t - t * t - 1.0; }
         if (t > 1.0 - dt) { t = (t - 1.0) / dt; return t * t + t + t + 1.0; }
         return 0.0;
     };
-    const double sr = 48000.0, hz = 1234.5, pw = (double) 0.3f, dt = hz / sr; // the width arrives as a float
+    const double sr = 48000.0, hz = 1234.5, pwIn = (double) 0.3f, dt = hz / sr; // the width arrives as a float
+    const double pw = 1.0 - pwIn;
     VcoOscillator osc;
     osc.prepare (sr);
-    osc.setPhase (0.25); // the first falling-edge correction lands on sample 0
+    osc.setPhase (0.25); // start clear of both edges (internal frame: 0 and 0.7)
     double phase = 0.25, delayed = 0.0;
     double maxDiff = 0.0;
     for (int n = 0; n < 2000; ++n)
@@ -120,11 +123,12 @@ TEST_CASE ("Pulse with a constant width: the edge rule is unchanged, from the fi
         if (t2 < 0.0) t2 += 1.0;
         v -= blep (t2, dt);
         v -= 2.0 * pw - 1.0;
+        v = -v;
         const double expected = delayed;
         delayed = v;
         phase += dt;
         if (phase >= 1.0) phase -= 1.0;
-        const double got = osc.process (hz, 1.0f, (float) pw);
+        const double got = osc.process (hz, 1.0f, (float) pwIn);
         maxDiff = std::max (maxDiff, std::abs (got - (double) (float) expected));
     }
     CHECK (maxDiff == 0.0);
