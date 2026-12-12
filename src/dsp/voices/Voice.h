@@ -77,6 +77,7 @@ public:
     {
         lpf.reset();
         controlsPrimed = false;
+        tailSamples = 0;
         hpf.reset();
         filterEnv.reset();
         ampEnv.reset();
@@ -110,7 +111,9 @@ public:
         ampEnv.noteOff();
     }
 
-    bool isActive() const noexcept { return ampEnv.isActive(); }
+    /** Active while the amp envelope runs and for kLpfDelay samples after it
+        ends: the delayed VCA gain still holds the end of the release. */
+    bool isActive() const noexcept { return ampEnv.isActive() || tailSamples > 0; }
     bool isGateOn() const noexcept { return gate; }
     int getNote() const noexcept { return note; }
     uint64_t getStartTime() const noexcept { return startedAt; }
@@ -164,6 +167,10 @@ public:
         {
             const float fe = filterEnv.process();
             const float ae = ampEnv.process();
+            if (ampEnv.isActive())
+                tailSamples = kLpfDelay; // play out the delayed gain after the release ends
+            else if (tailSamples > 0)
+                --tailSamples;
             const float lvl1 = smooth[kLevel1].next(), lvl2 = smooth[kLevel2].next();
             const float sh1 = smooth[kShape1].next(), sh2 = smooth[kShape2].next();
             const float pw1 = smooth[kPw1].next(), pw2 = smooth[kPw2].next();
@@ -264,7 +271,9 @@ public:
                 controlsPrimed = true;
             }
             const LpControl lp23 = lpCtl.push ({ lpLog2, res });
-            const LpControl lpNow { 0.5 * (lp23.log2Hz + lpCtlPrev.log2Hz), 0.5f * (lp23.res + lpCtlPrev.res) }; // 23.5 samples
+            // 23.5 samples. Tests resolve the alignment to about a sample (half
+            // a sample is ~1.7 deg at 440 Hz), so 23 vs 23.5 is not pinned.
+            const LpControl lpNow { 0.5 * (lp23.log2Hz + lpCtlPrev.log2Hz), 0.5f * (lp23.res + lpCtlPrev.res) };
             lpCtlPrev = lp23;
             const HpControl hpNow = hpCtl.push ({ hpLog2Mod, hpRes });
             const float gainNow = gainCtl.push (gain);
@@ -331,6 +340,7 @@ private:
     ControlDelay<HpControl, kLpfDelay> hpCtl;
     ControlDelay<float, kLpfDelay> gainCtl;
     bool controlsPrimed = false;
+    int tailSamples = 0;
     Smoother smooth[kNumSmooth];
     bool smoothersPrimed = false;
     double pendingSync = -1.0;

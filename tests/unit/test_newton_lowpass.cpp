@@ -481,3 +481,37 @@ TEST_CASE ("Voice: output level at full resonance (baseline for the headroom wor
     CHECK (p1 > 0.7);
     CHECK (p1 < 1.0);
 }
+
+TEST_CASE ("Voice: the shortest release plays out to silence (delayed VCA gain)", "[lpf][newton-lpf][voice]")
+{
+    // The VCA gain is delayed 47 samples with the LPF audio, so the voice must
+    // keep rendering that long after the envelope ends; cutting it there left
+    // a step from 0.126 to 0 (a click) at the 0.5 ms release floor.
+    Voice voice;
+    voice.prepare (48000.0, 0x1234u);
+    SynthParams p;
+    p.osc1.level = 1.0f;
+    p.lpfCutoffHz = 20000.0f;
+    p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.0005f };
+    voice.start (57, 1.0f, 1);
+    std::vector<float> y (4800, 0.0f);
+    voice.render (p, y.data(), 4800);
+    voice.release();
+    std::vector<float> tail;
+    for (int b = 0; b < 100 && voice.isActive(); ++b)
+    {
+        float s = 0.0f;
+        voice.render (p, &s, 1);
+        tail.push_back (s);
+    }
+    REQUIRE (! voice.isActive());
+    REQUIRE (tail.size() > 8);
+    const double last = std::abs (tail.back());
+    double maxStep = 0.0;
+    for (size_t i = tail.size() - 8; i < tail.size(); ++i)
+        maxStep = std::max (maxStep, (double) std::abs (tail[i] - tail[i - 1]));
+    CAPTURE (tail.size(), last, maxStep);
+    CHECK (tail.size() >= (size_t) NewtonLowpass::latencySamples());
+    CHECK (last < 1e-3);
+    CHECK (maxStep < 1e-3);
+}
