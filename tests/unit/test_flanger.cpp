@@ -149,7 +149,7 @@ TEST_CASE ("Flanger at 22.05 and 192 kHz: full sweep stays finite and bounded", 
                 minD = std::min (minD, fl.lastDelaySamplesLeft());
                 maxD = std::max (maxD, fl.lastDelaySamplesLeft());
                 for (size_t i = 0; i < 256; ++i)
-                    ok = ok && std::isfinite (l[i]) && std::abs (l[i]) <= 2.5f && std::abs (r[i]) <= 2.5f;
+                    ok = ok && std::isfinite (l[i]) && std::isfinite (r[i]) && std::abs (l[i]) <= 2.5f && std::abs (r[i]) <= 2.5f;
             }
             CHECK (ok);
             CHECK (minD == Catch::Approx (0.0005 * sr).epsilon (0.01));
@@ -395,5 +395,45 @@ TEST_CASE ("Flanger output does not depend on block size; channels are independe
         for (float x : r)
             silent = silent && x == 0.0f;
         CHECK (silent);
+    }
+}
+
+TEST_CASE ("Flanger sweep is smooth: no zipper grit on a low tone (interpolated reads while moving)", "[fx][fl]")
+{
+    // Second-difference energy of a 100 Hz tone through a full-depth sweep,
+    // relative to its energy: ~3e-8 measured with interpolation; reading whole
+    // samples while sweeping makes steps that raise it above 3e-6.
+    for (auto m : { FlangerModel::fl1, FlangerModel::fl2 })
+    {
+        INFO ("model " << (int) m);
+        Flanger fl (m);
+        fl.prepare (kSr, 256);
+        std::vector<float> l (256), r (256);
+        int n = 0;
+        double hfL = 0, hfR = 0, totL = 0, totR = 0;
+        float l1 = 0, l2 = 0, r1 = 0, r2 = 0;
+        for (int b = 0; b < 375; ++b)
+        {
+            for (int i = 0; i < 256; ++i, ++n)
+                l[(size_t) i] = r[(size_t) i] = static_cast<float> (0.5 * std::sin (2.0 * kPiD * 100.0 * n / kSr));
+            fl.process (l.data(), r.data(), 256, params (typeOf (m), 0.6f, 1.0f), {});
+            for (size_t i = 0; i < 256; ++i)
+            {
+                if (b >= 20)
+                {
+                    const double dL = l[i] - 2.0 * l1 + l2, dR = r[i] - 2.0 * r1 + r2;
+                    hfL += dL * dL;
+                    hfR += dR * dR;
+                    totL += (double) l[i] * l[i];
+                    totR += (double) r[i] * r[i];
+                }
+                l2 = l1;
+                l1 = l[i];
+                r2 = r1;
+                r1 = r[i];
+            }
+        }
+        CHECK (hfL / totL < 3e-7);
+        CHECK (hfR / totR < 3e-7);
     }
 }
