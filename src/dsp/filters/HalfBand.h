@@ -76,34 +76,78 @@ private:
     int pos = 0;
 };
 
-/** 2x up/down sampler around a per-sample high-rate process. */
+/** 2x up/down sampler around a per-sample high-rate process, polyphase form.
+
+    Up: the zero-stuffed stream is 2x[0], 0, 2x[1], 0, ... so the even
+    high-rate output uses only the even-index taps (all non-zero) on the input
+    history, and the odd output is just the centre tap on x[n - 23].
+    Down: the kept (even) high-rate output needs the even-index taps on the
+    even inner outputs plus the centre tap on the odd inner output from
+    2n - kCentre; the discarded odd output is never computed.
+    Identical, to rounding, to filtering with HalfBand twice per stage; about
+    2 * 48 + 2 multiply-adds per base-rate sample. */
 class Oversampler2x
 {
 public:
+    static constexpr int kPhase = (HalfBand::kTaps + 1) / 2; // 48 even-index taps
+    static constexpr int kHalfCentre = (HalfBand::kCentre - 1) / 2; // 23
+
+    Oversampler2x() noexcept
+    {
+        for (int j = 0; j < kPhase; ++j)
+            even[(size_t) j] = hb.tap (2 * j);
+        centre = hb.tap (HalfBand::kCentre);
+    }
+
     void reset() noexcept
     {
-        up.reset();
-        down.reset();
+        xs.fill (0.0);
+        as.fill (0.0);
+        bs.fill (0.0);
+        xPos = aPos = bPos = 0;
     }
 
     /** Runs `inner` twice at the high rate; returns one base-rate sample.
-        Latency: 2 * HalfBand::kCentre high-rate samples = kCentre base samples. */
+        Latency: exactly HalfBand::kCentre base-rate samples. */
     template <typename Inner>
     double process (double x, Inner&& inner) noexcept
     {
-        // Zero-stuffing, gain 2 to keep the pass-band level.
-        const double a = inner (up.filter (2.0 * x));
-        const double b = inner (up.filter (0.0));
-        // Keep the even high-rate output: total delay 2 * kCentre high-rate
-        // samples is then exactly kCentre base-rate samples.
-        const double r = down.filter (a);
-        down.filter (b);
+        push (xs, xPos, kPhase, 2.0 * x); // gain 2 for the zero-stuffing
+        double upEven = 0.0;
+        for (int j = 0; j < kPhase; ++j)
+            upEven += even[(size_t) j] * xs[(size_t) (xPos + j)];
+        const double upOdd = centre * xs[(size_t) (xPos + kHalfCentre)];
+
+        const double a = inner (upEven);
+        const double b = inner (upOdd);
+
+        push (as, aPos, kPhase, a);
+        double r = centre * bs[(size_t) (bPos + kHalfCentre)]; // b from 2n - kCentre
+        for (int j = 0; j < kPhase; ++j)
+            r += even[(size_t) j] * as[(size_t) (aPos + j)];
+        push (bs, bPos, kBHist, b);
         return r;
     }
 
     static constexpr int latencySamples() noexcept { return HalfBand::kCentre; }
 
 private:
-    HalfBand up, down;
+    static constexpr int kBHist = kHalfCentre + 1;
+
+    /** Mirrored ring: after the push, buf[pos + k] is the k-th most recent value. */
+    template <size_t N>
+    static void push (std::array<double, N>& buf, int& pos, int len, double v) noexcept
+    {
+        pos = pos == 0 ? len - 1 : pos - 1;
+        buf[(size_t) pos] = v;
+        buf[(size_t) (pos + len)] = v;
+    }
+
+    HalfBand hb;
+    std::array<double, kPhase> even {};
+    double centre = 0.0;
+    std::array<double, 2 * kPhase> xs {}, as {};
+    std::array<double, 2 * kBHist> bs {};
+    int xPos = 0, aPos = 0, bPos = 0;
 };
 } // namespace nocturne::dsp

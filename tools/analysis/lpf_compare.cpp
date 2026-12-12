@@ -140,6 +140,51 @@ void newtonIterations()
             std::printf ("  %gk amp %-4g max iterations %d fallbacks %ld\n", sr / 1000, amp, mx, n.getFallbacks());
         }
 }
+void oversampling()
+{
+    std::printf ("Half-band at a 96 kHz rate, dB:");
+    for (const double f : { 1000.0, 20000.0, 21000.0, 22000.0, 24000.0, 26000.0, 28000.0, 30000.0, 40000.0 })
+    {
+        HalfBand h;
+        std::vector<double> y (19200);
+        for (size_t i = 0; i < y.size(); ++i)
+            y[i] = h.filter (std::sin (2.0 * kPiD * f * (double) i / 96000.0));
+        std::printf (" %gk %.2f", f / 1000, 20.0 * std::log10 (magnitudeAt (y, 4800, f, 96000.0) + 1e-300));
+    }
+    std::printf ("\nOversampler2x latency: %d base-rate samples\n", Oversampler2x::latencySamples());
+
+    // Loud sine into the filter at 48 kHz; components relative to the fundamental.
+    struct Case { double f0, fc; std::vector<double> probes; };
+    const Case cases[] = { { 7000.0, 15000.0, { 21000.0, 13000.0, 1000.0 } }, { 15000.0, 20000.0, { 3000.0, 21000.0 } } };
+    for (const auto& c : cases)
+        for (int mode = 0; mode < 2; ++mode)
+        {
+            lpf::Newton plain;
+            NewtonLowpass over;
+            plain.prepare (48000.0);
+            over.prepare (48000.0);
+            std::vector<double> y (48000);
+            for (size_t i = 0; i < y.size(); ++i)
+            {
+                const float x = (float) (3.0 * std::sin (2.0 * kPiD * c.f0 * (double) i / 48000.0));
+                y[i] = mode == 0 ? plain.process (x, c.fc, 0.3f) : over.process (x, c.fc, 0.3f);
+            }
+            const double fund = magnitudeAt (y, 4800, c.f0, 48000.0);
+            std::printf ("%s 3 x %g kHz, fc %g kHz, res 0.3, dB re fundamental:", mode == 0 ? "1x" : "2x", c.f0 / 1000, c.fc / 1000);
+            for (const double p : c.probes)
+                std::printf (" @%gk %.1f", p / 1000, 20.0 * std::log10 (magnitudeAt (y, 4800, p, 48000.0) / fund));
+            std::printf ("\n");
+        }
+    std::printf ("newton2x self-osc f/fc: 48k@15k ");
+    double r, p;
+    NewtonLowpass f;
+    selfOsc (f, 48000.0, 15000.0, r, p);
+    std::printf ("%.4f, 44.1k@10k ", r);
+    selfOsc (f, 44100.0, 10000.0, r, p);
+    std::printf ("%.4f, 96k@20k ", r);
+    selfOsc (f, 96000.0, 20000.0, r, p);
+    std::printf ("%.4f\n", r);
+}
 } // namespace
 
 int main()
@@ -150,4 +195,5 @@ int main()
     row<lpf::Ode> ("ode");
     row<NewtonLowpass> ("newton2x");
     newtonIterations();
+    oversampling();
 }

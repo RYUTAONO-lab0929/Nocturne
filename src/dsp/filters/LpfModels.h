@@ -45,7 +45,7 @@ inline double outputGain (double k) noexcept { return 1.0 + 0.5 * k / kMaxK; }
 inline double secant (double d) noexcept { return std::abs (d) < 1e-6 ? 1.0 - d * d / 3.0 : std::tanh (d) / d; }
 inline double flush (double v) noexcept { return std::isfinite (v) && std::abs (v) >= 1e-30 ? v : 0.0; }
 /** Non-finite input counts as silence; very loud input is limited to +-100. */
-inline double safeInput (float x) noexcept { return std::isfinite (x) ? std::clamp ((double) x, -100.0, 100.0) : 0.0; }
+inline double safeInput (double x) noexcept { return std::isfinite (x) ? std::clamp (x, -100.0, 100.0) : 0.0; }
 
 /** TPT cascade with per-stage nonlinearity linearised at the previous operating point. */
 class TptNl
@@ -141,8 +141,13 @@ public:
     {
         const double g = std::tan (kPi * clampFc (cutoffHz, sr) / sr);
         const double k = feedbackK (resonance);
-        const double u = safeInput (in);
+        return static_cast<float> (step (safeInput (in), g, k));
+    }
 
+    /** One sample with precomputed g = tan(pi fc / fs) and k; u must already be
+        finite and limited (see safeInput). Returns the compensated output. */
+    double step (double u, double g, double k) noexcept
+    {
         // Unknowns y1..y4. Residuals: F_i = y_i - s_i - g * tanh(x_i - y_i),
         // x_1 = u - k*y4, x_i = y_{i-1}. Start from the TptNl estimate (one
         // linearised solve on copies of the state): close, so few iterations.
@@ -246,7 +251,7 @@ public:
             // from it. The difference is small and bounded.
             out = TptNl::step (s, d, y, u, g, k);
         }
-        return static_cast<float> (outputGain (k) * out);
+        return outputGain (k) * out;
     }
 
 private:
@@ -340,9 +345,12 @@ public:
 
     float process (float in, double cutoffHz, float resonance) noexcept
     {
-        const double fc = std::clamp (std::isfinite (cutoffHz) ? cutoffHz : 10.0, 10.0, 0.45 * baseRate);
-        const double x = std::isfinite (in) ? (double) in : 0.0;
-        const double y = os.process (x, [&] (double v) { return (double) core.process ((float) v, fc, resonance); });
+        // Clamp at the base rate, then one tan for both high-rate samples.
+        const double g = std::tan (lpf::kPi * lpf::clampFc (cutoffHz, baseRate) / (2.0 * baseRate));
+        const double k = lpf::feedbackK (resonance);
+        // Non-finite input is silence before it reaches the resampler's history.
+        const double x = lpf::safeInput ((double) in);
+        const double y = os.process (x, [&] (double v) { return core.step (lpf::safeInput (v), g, k); });
         return static_cast<float> (lpf::flush (y));
     }
 

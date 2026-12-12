@@ -66,7 +66,7 @@ TEST_CASE ("Half-band: flat to 20 kHz, -6 dB at the base Nyquist, >= 80 dB down 
         CHECK (h.tap (n) == h.tap (HalfBand::kTaps - 1 - n)); // linear phase
     }
     CHECK (dc == Catch::Approx (1.0).epsilon (1e-12));
-    // measured: 0.00 dB to 21 kHz, -0.08 at 22k, -6.02 at 24k, -84.8 at 28k, -92.8 at 30k
+    // simulated: 0.00 dB to 21 kHz, -0.08 at 22k, -6.02 at 24k, -84.8 at 28k, -92.8 at 30k
     for (const double f : { 1000.0, 10000.0, 20000.0 })
         CHECK (std::abs (halfBandDb (f)) < 0.01);
     CHECK (halfBandDb (24000.0) == Catch::Approx (-6.02).margin (0.1));
@@ -103,7 +103,7 @@ TEST_CASE ("NewtonLowpass: harmonics above the base Nyquist no longer alias", "[
 {
     // 3 x 7 kHz into a wide-open filter. The tanh stages make odd harmonics;
     // 35 kHz folds to 13 kHz and 49 kHz to 1 kHz at 48 kHz.
-    // Measured relative to the fundamental: 1x -67.0 / -83.4 dB, 2x -134.9 / -120.6 dB.
+    // Simulated, relative to the fundamental: 1x -67.0 / -83.4 dB, 2x -135.4 / -120.6 dB.
     auto aliases = [] (auto& f) {
         f.prepare (48000.0);
         std::vector<double> y (48000);
@@ -125,7 +125,7 @@ TEST_CASE ("NewtonLowpass: harmonics above the base Nyquist no longer alias", "[
 TEST_CASE ("NewtonLowpass: self-oscillation tracks the cutoff to 15 kHz at 48 kHz", "[lpf][newton-lpf]")
 {
     // The 1x model mode-locks above ~6 kHz (10 kHz -> exactly 8 kHz). At 2x,
-    // measured 0.8514 / 0.8522 / 0.8519 / 0.8429 at 1 / 6 / 10 / 15 kHz.
+    // simulated 0.8514 / 0.8522 / 0.8519 / 0.8429 at 1 / 6 / 10 / 15 kHz.
     for (const double fc : { 1000.0, 6000.0, 10000.0 })
     {
         const double r = selfOscRatio (48000.0, fc);
@@ -135,8 +135,8 @@ TEST_CASE ("NewtonLowpass: self-oscillation tracks the cutoff to 15 kHz at 48 kH
     }
     const double r15 = selfOscRatio (48000.0, 15000.0);
     CAPTURE (r15);
-    CHECK (r15 > 0.83);
-    CHECK (r15 < 0.856);
+    CHECK (r15 > 0.838);
+    CHECK (r15 < 0.848);
     const double r441 = selfOscRatio (44100.0, 10000.0);
     CAPTURE (r441);
     CHECK (r441 > 0.846);
@@ -198,4 +198,65 @@ TEST_CASE ("NewtonLowpass: extremes stay finite, reset clears, a decay reaches z
     for (int i = 0; i < 48000; ++i)
         y = f.process (0.0f, 1000.0, 0.5f);
     CHECK (y == 0.0f);
+}
+
+TEST_CASE ("NewtonLowpass: 96 kHz host keeps the self-oscillation ratio", "[lpf][newton-lpf]")
+{
+    // simulated 0.851-0.852 at 1 / 10 / 20 kHz
+    for (const double fc : { 1000.0, 10000.0, 20000.0 })
+    {
+        const double r = selfOscRatio (96000.0, fc);
+        CAPTURE (fc, r);
+        CHECK (r > 0.846);
+        CHECK (r < 0.856);
+    }
+}
+
+TEST_CASE ("NewtonLowpass: a NaN input sample acts exactly like a zero", "[lpf][newton-lpf]")
+{
+    NewtonLowpass a, b;
+    a.prepare (48000.0);
+    b.prepare (48000.0);
+    bool same = true;
+    for (int i = 0; i < 2000; ++i)
+    {
+        const float x = (float) (0.5 * std::sin (i * 0.05));
+        const float xa = i == 500 ? NAN : x;
+        const float xb = i == 500 ? 0.0f : x;
+        same = same && a.process (xa, 2000.0, 0.7f) == b.process (xb, 2000.0, 0.7f);
+    }
+    CHECK (same);
+}
+
+TEST_CASE ("NewtonLowpass: prepare clears the resampler and the core", "[lpf][newton-lpf]")
+{
+    NewtonLowpass f;
+    f.prepare (48000.0);
+    for (int i = 0; i < 64; ++i)
+        f.process ((float) std::sin (i * 0.3), 3000.0, 0.5f);
+    f.prepare (44100.0);
+    bool silent = true;
+    for (int i = 0; i < 256; ++i)
+        silent = silent && f.process (0.0f, 3000.0, 0.5f) == 0.0f;
+    CHECK (silent);
+}
+
+TEST_CASE ("NewtonLowpass: audio-rate cutoff modulation stays finite with no fallback", "[lpf][newton-lpf]")
+{
+    for (const double sr : { 44100.0, 48000.0, 96000.0 })
+    {
+        NewtonLowpass f;
+        f.prepare (sr);
+        bool finite = true;
+        for (int i = 0; i < (int) sr; ++i)
+        {
+            const double t = i / sr;
+            const double fc = 200.0 * std::pow (100.0, 0.5 + 0.5 * std::sin (2.0 * kPiD * 3000.0 * t)); // 200 Hz - 20 kHz at 3 kHz
+            const float x = std::sin (2.0 * kPiD * 110.0 * t) > 0.0 ? 5.0f : -5.0f;
+            finite = finite && std::isfinite (f.process (x, fc, 1.0f));
+        }
+        CAPTURE (sr, f.getFallbacks());
+        CHECK (finite);
+        CHECK (f.getFallbacks() == 0);
+    }
 }
