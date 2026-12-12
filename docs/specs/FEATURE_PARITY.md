@@ -19,7 +19,7 @@ Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFER
 | Mixer (4 levels), overdrivable | D (OM p.21) | P0 | DONE_BASELINE | Summing stage: linear below a knee, smooth asymmetric bend to unequal rails, run in the LPF's 2x path (NOC-DSP-MIX-001, docs/architecture/MIXER_MODEL.md); curve INFERRED, U-FLT-3 open; per-voice mixer spread not done |
 | 4-pole resonant LPF, self-oscillating | D (OM p.22) | P0 | DONE_BASELINE | Generic OTA 4-pole cascade, Newton-solved at 2x (NOC-DSP-LPF-002, docs/architecture/LPF_MODELS.md); topology and levels INFERRED, not calibrated (NOC-CAL-*) |
 | 2-pole resonant HPF | D (OM p.22) | P0 | NOT_STARTED | Self-osc U |
-| Filter order | U | P0 | NOT_STARTED | Default H1 HPF→LPF (SIGNAL_FLOW) |
+| Filter order | U | P0 | DONE_BASELINE | Both series orders, internal switch, default H1 HPF→LPF (INFERRED; docs/architecture/FILTER_ORDER.md, #23); hardware order UNVERIFIED (U-FLT-5) |
 | Bipolar filter env amount per filter | D (OM p.23) | P0 | DONE_BASELINE | LPF (#7) and HPF (#20) each have their own bipolar amount on the shared filter envelope, ±kEnvOctaves (range INFERRED, docs/architecture/VCA.md) |
 | Filter velocity on/off per filter | D (OM p.23) | P0 | DONE_BASELINE | LPF and HPF Velocity scale their own filter's env amount by velocity (curve INFERRED, docs/architecture/VCA.md); the HPF also has its own bipolar env amount and key amount (#20) |
 | Filter key tracking off/half/full | D (OM p.23) | P0 | DONE_BASELINE | LPF (#7) and HPF (#20): Off / Half / Full = 0 / 0.5 / 1 oct per oct, pivot on middle C (pivot UNVERIFIED, INFERRED middle C: docs/research/FILTER_MODEL.md, docs/architecture/VCA.md) |

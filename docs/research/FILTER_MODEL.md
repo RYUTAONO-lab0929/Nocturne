@@ -43,7 +43,7 @@ Tags/citations: see `REFERENCES.md`.
 - **Velocity depth** — size of velocity effect on cutoff UNVERIFIED; INFERRED that it scales the env amount (manual ties the polarity to env amount sign, OM p.23).
 - **LPF topology** — INFERRED: classic 4-pole cascade with global negative feedback (the Prophet-5 Rev3/4 used an IC 4-pole ladder-style cascade). Model: ZDF/TPT 4-pole with tanh-style stage nonlinearity and feedback compensation. Passband loss at high resonance (bass thinning) typical of such filters: UNVERIFIED for P-6.
 - **HPF topology** — INFERRED: 2-pole state-variable or Sallen-Key; resonance peak only, likely no self-oscillation. UNVERIFIED.
-- **Filter order (HPF→LPF or LPF→HPF)** — UNVERIFIED. See SIGNAL_FLOW.md hypothesis H1.
+- **Filter order (HPF→LPF or LPF→HPF)** — UNVERIFIED. See SIGNAL_FLOW.md hypothesis H1. Both series orders are implemented, switchable internally, with H1 as the default (docs/architecture/FILTER_ORDER.md).
 - **Shared envelope** — DOCUMENTED that both filters share one Filter Envelope [OM p.24]; per-filter env amount + per-filter velocity switch.
 - **Drive into filter** — mixer levels drive filter input; the overload character UNVERIFIED (INFERRED soft saturation).
 - **Vintage mode** — per-voice filter cutoff/response variation when enabled [ADD p.5]; magnitudes UNVERIFIED (see VINTAGE_MODEL).

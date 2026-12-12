@@ -403,9 +403,11 @@ namespace
 {
 /** Voice output when an LFO step (value -1 -> +1 or +1 -> -1) at sample 2000
     moves one filter's cutoff by 8 octaves; the gain path is left at 1. */
-std::vector<float> renderFilterStep (bool lpfRoute, double baseHz)
+std::vector<float> renderFilterStep (bool lpfRoute, double baseHz,
+                                     Voice::FilterOrder order = Voice::kDefaultFilterOrder, int stepAt = 2000)
 {
     Voice voice;
+    voice.setFilterOrder (order);
     voice.prepare (48000.0, 0x1234u);
     SynthParams p;
     p.osc1.level = 1.0f;
@@ -416,7 +418,7 @@ std::vector<float> renderFilterStep (bool lpfRoute, double baseHz)
     p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.1f };
     std::vector<float> value (4000), gain (4000, 1.0f);
     for (int i = 0; i < 4000; ++i) // LPF: closed then open; HPF: closed (high) then open (low)
-        value[(size_t) i] = (i < 2000) == lpfRoute ? -1.0f : 1.0f;
+        value[(size_t) i] = (i < stepAt) == lpfRoute ? -1.0f : 1.0f;
     LfoBlock lfo { value.data(), gain.data() };
     voice.start (57, 1.0f, 1);
     std::vector<float> y (4000, 0.0f);
@@ -447,12 +449,28 @@ TEST_CASE ("Voice: LPF and HPF cutoff modulation act on the audio they were comp
         CHECK (closed < 0.1 * open);
         CHECK (maxAbs (y, 2000 + d - 20, 2000 + d - 4) < 0.1 * open); // still closed just before
     }
-    SECTION ("HPF: 20 kHz -> 78 Hz")
+    SECTION ("HPF: 20 kHz -> 78 Hz, in both filter orders (NOC-DSP-HPF-002)")
     {
-        const auto y = renderFilterStep (false, 1250.0);
-        const double closed = maxAbs (y, 2000, 2000 + d - 4), open = maxAbs (y, 2000 + d + 8, 2000 + d + 200);
-        CAPTURE (closed, open);
-        CHECK (closed < 0.1 * open);
+        // Before the LPF the HPF's controls are delayed 23.5 samples (to the
+        // LPF core's input), after it 47: either way the output changes at 47.
+        // Onsets pinned to the sample (simulated): 1 sample late moves a fast
+        // HPF sweep by about -24 dB (PR #144 review).
+        for (const auto order : { Voice::FilterOrder::hpfThenLpf, Voice::FilterOrder::lpfThenHpf })
+        {
+            const auto y = renderFilterStep (false, 1250.0, order);
+            const double closed = maxAbs (y, 2000, 2000 + d - 4), open = maxAbs (y, 2000 + d + 8, 2000 + d + 200);
+            // Onset: the first sample that differs from a twin whose HPF never opens.
+            const auto twin = renderFilterStep (false, 1250.0, order, 4000);
+            int onset = -1;
+            for (int k = 0; k < 2400 && onset < 0; ++k)
+                if (std::abs (y[(size_t) k] - twin[(size_t) k]) > 1.0e-3)
+                    onset = k - 2000;
+            CAPTURE ((int) order, closed, open, onset);
+            CHECK (closed < 0.1 * open);
+            // H1 shows 1 sample later at this threshold (the HPF's first effect
+            // passes the LPF core before it reaches 1e-3; at 1e-5 both are 47).
+            CHECK (onset == (order == Voice::FilterOrder::hpfThenLpf ? d + 1 : d));
+        }
     }
 }
 
