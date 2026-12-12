@@ -266,7 +266,7 @@ TEST_CASE ("VCA: an Amp Env Amount change mid-note glides", "[vca]")
     v.render (low, y.data(), 4800);
     twin.render (p, t.data(), 4800);
     // The change reaches the output after the 47-sample gain delay; 0.25 ms
-    // later a 5 ms glide is about 0.8 of the way back, a step is exactly 0.3.
+    // later a 5 ms glide is still at about 0.86 of the old gain, a step is exactly 0.3.
     const int d = NewtonLowpass::latencySamples();
     const double before = meanRatioOf (y, t, 0, d - 2), justAfter = meanRatioOf (y, t, d, d + 12),
                  settledRatio = meanRatioOf (y, t, 2400, 4800);

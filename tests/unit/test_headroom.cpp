@@ -85,7 +85,7 @@ TEST_CASE ("Headroom: the default patch leaves room for chords", "[headroom]")
     CHECK (one > 0.05); // and one note is still clearly audible (about -21 dBFS)
 }
 
-TEST_CASE ("Headroom: known cases above full scale stay as documented (open: output stage, #20)", "[headroom]")
+TEST_CASE ("Headroom: known engine-output cases above full scale stay as documented (before the output stage)", "[headroom]")
 {
     // Characterisation, not acceptance: these exceed full scale today and are
     // listed in docs/architecture/HEADROOM.md and project/blockers.md. The

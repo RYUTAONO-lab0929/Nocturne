@@ -25,7 +25,7 @@ Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFER
 | Filter key tracking off/half/full | D (OM p.23) | P0 | NOT_STARTED | |
 | Filter ADSR (shared) | D (OM p.24) | P0 | NOT_STARTED | Time ranges U |
 | Filter env "response" Poly Mod trick | D procedure / U mechanism (OM p.25-26) | P2 | NOT_STARTED | Emerges from independent paths (ENVELOPE_MODEL E1) |
-| Amp ADSR + Env Amount + velocity | D (OM p.26-28) | P0 | DONE_BASELINE | Env Amount linear, velocity curve 0.3 + 0.7 v (INFERRED, docs/architecture/VCA.md); output-stage headroom open (#20) |
+| Amp ADSR + Env Amount + velocity | D (OM p.26-28) | P0 | DONE_BASELINE | Env Amount linear, velocity curve 0.3 + 0.7 v (INFERRED, docs/architecture/VCA.md); output stage: identity below −1 dBFS, soft knee to full scale above (INFERRED, docs/architecture/HEADROOM.md) |
 | LFO 5 shapes + hidden noise | D (OM p.34-35) | P0 | DONE_BASELINE | Rate range U; noise only at Freq 254, uniform level (I, MODULATION_MODEL.md §1.0) |
 | LFO destinations (6) + Initial Amt | D (OM p.35) | P0 | DONE_BASELINE | test "LFO reaches each destination with the right effect" |
 | LFO sync to clock | D (OM p.35) | P1 | DONE_BASELINE | Phase locked to host PPQ (120 BPM internal clock without host); 19 divisions INFERRED (MODULATION_MODEL.md §1.1); no key reset while synced (I) |
