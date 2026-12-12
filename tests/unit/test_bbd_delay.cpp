@@ -247,7 +247,7 @@ TEST_CASE ("BBD: channels independent, reset clears every stage", "[fx][bbd]")
     CHECK (rest == 0.0f);
 }
 
-TEST_CASE ("Shipped effects: the factory makes the delays, chorus, phasers, ring mod, flangers and the hall, room and plate reverbs; the rest pass through", "[fx][bbd][ddl]")
+TEST_CASE ("Shipped effects: the factory makes the delays, chorus, phasers, ring mod, flangers and all four reverbs; only Off has no processor", "[fx][bbd][ddl]")
 {
     CHECK (dynamic_cast<DigitalDelay*> (makeEffect (Type::ddl).get()) != nullptr);
     CHECK (dynamic_cast<BbdDelay*> (makeEffect (Type::bbd).get()) != nullptr);
@@ -274,11 +274,12 @@ TEST_CASE ("Shipped effects: the factory makes the delays, chorus, phasers, ring
         REQUIRE (rv != nullptr);
         CHECK (rv->getModel() == m);
     }
+    CHECK (dynamic_cast<SpringReverb*> (makeEffect (Type::spring).get()) != nullptr);
     for (int t = 0; t < kTypeCount; ++t)
     {
         const auto type = static_cast<Type> (t);
-        if (type != Type::ddl && type != Type::bbd && type != Type::chorus && type != Type::phaser1 && type != Type::phaser2 && type != Type::phaser3 && type != Type::ringMod && type != Type::flanger1 && type != Type::flanger2 && type != Type::hall && type != Type::room && type != Type::plate)
-            CHECK (makeEffect (type) == nullptr);
+        CAPTURE (t);
+        CHECK ((makeEffect (type) == nullptr) == (type == Type::off)); // every algorithm is implemented
     }
 }
 

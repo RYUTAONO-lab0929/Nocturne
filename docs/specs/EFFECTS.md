@@ -92,8 +92,18 @@ Shipped algorithms come from `fx::makeEffect` (`src/dsp/effects/Effects.h`; shar
   - reverb time 0.5–5 s, exponential in Param 1.
 - Tests: measured RT60 within 10 % at 0.5 s and 5 s; exact onset (first reflection at 1.3 ms, late reverb at 1 ms + 4.1 ms, its first sample 0.35·0.5·0.75⁴, pinning the diffusion); tail periodicity < 0.42 (measured 0.37; integer-ratio lines 0.48, all-equal lines 0.91 — a guard against gross cases only, since most line sets land near 0.35); the reference model matches the impulse response; **distinct** at equal reverb time (1.5 s): earliest onset, dense already at 10–30 ms (918 of 960 samples non-zero vs room 467, hall 0), tail brightness ~20× the room's and ≥ the hall's (measured ~1.1×); extremes and silence as for the others. Plug-in: audible in slot B, bit-exact when Off.
 
-## Not yet
-The spring reverb (NOC-FX-SPRING).
+### Spring reverb (`SPr`, NOC-FX-SPRING)
+- DOCUMENTED (OM p.30, p.32-33): slot B only; guitar-amp style spring reverb; Param 1 = decay, Param 2 = tone.
+- INFERRED (structure and ranges UNVERIFIED: EFFECTS_MODEL.md §5 "spring via dispersive all-pass chain", U-FX-3) — `src/dsp/effects/SpringReverb.h`, its own structure (not the FDN):
+  - two springs, left 33.1 ms and right 41.7 ms, both fed with the mono input (L+R)/2;
+  - each is a delay loop holding a chain of 40 first-order all-pass filters (corner 3743 Hz, coefficient −0.6 at 48 kHz, bilinear map at other rates). Low frequencies are delayed longer, so each round trip smears into a chirp: 250 Hz is ~1.7 ms behind 4 kHz per pass;
+  - a 5 kHz one-pole low-pass inside the loop;
+  - decay: the loop gain makes the low band fall 60 dB in 0.5–4 s (exponential), counting the chain's DC delay in the loop length;
+  - tone: an output one-pole low-pass, 1–8 kHz (exponential);
+  - 50 ms glides, primed after reset. Clock Sync ignored.
+- Tests (`tests/unit/test_spring_reverb.cpp`): curves; per-stage group delay and its sample-rate behaviour (DC delay within 2 % in seconds at 44.1/96/192 kHz); **chirp**: the first echo's measured group delay at 250 Hz and 4 kHz matches the theory within 0.5 samples, spread 1.4–2 ms, about the same at 96 kHz (+6 %); **distinct**: per-side onsets (33.1 / 41.7 ms) where hall/room/plate answer both sides together, plus the dispersion; low-band RT60 within 10 % at 0.5 / 1.4 / 4 s; tone brightness rises with Param 2; an independent reference model matches sample by sample; mono input; glide values; block-size invariance; sync ignored; reset right after an impulse and in the middle of an echo leaves silence; full-scale noise at 22.05/48/192 kHz at extreme/NaN/inf settings finite and < 8; decays to exact zeros. Plug-in: audible in slot B, bit-exact when Off.
+
+With this every type of both slots has an algorithm; the plug-in pass-through test now runs with both slots Off.
 
 ## Tests
 `tests/unit/test_effects_chain.cpp`: slot type rules, bit-exact bypass (incl. after a fade, −0.0, NaN effect), pass-through of Off/unimplemented while On, mix law at 0/0.25/0.5/1, series order, ramped mix/On/type changes, resets on enable and type change, block splitting, sanitised panel values, exact ramp length, delay sync divisions and halving.
