@@ -274,3 +274,28 @@ TEST_CASE ("Ring mod output follows the gliding carrier sample by sample (DC in 
     CHECK (rm.carrierPhase() >= 0.0);
     CHECK (rm.carrierPhase() < 1.0); // wrapped
 }
+
+TEST_CASE ("Ring mod carrier stays in tune over 10 s (double-precision phase)", "[fx][ring]")
+{
+    RingModulator rm;
+    rm.prepare (kSr, 4800);
+    const float p1 = 0.77f;
+    const double f = RingModulator::freeHz (p1);
+    std::vector<float> l (4800), r (4800);
+    double maxErr = 0.0;
+    for (int b = 0; b < 100; ++b) // 10 s
+    {
+        std::fill (l.begin(), l.end(), 1.0f);
+        std::fill (r.begin(), r.end(), 1.0f);
+        rm.process (l.data(), r.data(), 4800, params (p1, 0.0f), {});
+        if (b < 99)
+            continue;
+        for (int i = 0; i < 4800; ++i)
+        {
+            const double n = 99.0 * 4800.0 + i;
+            const double ph = std::fmod (f * n / kSr, 1.0);
+            maxErr = std::max (maxErr, std::abs ((double) l[(size_t) i] - std::sin (2.0 * kPiD * ph)));
+        }
+    }
+    CHECK (maxErr < 1e-4); // a float phase step would drift ~1e-3 of a cycle by now
+}
