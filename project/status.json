@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-12",
   "level": "pre-A",
-  "iteration": 23,
+  "iteration": 24,
   "toolchain": {
     "os": "macOS 26.6 arm64",
     "clang": "Apple clang 21.0.0",
@@ -16,18 +16,20 @@
     "standalone": "ok (local + CI build)"
   },
   "tests": {
-    "dsp_unit": "231/231 pass",
-    "asan_ubsan": "231/231 pass",
+    "dsp_unit": "234/234 pass",
+    "asan_ubsan": "234/234 pass",
     "plugin_integration": "18 cases / 553 assertions pass (CI)",
     "pluginval_vst3_strict10": "SUCCESS (local + CI)",
     "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI"
   },
   "in_progress": [
-    "NOC-PERF-001 (partial: engine benchmark on M2)"
+    "NOC-PERF-001 (partial: engine benchmark on M2)",
+    "NOC-DSP-MIX-001 (#19): part 1 done (nominal −11 dB voice-bus gain); part 2 mixer model pending"
   ],
   "next": [
-    "NOC-DSP-MIX-001 (#19) / NOC-DSP-VCA-001 (#20): output headroom (release blocker after the Newton LPF)",
-    "NOC-DSP-OSC-006 (#24): per-rate oversampling factor (192 kHz CPU)"
+    "NOC-DSP-VCA-001 (#20): output-stage decision (release blocker: HPF res ~+14 dBFS, LPF res+PM ~+5.5, pulse ~+4.6, effects up to ~+9 dB) + velocity routing / amp env amount",
+    "NOC-DSP-MIX-001 part 2 (#19): mixer model, THD vs level",
+    "NOC-DSP-OSC-006 (#24): per-rate oversampling (192 kHz CPU)"
   ],
   "ableton_verified": false,
   "ci": "GitHub Actions macos-15-arm64 green on main",
