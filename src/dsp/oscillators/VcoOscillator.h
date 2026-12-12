@@ -99,7 +99,9 @@ public:
         lastSyncBefore = 0.0;
         if (syncReset >= 0.0 && dt > 0.0)
         {
-            const double d = clamp (syncReset, 0.0, 1.0);
+            // Up to 0.999999, as getWrapFraction() reports: some of the step is
+            // always left before the reset.
+            const double d = clamp (syncReset, 0.0, 0.999999);
             // Phase the oscillator had reached at the reset instant, in this
             // sample's frame. It follows the step the phase really took (the
             // previous sample's pitch, as the wrap time does), not this
@@ -326,7 +328,7 @@ private:
         // The path runs from the previous sample (skewG, skewPhase) to g / end,
         // over the first `length` of the step (1, or up to a sync reset).
         struct Event { double frac; int kind; }; // kind: 0 wrap, 1 peak forwards, 2 peak backwards
-        Event ev[3];
+        Event ev[2];
         int n = 0;
         if (skewWrapAt >= 0.0 && skewWrapAt <= length)
             ev[n++] = { skewWrapAt, 0 };
@@ -334,17 +336,16 @@ private:
         if (span != 0.0)
         {
             const double lo = std::min (g, skewG), hi = std::max (g, skewG);
-            for (int k = (int) std::floor (lo) + 1; k <= hi && n < 3; ++k)
+            for (int k = (int) std::floor (lo) + 1; k <= hi && n < 2; ++k)
                 ev[n++] = { length * (k - skewG) / span, span > 0.0 ? 1 : 2 };
         }
-        if (n > 1 && ev[1].frac < ev[0].frac) std::swap (ev[0], ev[1]);
-        if (n > 2 && ev[2].frac < ev[1].frac) std::swap (ev[1], ev[2]);
+        // At most two events: g moves by less than 1 per step (|step - change
+        // of the peak| < 0.49 + 0.5), so it crosses at most one whole number.
         if (n > 1 && ev[1].frac < ev[0].frac) std::swap (ev[0], ev[1]);
         // Slopes between these two samples follow the phase step that really
         // happened (the previous sample's pitch), not this sample's dt.
-        // (0 after a 0 Hz sample; with no length left before a reset at the
-        // very start of the step, nothing moved either.)
-        const double step = length > 0.0 ? std::max (end - skewPhase, 0.0) / length : 0.0;
+        // (0 after a 0 Hz sample. length > 0: a reset leaves some of the step.)
+        const double step = std::max (end - skewPhase, 0.0) / length;
         const double da = w.a - skewA;
         const double rise = 2.0 * (step - da) / w.a; // rising side at the peak
         // On the falling side the slope per sample is -2 step / its length, so
@@ -365,7 +366,7 @@ private:
             {
                 // Falling side from here to the next wrap (this frame: at 0 if
                 // the phase wrapped in this step after the peak, else at 1).
-                const double at = length > 0.0 ? skewPhase + ev[i].frac / length * (end - skewPhase) : skewPhase;
+                const double at = skewPhase + ev[i].frac / length * (end - skewPhase);
                 const double left = std::max ((at < 0.0 ? 0.0 : 1.0) - at, kMinFall);
                 const double fall = -2.0 * step / left;
                 skewCorner (rise, fall, ev[i].frac, w.skew, prev, cur);

@@ -65,7 +65,7 @@ The skewed triangle is straight lines between two corners: the peak and the wrap
 - **The falling side keeps its peak until the wrap.** A Shape change reaches the rising side at once, and the falling side from the next cycle (tested). Moving the peak live would squeeze the falling side with the phase already inside it: a near-step at no corner. That was the main source of aliasing under Shape modulation in the first draft.
 - **Slopes follow the phase step that really happened** between the two samples, not this sample's pitch.
 - **A pitch change during the falling side** bends its slope (per sample) at the sample. That bend is corrected too. A short falling side (Shape near 0.5) makes it large, and without it a sharp pitch drop there spiked the output (found by the fuzz test, which now covers it).
-- **0 Hz and a reset at the very end of the range** are handled: a phase that stood still has a step of 0, and a reset with nothing left of the step before it moves nothing (both in the fuzz test).
+- **0 Hz and a reset at the very end of the range.** A phase that stood still has a step of 0 (fuzz test). A sync reset is taken up to 0.999999 of the step, as `getWrapFraction()` reports, so some of the step is always left before it; a reset of 1.0 gives the same output as one just before it (tested).
 - **Sync.** Corners and edges the wave passes before a reset are corrected at their own place, and only those after it are cut off. The reset point, its jump and its times all follow the real phase step. The jump starts from the wave really drawn, a latched falling side included (tested). At the reset, the slope goes from the side the wave is on to the new rising side.
 - **Shape weights can change every sample.** Each side of a correction is weighted like the sample it lands on.
 
@@ -123,3 +123,4 @@ That is up to about +10 ns per oscillator, or +20 ns for the two oscillators of 
 - **The pulse's rising edge now coincides with the saw's reset.** Patches tuned against the old high-first pulse hear the same width, shifted in time. Against osc 2 or the sub, that is a different phase relation. Nocturne has had no release, so no saved patches change.
 - **At Shape 0.5..1** aliasing is that of the saw and the pulse. Only oversampling lowers it.
 - **The skew-side weighting** (each side of a corner weighted like its own sample) is worth only about 0.4 dB in the fast sweep. No test fails without it. The pulse-side weighting is worth about 9 dB there, and is tested.
+- **The rising slope after a wrap** uses the step the phase really took. This sample's pitch would do almost as well: the two differ only when the pitch changes at that sample, and the FM rows move by at most 0.1 dB. No test tells them apart.

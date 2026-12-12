@@ -293,3 +293,48 @@ TEST_CASE ("Morph: a sync reset on a latched falling side jumps from the wave re
     CAPTURE (maxDiff);
     CHECK (maxDiff < 0.01);
 }
+
+TEST_CASE ("Morph: a reset at the very end of the step matches one just before it", "[osc005][morph]")
+{
+    // syncReset 1.0 is taken as 0.999999 (as getWrapFraction reports), so it
+    // must give the limit of a reset just before the end, also on a short
+    // falling side, where the slopes are steep.
+    struct Case { float shape; double hz; int steps; };
+    for (const Case c : { Case { 0.25f, 440.0, 93 }, Case { 0.45f, 4100.0, 11 }, Case { 0.499f, 8000.0, 5 }, Case { 0.499f, 8000.0, 6 } })
+    {
+        const auto run = [&] (double d) {
+            VcoOscillator o;
+            o.prepare (kSr);
+            for (int n = 0; n < c.steps; ++n)
+                o.process (c.hz, c.shape, 0.5f);
+            std::vector<double> y;
+            y.push_back (o.process (c.hz, c.shape, 0.5f, d));
+            for (int n = 0; n < 4; ++n)
+                y.push_back (o.process (c.hz, c.shape, 0.5f));
+            return y;
+        };
+        const auto a = run (1.0), b = run (0.9999989);
+        double maxDiff = 0.0;
+        for (size_t n = 0; n < a.size(); ++n)
+            maxDiff = std::max (maxDiff, std::abs (a[n] - b[n]));
+        CAPTURE (c.shape, c.hz, c.steps, maxDiff);
+        CHECK (maxDiff < 1e-3);
+    }
+}
+
+TEST_CASE ("Morph: after a pitch jump, the reset happens on the step the phase really took", "[osc005][morph]")
+{
+    // The phase moved by the previous sample's step; a reset d of the way
+    // back from this sample lands (1 - d) of the way along that step.
+    VcoOscillator o;
+    o.prepare (kSr);
+    for (int n = 0; n < 37; ++n)
+        o.process (3000.0, 0.3f, 0.5f);
+    const double from = o.getPhase();
+    o.process (3000.0, 0.3f, 0.5f); // advances by 3000 / kSr
+    o.process (300.0, 0.3f, 0.5f, 0.25);
+    double expected = from + 0.75 * 3000.0 / kSr;
+    expected -= std::floor (expected);
+    CAPTURE (from, expected, o.getLastSyncPhaseBefore());
+    CHECK (std::abs (o.getLastSyncPhaseBefore() - expected) < 1e-12);
+}
