@@ -998,7 +998,7 @@
       "deps": [
         "NOC-DSP-CORE-001"
       ],
-      "status": "in_progress",
+      "status": "done",
       "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
       "goal": "Implement the documented LFO and destinations (Freq1, Freq2, PW1+2, Amp, LPF, HPF).",
       "refs": [
@@ -1021,7 +1021,7 @@
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
       "issue": 27,
-      "verification": "Baseline merged in PR #81 (CI run 48902857593, commit d5cdfc4: 48/48 tests incl. ASan/UBSan, pluginval SUCCESS). Rate within 0.1 % at 0.1-100 Hz x 44.1/48/96 kHz; shapes exact; 6 destinations verified; wheel+initial sum; key reset incl. pedal-held (INFERRED); depth 0 bit-identical to direct voice render. 15 mutants fail. Open: clock sync (needs NOC-CLOCK-001). | Clock sync merged in PR #90 (CI 48919126740, commit 896ae4b): 86/86 incl. ASan/UBSan, plug-in tests 7/139, pluginval SUCCESS; phase = host PPQ / division for 5 render splits, Random per cycle, 19 INFERRED divisions; two review rounds, mutants fail. Remaining: random-at-max-rate white noise (OM p.34-35)."
+      "verification": "Baseline merged in PR #81 (CI run 48902857593, commit d5cdfc4: 48/48 tests incl. ASan/UBSan, pluginval SUCCESS). Rate within 0.1 % at 0.1-100 Hz x 44.1/48/96 kHz; shapes exact; 6 destinations verified; wheel+initial sum; key reset incl. pedal-held (INFERRED); depth 0 bit-identical to direct voice render. 15 mutants fail. Open: clock sync (needs NOC-CLOCK-001). | Clock sync merged in PR #90 (CI 48919126740, commit 896ae4b): 86/86 incl. ASan/UBSan, plug-in tests 7/139, pluginval SUCCESS; phase = host PPQ / division for 5 render splits, Random per cycle, 19 INFERRED divisions; two review rounds, mutants fail. Remaining: random-at-max-rate white noise (OM p.34-35). | Hidden noise merged in PR #97 (CI 48926706749, commit eb59f73): 91/91 incl. ASan/UBSan, plug-in tests, pluginval SUCCESS; white statistics, threshold incl. continuous 253.999, full-depth amp gain 0..1; two review rounds, mutants fail (one equivalent). All items covered by [lfo] tests: shapes/polarity, rate across sample rates, 6 destinations, initial amount + mod wheel, key reset (incl. sustain), clock sync, hidden noise. Aftertouch to LFO depth belongs to the aftertouch task."
     },
     {
       "id": "NOC-MOD-POLY-001",

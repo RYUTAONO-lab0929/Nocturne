@@ -56,3 +56,8 @@ Resume: open the repo in Claude Code and run
 - New task NOC-INFRA-005 (#94) from the PR #92 finding; PR #95 merged: a POST_BUILD step ad-hoc signs the VST3, AU and Standalone bundles and verifies them strictly; CI checks all three before pluginval. Local signature only (Developer ID/notarization still blocked on owner credentials).
 - Review APPROVE (POST_BUILD runs after JUCE's own steps incl. VST3 moduleinfo). Known limit: a resource-only rebuild without relinking keeps the old signature; install.sh covers it.
 - Next: finish NOC-MOD-LFO-001 (random shape at max rate = white noise), then NOC-FX-001 / NOC-DSP-LPF-002.
+
+## Iteration 11 — 2026-12-12
+- PR #97 merged: LFO hidden white noise (Random + Freq fully clockwise, DOCUMENTED OM p.34-35; threshold/level INFERRED). Review found the full-depth path untested and a continuous 253.999 not counting as the top; both fixed with tests.
+- NOC-MOD-LFO-001 done: every item has its own [lfo] test. FEATURE_PARITY LFO rows (destinations, key reset, mod wheel) corrected from NOT_STARTED to DONE_BASELINE with the test that proves each.
+- Next: NOC-FX-001 (#36) or NOC-DSP-LPF-002 (#22).

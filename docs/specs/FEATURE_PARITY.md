@@ -27,10 +27,10 @@ Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFER
 | Filter env "response" Poly Mod trick | D procedure / U mechanism (OM p.25-26) | P2 | NOT_STARTED | Emerges from independent paths (ENVELOPE_MODEL E1) |
 | Amp ADSR + Env Amount + velocity | D (OM p.26-28) | P0 | NOT_STARTED | |
 | LFO 5 shapes + hidden noise | D (OM p.34-35) | P0 | DONE_BASELINE | Rate range U; noise only at Freq 254, uniform level (I, MODULATION_MODEL.md §1.0) |
-| LFO destinations (6) + Initial Amt | D (OM p.35) | P0 | NOT_STARTED | |
+| LFO destinations (6) + Initial Amt | D (OM p.35) | P0 | DONE_BASELINE | test "LFO reaches each destination with the right effect" |
 | LFO sync to clock | D (OM p.35) | P1 | DONE_BASELINE | Phase locked to host PPQ (120 BPM internal clock without host); 19 divisions INFERRED (MODULATION_MODEL.md §1.1); no key reset while synced (I) |
-| LFO key reset | D (OM p.35) | P1 | NOT_STARTED | |
-| Mod wheel → LFO depth | D (OM p.58) | P0 | NOT_STARTED | |
+| LFO key reset | D (OM p.35) | P1 | DONE_BASELINE | only when no other note is held (sustained notes count, I); off while synced (I) |
+| Mod wheel → LFO depth | D (OM p.58) | P0 | DONE_BASELINE | sum with Initial Amt, clamped (law I) |
 | Poly Mod (2 sources, 5 destinations) | D (OM p.36-37) | P0 | NOT_STARTED | |
 | Aftertouch (bipolar amt, 6 dest) | D (OM p.60-61) | P1 | NOT_STARTED | |
 | Pitch bend range 0-12 | D (OM p.59) | P0 | NOT_STARTED | NRPN 0-24 conflict |
