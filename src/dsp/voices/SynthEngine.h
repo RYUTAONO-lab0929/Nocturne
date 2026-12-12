@@ -149,7 +149,10 @@ public:
         const auto shape = static_cast<Lfo::Shape> (std::clamp (params.lfo.shape, 0, 4));
         const bool bipolar = Lfo::isBipolar (shape);
         const bool synced = params.lfo.sync && params.lfo.syncPeriodPpq > 0.0;
+        const bool noise = params.lfo.noise && shape == Lfo::Shape::random && ! synced;
         auto nextLfo = [&] {
+            if (noise)
+                return lastLfo = lfo.processNoise();
             if (! synced)
                 return lastLfo = lfo.process (shape, params.lfo.rateHz);
             const double cycles = transportPpq / params.lfo.syncPeriodPpq;

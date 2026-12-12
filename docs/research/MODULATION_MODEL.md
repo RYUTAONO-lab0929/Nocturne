@@ -20,6 +20,10 @@ Tags/citations: see `REFERENCES.md`.
 
 Ranges [OM p.79]: LFO Freq 0-254 (NRPN 88), Initial Amt 0-255 (89), Shape 0-4 (90), Sync 0-1 (91), destination switches 0-1 (93-98).
 
+### 1.0 Hidden noise (Nocturne implementation)
+- DOCUMENTED [OM p.34-35]: Random with Frequency fully clockwise produces white noise.
+- INFERRED: only the top knob value (254) switches to noise (253 is still sample & hold at ≈480 Hz); the noise is uniform −1..1, the same range as the S&H values, a new value every sample; Sync on overrides it (254 then selects the 1/64 division). Level and spectrum on hardware: UNVERIFIED.
+
 ### 1.1 Sync (Nocturne implementation, issue #27)
 - DOCUMENTED [OM p.35, p.40]: with LFO Sync on, the LFO rate follows the clock BPM.
 - INFERRED (not from the manual, UNVERIFIED on hardware): the Freq knob (0-254) selects one of 19 divisions in equal ranges, slow to fast, strictly decreasing period: 8 bars 0-13, 4 bars 14-26, 2 bars 27-40, 1 bar 41-53, dotted 1/2 54-67, 1/2 68-80, dotted 1/4 81-93, 1/2 triplet 94-107, 1/4 108-120, dotted 1/8 121-134, 1/4 triplet 135-147, 1/8 148-161, dotted 1/16 162-174, 1/8 triplet 175-187, 1/16 188-201, 1/16 triplet 202-214, 1/32 215-228, 1/32 triplet 229-241, 1/64 242-254.

@@ -26,7 +26,7 @@ Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFER
 | Filter ADSR (shared) | D (OM p.24) | P0 | NOT_STARTED | Time ranges U |
 | Filter env "response" Poly Mod trick | D procedure / U mechanism (OM p.25-26) | P2 | NOT_STARTED | Emerges from independent paths (ENVELOPE_MODEL E1) |
 | Amp ADSR + Env Amount + velocity | D (OM p.26-28) | P0 | NOT_STARTED | |
-| LFO 5 shapes + hidden noise | D (OM p.34-35) | P0 | NOT_STARTED | Rate range U |
+| LFO 5 shapes + hidden noise | D (OM p.34-35) | P0 | DONE_BASELINE | Rate range U; noise only at Freq 254, uniform level (I, MODULATION_MODEL.md §1.0) |
 | LFO destinations (6) + Initial Amt | D (OM p.35) | P0 | NOT_STARTED | |
 | LFO sync to clock | D (OM p.35) | P1 | DONE_BASELINE | Phase locked to host PPQ (120 BPM internal clock without host); 19 divisions INFERRED (MODULATION_MODEL.md §1.1); no key reset while synced (I) |
 | LFO key reset | D (OM p.35) | P1 | NOT_STARTED | |
