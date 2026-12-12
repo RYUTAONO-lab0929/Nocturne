@@ -7,7 +7,7 @@
 //
 // INFERRED (ranges and structure UNVERIFIED: EFFECTS_MODEL.md §4-5,
 // UNKNOWN_PARAMETERS.md U-FX-3):
-//   * late reverb: 8-line feedback delay network with a Householder matrix
+//   * late reverb: 8-line feedback delay network with a Hadamard matrix
 //     (orthogonal, so the loop alone loses no energy). Each line has a gain
 //     10^(-3 D / (RT60 sr)), so low frequencies fall 60 dB in RT60 seconds,
 //     and a one-pole low-pass with DC gain 1 (Hall 6 kHz, Room 4 kHz) so the
@@ -76,6 +76,25 @@ public:
     static constexpr double kGlideSeconds = 0.050;
     static constexpr double kInputGain = 0.5;
     static constexpr double kOutputGain = 0.35;
+
+    /** Feedback matrix: 8x8 Hadamard / sqrt(8), as a fast Walsh-Hadamard
+        transform. Orthogonal (moves energy between the lines without adding or
+        losing any) and every line feeds every other with equal weight. (A
+        Householder matrix would leave the alternating-sign input unmixed.) */
+    static void mixLines (std::array<double, kLines>& y) noexcept
+    {
+        for (int len = 1; len < kLines; len *= 2)
+            for (int i = 0; i < kLines; i += 2 * len)
+                for (int j = i; j < i + len; ++j)
+                {
+                    const double a = y[(size_t) j], b = y[(size_t) (j + len)];
+                    y[(size_t) j] = a + b;
+                    y[(size_t) (j + len)] = a - b;
+                }
+        constexpr double norm = 0.35355339059327373; // 1 / sqrt(8)
+        for (auto& v : y)
+            v *= norm;
+    }
 
     explicit FdnReverb (ReverbModel m) noexcept : model (m), voicing (reverbVoicing (m)) {}
 
@@ -164,9 +183,9 @@ public:
                 v = delayed - kDiffusion * w;
             }
 
-            // Late reverb: read, damp, attenuate, mix (Householder), inject, write.
+            // Late reverb: read, damp, attenuate, mix (Hadamard), inject, write.
             std::array<double, kLines> y {};
-            double sum = 0.0, outL = 0.0, outR = 0.0;
+            double outL = 0.0, outR = 0.0;
             for (int k = 0; k < kLines; ++k)
             {
                 const double o = lines[(size_t) k].read (lineDelay[(size_t) k]);
@@ -174,11 +193,10 @@ public:
                 outR += kOutSignR[(size_t) k] * o;
                 damp[(size_t) k] = flushTiny (damp[(size_t) k] + dampCoeff * (o - damp[(size_t) k]));
                 y[(size_t) k] = std::exp (decayPerSample * lineDelay[(size_t) k]) * damp[(size_t) k];
-                sum += y[(size_t) k];
             }
-            const double h = 2.0 / kLines * sum;
+            mixLines (y);
             for (int k = 0; k < kLines; ++k)
-                lines[(size_t) k].push (static_cast<float> (y[(size_t) k] - h + kInputGain * kInSign[(size_t) k] * v));
+                lines[(size_t) k].push (static_cast<float> (y[(size_t) k] + kInputGain * kInSign[(size_t) k] * v));
 
             l[i] = static_cast<float> (kOutputGain * outL + erLevel * erL);
             r[i] = static_cast<float> (kOutputGain * outR + erLevel * erR);

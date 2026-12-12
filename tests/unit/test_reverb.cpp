@@ -2,6 +2,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <cmath>
 #include <memory>
 #include <random>
@@ -120,7 +121,7 @@ TEST_CASE ("Reverb time: measured RT60 of the low band follows Param 1", "[fx][r
         ReverbModel m;
         float p1;
     };
-    for (const auto c : { Case { ReverbModel::hall, 0.0f }, Case { ReverbModel::hall, 0.5f },
+    for (const auto c : { Case { ReverbModel::hall, 0.0f }, Case { ReverbModel::hall, 0.5f }, Case { ReverbModel::hall, 1.0f },
                           Case { ReverbModel::room, 0.0f }, Case { ReverbModel::room, 1.0f } })
     {
         FdnReverb fx (c.m);
@@ -129,7 +130,7 @@ TEST_CASE ("Reverb time: measured RT60 of the low band follows Param 1", "[fx][r
         const auto ir = impulse (fx, params (t, c.p1, 0.0f), (int) (target * kSr * 0.7));
         const double rt = measureRt60 (ir);
         CAPTURE ((int) c.m, c.p1, target, rt);
-        CHECK (rt == Catch::Approx (target).epsilon (0.15));
+        CHECK (rt == Catch::Approx (target).epsilon (0.10)); // measured -4..-8 % (damping trims the low band slightly)
         CHECK (fx.currentRt60() == Catch::Approx (target).epsilon (1e-9));
     }
 }
@@ -349,4 +350,112 @@ TEST_CASE ("Reverb extremes: bounded, finite, decays to exact silence", "[fx][re
         silent = firstNonZero (l) == -1 && firstNonZero (r) == -1;
     }
     CHECK (silent);
+}
+
+TEST_CASE ("Reverb feedback matrix: orthogonal Hadamard mixing spreads every line into all", "[fx][reverb]")
+{
+    constexpr int n = FdnReverb::kLines;
+    for (int src = 0; src < n; ++src)
+    {
+        std::array<double, n> e {};
+        e[(size_t) src] = 1.0;
+        FdnReverb::mixLines (e);
+        double energy = 0.0;
+        for (int k = 0; k < n; ++k)
+        {
+            CAPTURE (src, k);
+            // Sylvester Hadamard entry: (-1)^popcount(src & k) / sqrt(8)
+            int bits = src & k, parity = 0;
+            for (; bits != 0; bits &= bits - 1)
+                parity ^= 1;
+            CHECK (e[(size_t) k] == Catch::Approx ((parity ? -1.0 : 1.0) / std::sqrt (8.0)));
+            energy += e[(size_t) k] * e[(size_t) k];
+        }
+        CHECK (energy == Catch::Approx (1.0)); // energy kept
+        FdnReverb::mixLines (e); // H * H = I (symmetric orthogonal)
+        for (int k = 0; k < n; ++k)
+            CHECK (e[(size_t) k] == Catch::Approx (k == src ? 1.0 : 0.0).margin (1e-12));
+    }
+}
+
+TEST_CASE ("Reverb matches an independent reference model sample by sample", "[fx][reverb]")
+{
+    // Re-derived from the documented structure: mono in, pre-delay, 4 all-pass
+    // diffusers (g 0.6), 8 lines (float storage) -> one-pole damping -> gain
+    // 10^(-3 D / (RT fs)) -> Hadamard / sqrt 8 -> + 0.5 * (+-1 alternating) * v;
+    // out = 0.35 * (sign pattern . lines) + ER taps * Param 2. Fixed settings, so no glide.
+    for (const auto m : { ReverbModel::hall, ReverbModel::room })
+    {
+        const Type t = m == ReverbModel::hall ? Type::hall : Type::room;
+        FdnReverb fx (m);
+        const auto& vc = fx.getVoicing();
+        const float p1 = 0.3f, p2 = 0.8f;
+        const int n = 12000;
+        const auto ir = impulse (fx, params (t, p1, p2), n);
+
+        auto smp = [] (double ms) { return (int) std::max (1.0, std::round (ms * 0.001 * kSr)); };
+        const double rt = fx.rt60 (p1), dampA = 1.0 - std::exp (-2.0 * 3.141592653589793 * vc.dampHz / kSr);
+        const int pre = smp (vc.preDelayMs);
+        std::vector<double> x ((size_t) n, 0.0);
+        x[0] = 1.0;
+        std::array<std::vector<float>, 8> line;
+        std::array<int, 8> D {};
+        for (int k = 0; k < 8; ++k)
+        {
+            D[(size_t) k] = smp (vc.lineMs[(size_t) k]);
+            line[(size_t) k].assign ((size_t) n + 1, 0.0f); // line[k][i] = value pushed at sample i
+        }
+        std::array<std::vector<float>, 4> dif;
+        std::array<int, 4> Dd {};
+        for (int k = 0; k < 4; ++k)
+        {
+            Dd[(size_t) k] = smp (vc.diffuserMs[(size_t) k]);
+            dif[(size_t) k].assign ((size_t) n, 0.0f);
+        }
+        const double inS[8] = { 1, -1, 1, -1, 1, -1, 1, -1 }, oL[8] = { 1, 1, 1, 1, -1, -1, -1, -1 }, oR[8] = { 1, -1, -1, 1, 1, -1, -1, 1 };
+        std::array<double, 8> damp {};
+        auto past = [] (const std::vector<float>& v, int i, int d) { return i - d >= 0 ? (double) v[(size_t) (i - d)] : 0.0; };
+        double maxErr = 0.0;
+        for (int i = 0; i < n; ++i)
+        {
+            double erL = 0.0, erR = 0.0;
+            for (const auto& tap : vc.taps)
+            {
+                const int d = smp (tap.ms);
+                const double s = i - d >= 0 ? (double) (float) x[(size_t) (i - d)] : 0.0;
+                erL += tap.gainL * s;
+                erR += tap.gainR * s;
+            }
+            double v = i - pre >= 0 ? (double) (float) x[(size_t) (i - pre)] : 0.0;
+            for (int k = 0; k < 4; ++k)
+            {
+                const double dl = past (dif[(size_t) k], i, Dd[(size_t) k]);
+                const double w = v + 0.6 * dl;
+                dif[(size_t) k][(size_t) i] = (float) w;
+                v = dl - 0.6 * w;
+            }
+            double y[8], outL = 0.0, outR = 0.0;
+            for (int k = 0; k < 8; ++k)
+            {
+                const double o = past (line[(size_t) k], i, D[(size_t) k]);
+                outL += oL[k] * o;
+                outR += oR[k] * o;
+                damp[(size_t) k] += dampA * (o - damp[(size_t) k]);
+                y[k] = std::pow (10.0, -3.0 * D[(size_t) k] / (rt * kSr)) * damp[(size_t) k];
+            }
+            double hY[8];
+            for (int r = 0; r < 8; ++r)
+            {
+                hY[r] = 0.0;
+                for (int c = 0; c < 8; ++c)
+                    hY[r] += (__builtin_popcount (r & c) % 2 ? -1.0 : 1.0) * y[c] / std::sqrt (8.0);
+            }
+            for (int k = 0; k < 8; ++k)
+                line[(size_t) k][(size_t) i] = (float) (hY[k] + 0.5 * inS[k] * v);
+            const double refL = 0.35 * outL + p2 * erL, refR = 0.35 * outR + p2 * erR;
+            maxErr = std::max ({ maxErr, std::abs (refL - ir.l[(size_t) i]), std::abs (refR - ir.r[(size_t) i]) });
+        }
+        CAPTURE ((int) m, maxErr);
+        CHECK (maxErr < 1e-5);
+    }
 }
