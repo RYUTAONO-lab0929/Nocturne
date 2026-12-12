@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "Parameters.h"
+#include "dsp/effects/DigitalDelay.h"
 #include "dsp/sequencing/HostClock.h"
 #include "dsp/voices/SynthEngine.h"
 
@@ -27,7 +28,8 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 0.0; }
+    // Delay repeats can ring for a while after the last note (INFERRED value).
+    double getTailLengthSeconds() const override { return 2.0; }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -55,7 +57,7 @@ private:
     dsp::SynthEngine engine;
     dsp::HostClock clock;
     dsp::fx::EffectsChain effects; // after the voices (OM p.28)
-    dsp::fx::Factory fxFactory;
+    dsp::fx::Factory fxFactory { dsp::fx::makeEffect }; // shipped algorithms
     std::vector<float> fxMonoScratch; // second channel for a mono output bus
     float pitchBendSemis = 0.0f;
     float pitchBendRange = 2.0f;
