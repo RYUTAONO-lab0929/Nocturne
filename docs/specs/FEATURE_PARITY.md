@@ -21,7 +21,7 @@ Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFER
 | 2-pole resonant HPF | D (OM p.22) | P0 | NOT_STARTED | Self-osc U |
 | Filter order | U | P0 | NOT_STARTED | Default H1 HPF→LPF (SIGNAL_FLOW) |
 | Bipolar filter env amount per filter | D (OM p.23) | P0 | NOT_STARTED | |
-| Filter velocity on/off per filter | D (OM p.23) | P0 | PARTIAL | LPF Velocity done (scales LPF env amount by velocity, curve INFERRED, docs/architecture/VCA.md); HPF Velocity waits for the HPF env amount |
+| Filter velocity on/off per filter | D (OM p.23) | P0 | DONE_BASELINE | LPF and HPF Velocity scale their own filter's env amount by velocity (curve INFERRED, docs/architecture/VCA.md); the HPF also has its own bipolar env amount and key amount (#20) |
 | Filter key tracking off/half/full | D (OM p.23) | P0 | NOT_STARTED | |
 | Filter ADSR (shared) | D (OM p.24) | P0 | NOT_STARTED | Time ranges U |
 | Filter env "response" Poly Mod trick | D procedure / U mechanism (OM p.25-26) | P2 | NOT_STARTED | Emerges from independent paths (ENVELOPE_MODEL E1) |

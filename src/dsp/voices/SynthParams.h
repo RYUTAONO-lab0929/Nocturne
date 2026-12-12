@@ -57,12 +57,15 @@ struct SynthParams
     float lpfKeyTrack = 0.0f;    // 0..1 (1 = 1 oct/oct)
     float hpfCutoffHz = 20.0f;
     float hpfResonance = 0.0f;
+    float hpfEnvAmount = 0.0f;   // -1..1, scaled to +-kEnvOctaves, as the LPF's (OM p.23)
+    float hpfKeyTrack = 0.0f;    // 0..1 (1 = 1 oct/oct), as the LPF's (OM p.23)
 
     AdsrEnvelope::Params filterEnv;
     AdsrEnvelope::Params ampEnv;
     float ampEnvAmount = 1.0f; // 0..1, depth of the amp envelope into the VCA (OM p.28; linear INFERRED)
     bool ampVelocity = true;   // Amp Velocity (OM p.28): velocity scales the VCA gain
     bool lpfVelocity = false;  // LPF Velocity (OM p.23): velocity scales the LPF env amount
+    bool hpfVelocity = false;  // HPF Velocity (OM p.23): velocity scales the HPF env amount
 
     float masterVolume = 0.7f; // linear gain 0..1
     float pitchBendSemis = 0.0f;

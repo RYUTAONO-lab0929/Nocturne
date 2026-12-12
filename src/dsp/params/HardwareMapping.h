@@ -118,6 +118,10 @@ struct HardwareValues
     // NOC-DSP-OSC-006 part 3: 0 Eco, 1 Normal, 2 High. Default Normal: states
     // saved before it existed load as Normal (less aliasing, slightly more CPU).
     float oscQuality = 1.0f;
+    // NOC-DSP-VCA-001 part 3 (OM p.23). Defaults keep the sound of states saved
+    // before these existed: no HPF env amount (centre), no key tracking, no velocity.
+    float hpfEnvAmount = 127.0f, hpfKeyAmount = 0.0f;
+    bool hpfVelocity = false;
 };
 
 /** Panel units -> one effects slot (types outside the slot's list become Off in the chain). */
@@ -155,6 +159,8 @@ inline SynthParams toSynthParams (const HardwareValues& h, float pitchBendSemis 
     p.lpfKeyTrack = keyTrack (h.lpfKeyAmount);
     p.hpfCutoffHz = cutoffHz (h.hpfCutoff);
     p.hpfResonance = unit (h.hpfResonance, 255.0f);
+    p.hpfEnvAmount = bipolar (h.hpfEnvAmount);
+    p.hpfKeyTrack = keyTrack (h.hpfKeyAmount);
     p.filterEnv = env (h.filterEnv);
     p.ampEnv = env (h.ampEnv);
     p.masterVolume = clamp (h.masterVolume, 0.0f, 1.0f);
@@ -188,6 +194,7 @@ inline SynthParams toSynthParams (const HardwareValues& h, float pitchBendSemis 
     p.ampEnvAmount = unit (h.ampEnvAmount, 127.0f);
     p.ampVelocity = h.ampVelocity;
     p.lpfVelocity = h.lpfVelocity;
+    p.hpfVelocity = h.hpfVelocity;
     {
         const float q = std::isfinite (h.oscQuality) ? std::round (h.oscQuality) : 1.0f;
         p.oscQuality = q <= 0.0f ? 0 : (q >= 2.0f ? 2 : 1);

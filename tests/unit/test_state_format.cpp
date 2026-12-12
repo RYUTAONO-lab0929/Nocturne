@@ -47,14 +47,22 @@ TEST_CASE ("Schema: unique well-formed IDs, sane ranges, defaults from HardwareV
             for (int c = 0; c <= (int) p.max; ++c)
                 CHECK (p.choices[c] != nullptr);
     }
-    CHECK (kParamCount == 64); // 48 original, + lfo_sync, + 11 effects IDs, + 3 VCA-001 IDs, + osc_quality (all appended)
+    CHECK (kParamCount == 67); // 48 original, + lfo_sync, + 11 effects IDs, + 3 VCA-001 IDs, + osc_quality, + 3 HPF IDs (all appended)
     CHECK (std::string (kParams[48].id) == "lfo_sync"); // earlier IDs keep their positions
     CHECK (std::string (kParams[49].id) == "fx_on");
     CHECK (std::string (kParams[59].id) == "fx_b_sync");
     CHECK (std::string (kParams[60].id) == "aenv_amount");
     CHECK (std::string (kParams[61].id) == "aenv_velocity");
     CHECK (std::string (kParams[62].id) == "lpf_velocity");
-    CHECK (std::string (kParams[kParamCount - 1].id) == "osc_quality"); // new IDs only at the end
+    CHECK (std::string (kParams[63].id) == "osc_quality");
+    CHECK (std::string (kParams[64].id) == "hpf_env_amount");
+    CHECK (std::string (kParams[65].id) == "hpf_key_track");
+    CHECK (std::string (kParams[kParamCount - 1].id) == "hpf_velocity"); // new IDs only at the end
+    // VCA-001 part 3 defaults keep the sound of states saved before these IDs existed
+    CHECK (defaultValue (*indexOf (pid::hpfEnvAmt)) == 127.0f); // centre = 0
+    CHECK (defaultValue (*indexOf (pid::hpfKeyTrack)) == 0.0f);
+    CHECK (defaultValue (*indexOf (pid::hpfVelocity)) == 0.0f);
+    CHECK (std::string (kParams[*indexOf (pid::hpfKeyTrack)].choices[2]) == "Full");
     CHECK (defaultValue (*indexOf (pid::oscQuality)) == 1.0f); // Normal
     CHECK (kParams[*indexOf (pid::oscQuality)].max == 2.0f);
     CHECK (std::string (kParams[*indexOf (pid::oscQuality)].choices[2]) == "High");
