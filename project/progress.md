@@ -72,3 +72,10 @@ Resume: open the repo in Claude Code and run
 - Review round 1: denormals stayed in the lines forever after the sound stopped (now flushed below −300 dB), feedback-channel swap and fixed-tempo mutants survived, impulse test too tight — all fixed with tests. Round 2 APPROVE; right-channel silence check added. CI 48932894311 green.
 - Acceptance "distinct from siblings" needs a sibling: the DDL-vs-BBD comparison test moves to #37.
 - Next: NOC-FX-BBD (#37) or NOC-DSP-LPF-002 (#22).
+
+## Iteration 14 — 2026-12-12
+- PR #104 merged (NOC-FX-BBD, closes #37): bucket-brigade delay — 10–500 ms free (synced ≤ 1 s), treble loss tied to the delay time (one-pole before and after the line), tanh saturation of the line input, feedback ≤ 0.98; ranges INFERRED. Shared `DelayLine.h` (line, −300 dB flush, glide) now used by both delays (refactor verified sample-identical by the reviewer); `Effects.h` default factory.
+- The DDL-vs-BBD "distinct algorithm" test carried from #38 is in: same synced time, DDL single-sample echo vs much darker, lower BBD echo.
+- Found while working: moving the factory test had silently dropped two digital-delay tests — a surviving mutant exposed it; restored before the PR.
+- Review round 1: in-loop saturation and reset jump untested (two surviving mutants), gain claim too broad, non-portable M_PI — fixed. Round 2 APPROVE. CI 48935288157 green.
+- Next: NOC-FX-CHO (#39) or NOC-DSP-LPF-002 (#22).
