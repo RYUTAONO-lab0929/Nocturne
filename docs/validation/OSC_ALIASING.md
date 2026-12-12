@@ -135,8 +135,12 @@ The measurement found that the pulse's falling edge (where the phase meets the w
 
 - **Every cell is better.** At 1x the gain is 5–18 dB.
 - **PWM from a square still gains only about 6 dB per octave of oversampling.** The width jumps between two samples, and its crossing is placed by linear interpolation of the sampled width, so its time is only known to within a sample. Only a modulator that reports where its own step falls inside the sample could do better.
-- **Deep PWM at high notes is not monotonic in N.** At 1.8 kHz it reads −43 dB at 2x and −35 dB at 4x; at 3.6 kHz, −49 dB at 4x and −37 dB at 8x. The same holds at neighbouring pitches, so it is not an artefact of the pitch choice. The modulator is then at 9–18 kHz and the edge turns around within a few samples, where the linear model of the width is coarse. Even so, it is 8–33 dB better than before.
-- **LFO PWM (slow)** gains least, because its edge moves slowly compared with the phase. Stepped LFO shapes (square, saw, sample-and-hold) behave like "PWM from a square".
+- **Deep PWM at high notes is not monotonic in N.** At 1.8 kHz it reads −43 dB at 2x and −35 dB at 4x; at 3.6 kHz, −49 dB at 4x and −37 dB at 8x. The same holds at neighbouring pitches, so it is not an artefact of the pitch choice. There are two causes:
+  - **The modulator.** Osc 2 is then a band-limited triangle at 9–18 kHz, whose band-limiting differs with N. So the width signal itself is not the same from one factor to the next. With an ideal (analytic) triangle as the modulator, the figures become nearly monotonic (PR #134 review).
+  - **The linear model of the width.** Between samples the width is taken as a straight line, which is coarse near the triangle's corners. Even with the ideal triangle, each doubling gains only 6–24 dB there.
+  
+  Even so, the result is 8–33 dB better than before.
+- **LFO PWM (slow)** is the case this fix changes least, because its edge moves slowly compared with the phase. Stepped LFO shapes (square, saw, sample-and-hold) behave like "PWM from a square".
 
 ## CPU
 

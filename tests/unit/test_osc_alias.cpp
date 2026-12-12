@@ -152,3 +152,44 @@ TEST_CASE ("Alias measurement: the test pitches keep folded aliases away from th
             CHECK (std::abs (m * sr / kFftSize - hz) < 0.05 * hz);
         }
 }
+
+TEST_CASE ("Pulse edge corrections scale with the pulse share of the shape", "[osc006][osc]")
+{
+    // Shape 0.75 is half saw, half pulse: its output must be the average of a
+    // pure saw (0.5) and a pure pulse (1.0) under the same moving width.
+    VcoOscillator mix, saw, pulse;
+    for (auto* o : { &mix, &saw, &pulse })
+    {
+        o->prepare (48000.0);
+        o->setPhase (0.1);
+    }
+    double maxDiff = 0.0;
+    for (int n = 0; n < 4000; ++n)
+    {
+        const float pw = (float) (0.5 + 0.45 * std::sin (kTwoPi * 3100.0 * n / 48000.0));
+        const double m = mix.process (700.0, 0.75f, pw), s = saw.process (700.0, 0.5f, pw), p = pulse.process (700.0, 1.0f, pw);
+        maxDiff = std::max (maxDiff, std::abs (m - 0.5 * (s + p)));
+    }
+    CHECK (maxDiff < 1e-6);
+}
+
+TEST_CASE ("setPhase() does not turn the jump into a fake edge crossing", "[osc006][osc]")
+{
+    // From phase 0.05 (below the width) to 0.9 (above it): a reused oscillator
+    // must continue exactly like a fresh one placed there (after the one
+    // sample of output that was already computed before the jump).
+    VcoOscillator reused, fresh;
+    reused.prepare (48000.0);
+    fresh.prepare (48000.0);
+    reused.setPhase (0.0);
+    for (int n = 0; n < 2; ++n)
+        reused.process (440.0, 1.0f, 0.3f);
+    reused.setPhase (0.9);
+    fresh.setPhase (0.9);
+    reused.process (440.0, 1.0f, 0.3f);
+    fresh.process (440.0, 1.0f, 0.3f);
+    double maxDiff = 0.0;
+    for (int n = 0; n < 200; ++n)
+        maxDiff = std::max (maxDiff, (double) std::abs (reused.process (440.0, 1.0f, 0.3f) - fresh.process (440.0, 1.0f, 0.3f)));
+    CHECK (maxDiff == 0.0);
+}
