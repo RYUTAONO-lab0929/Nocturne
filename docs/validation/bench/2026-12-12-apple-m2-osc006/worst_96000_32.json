@@ -1,0 +1,1 @@
+{"sample_rate":96000,"block":32,"voices":6,"mode":"worst","blocks":30000,"budget_us":333.333,"p50_us":83.167,"p99_us":104.541,"max_us":190.583,"p99_fraction":0.31362,"cpu_p50_us":83.292,"cpu_p99_us":103.875,"cpu_max_us":150.667,"cpu_p99_fraction":0.31163}

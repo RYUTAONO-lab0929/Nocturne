@@ -515,3 +515,223 @@ TEST_CASE ("Voice: the shortest release plays out to silence (delayed VCA gain)"
     CHECK (last < 1e-3);
     CHECK (maxStep < 1e-3);
 }
+
+// ---- NOC-DSP-OSC-006 (#24): per-rate factor, 1x from 176.4 kHz ----
+
+TEST_CASE ("NewtonLowpass: 2x below 176.4 kHz, 1x from it (latency 47 or 0)", "[lpf][newton-lpf][osc006]")
+{
+    for (const double sr : { 44100.0, 48000.0, 88200.0, 96000.0 })
+    {
+        NewtonLowpass f;
+        f.prepare (sr);
+        CAPTURE (sr);
+        CHECK (f.isOversampled());
+        CHECK (f.latency() == 47);
+        CHECK (NewtonLowpass::latencySamplesAt (sr) == 47);
+    }
+    for (const double sr : { 176400.0, 192000.0 })
+    {
+        NewtonLowpass f;
+        f.prepare (sr);
+        CAPTURE (sr);
+        CHECK (! f.isOversampled());
+        CHECK (f.latency() == 0);
+        CHECK (NewtonLowpass::latencySamplesAt (sr) == 0);
+    }
+    CHECK (NewtonLowpass::latencySamplesAt (0.0) == 47); // unknown rate: the 2x value
+    // Preparing again at another rate switches the mode.
+    NewtonLowpass f;
+    f.prepare (192000.0);
+    f.prepare (48000.0);
+    CHECK (f.latency() == 47);
+}
+
+TEST_CASE ("NewtonLowpass: at 192 kHz (1x) the response starts at once", "[lpf][newton-lpf][osc006]")
+{
+    // An impulse through an open filter peaks within a few samples at 1x; at
+    // 2x it would peak at the half-band centre (47).
+    NewtonLowpass f;
+    f.prepare (192000.0);
+    int peakAt = -1;
+    float peak = 0.0f;
+    for (int i = 0; i < 200; ++i)
+    {
+        const float y = std::abs (f.process (i == 0 ? 0.1f : 0.0f, 20000.0, 0.0f));
+        if (y > peak)
+        {
+            peak = y;
+            peakAt = i;
+        }
+    }
+    CAPTURE (peakAt, peak);
+    CHECK (peak > 0.0f);
+    CHECK (peakAt < 10);
+}
+
+TEST_CASE ("NewtonLowpass: 192 kHz host (1x) keeps the self-oscillation ratio", "[lpf][newton-lpf][osc006]")
+{
+    // At 1x the core runs at 192 kHz, as fast as at 2x for a 96 kHz host.
+    for (const double fc : { 1000.0, 10000.0, 20000.0 })
+    {
+        const double r = selfOscRatio (192000.0, fc);
+        CAPTURE (fc, r);
+        CHECK (r > 0.846);
+        CHECK (r < 0.856);
+    }
+}
+
+TEST_CASE ("Voice at 192 kHz: no control delays, the gain and cutoff act at once", "[lpf][newton-lpf][voice][osc006]")
+{
+    // At 1x the LPF has no latency, so the control delays must be 0: a gain
+    // step at sample 2000 silences sample 2000, and a cutoff step opens there.
+    SECTION ("VCA gain")
+    {
+        Voice voice;
+        voice.prepare (192000.0, 0x1234u);
+        SynthParams p;
+        p.osc1.level = 1.0f;
+        p.lpfCutoffHz = 20000.0f;
+        p.lfo.toAmp = true;
+        p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.1f };
+        std::vector<float> gain (4000), value (4000, 0.0f);
+        for (int i = 0; i < 4000; ++i)
+            gain[(size_t) i] = i < 2000 ? 1.0f : 0.0f;
+        LfoBlock lfo { value.data(), gain.data() };
+        voice.start (57, 1.0f, 1);
+        std::vector<float> y (4000, 0.0f);
+        voice.render (p, y.data(), 4000, lfo);
+        double before = 0.0, after = 0.0;
+        for (int i = 1600; i < 2000; ++i)
+            before = std::max (before, (double) std::abs (y[(size_t) i]));
+        for (int i = 2000; i < 4000; ++i)
+            after = std::max (after, (double) std::abs (y[(size_t) i]));
+        CAPTURE (before, after);
+        CHECK (before > 0.05);
+        CHECK (after == 0.0);
+    }
+    SECTION ("LPF cutoff")
+    {
+        Voice voice;
+        voice.prepare (192000.0, 0x1234u);
+        SynthParams p;
+        p.osc1.level = 1.0f;
+        p.lpfCutoffHz = 300.0f;
+        p.lfo.toLpf = true;
+        p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.1f };
+        std::vector<float> value (4000), gain (4000, 1.0f);
+        for (int i = 0; i < 4000; ++i)
+            value[(size_t) i] = i < 2000 ? -1.0f : 1.0f;
+        LfoBlock lfo { value.data(), gain.data() };
+        voice.start (57, 1.0f, 1);
+        std::vector<float> y (4000, 0.0f);
+        voice.render (p, y.data(), 4000, lfo);
+        const double closed = maxAbs (y, 1900, 2000), open = maxAbs (y, 2008, 2200);
+        CAPTURE (closed, open);
+        CHECK (closed < 0.1 * open);
+        const double early = maxAbs (y, 2000, 2040); // before a 47-sample control delay would end
+        CAPTURE (early);
+        CHECK (early > 5.0 * closed);
+    }
+}
+
+TEST_CASE ("Voice at 192 kHz: the voice ends when its release does (no latency tail)", "[lpf][newton-lpf][voice][osc006]")
+{
+    auto tailLength = [] (double sr) {
+        Voice voice;
+        voice.prepare (sr, 0x1234u);
+        SynthParams p;
+        p.osc1.level = 1.0f;
+        p.lpfCutoffHz = 20000.0f;
+        p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.0005f };
+        voice.start (57, 1.0f, 1);
+        std::vector<float> y (4800, 0.0f);
+        voice.render (p, y.data(), 4800);
+        voice.release();
+        int n = 0;
+        float s = 0.0f;
+        for (; n < 10000 && voice.isActive(); ++n)
+            voice.render (p, &s, 1);
+        return n;
+    };
+    // At 48 kHz the voice plays its release (1 ms here, 48 samples) plus the
+    // 47-sample latency tail; at 192 kHz only the release (4 x 48 samples).
+    const int t192 = tailLength (192000.0), t48 = tailLength (48000.0);
+    CAPTURE (t192, t48);
+    const int release48 = t48 - 47;
+    REQUIRE (release48 > 0);
+    CHECK (std::abs (t192 - 4 * release48) <= 4); // a 47-sample tail would add 47
+}
+
+TEST_CASE ("NewtonLowpass: at 192 kHz (1x) a hot input aliases like a 96 kHz host (2x), not like 192 kHz at 2x", "[lpf][newton-lpf][osc006]")
+{
+    // The threshold argument: 1x at 192 kHz runs the core at the same rate as
+    // 2x at 96 kHz, so its aliases are the same. A 10x-hot 7.3 kHz sine (far
+    // above today's voice levels, which stay within about +-2) makes tanh
+    // harmonics up to the core rate; the 25th (182.5 kHz) and 27th (197.1 kHz)
+    // fold to 9.5 and 5.1 kHz at a 192 kHz core rate. Relative to the
+    // fundamental, in dB. Against 2x at 192 kHz (core 384 kHz) this is a real
+    // regression, inaudible at current levels (docs/architecture/LPF_MODELS.md).
+    const double f0 = 7300.0;
+    auto aliasDb = [&] (double sr, double aliasHz) {
+        NewtonLowpass f;
+        f.prepare (sr);
+        const int n = (int) sr;
+        std::vector<double> y ((size_t) n);
+        for (int i = 0; i < n; ++i)
+            y[(size_t) i] = f.process ((float) (10.0 * std::sin (2.0 * kPiD * f0 * i / sr)), 20000.0, 0.0f);
+        const double fund = magnitudeAt (y, (size_t) (sr / 10), f0, sr);
+        return 20.0 * std::log10 (magnitudeAt (y, (size_t) (sr / 10), aliasHz, sr) / fund + 1e-300);
+    };
+    for (const double aliasHz : { 192000.0 - 25.0 * f0, 27.0 * f0 - 192000.0 })
+    {
+        const double at192 = aliasDb (192000.0, aliasHz), at96 = aliasDb (96000.0, aliasHz);
+        CAPTURE (aliasHz, at192, at96);
+        CHECK (std::abs (at192 - at96) < 3.0); // same core rate, same aliases
+        CHECK (at192 > -120.0);                // and they are really there (the measure works)
+    }
+}
+
+TEST_CASE ("Voice: preparing again at another rate behaves like a fresh voice", "[lpf][newton-lpf][voice][osc006]")
+{
+    // A host that changes rate calls prepare again on the same voices. The
+    // control delays, the release tail and the LPF mode must follow.
+    auto render = [] (Voice& v, double sr) {
+        SynthParams p;
+        p.osc1.level = 1.0f;
+        p.lpfCutoffHz = 2000.0f;
+        p.lpfResonance = 0.5f;
+        p.lfo.toAmp = true;
+        p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.0005f };
+        std::vector<float> gain (4000), value (4000, 0.0f);
+        for (int i = 0; i < 4000; ++i)
+            gain[(size_t) i] = i < 2000 ? 1.0f : 0.25f;
+        LfoBlock lfo { value.data(), gain.data() };
+        v.start (57, 1.0f, 1);
+        std::vector<float> y (4000, 0.0f);
+        v.render (p, y.data(), 4000, lfo);
+        v.release();
+        for (int n = 0; n < 2000 && v.isActive(); ++n)
+        {
+            float s = 0.0f;
+            v.render (p, &s, 1);
+            y.push_back (s);
+        }
+        (void) sr;
+        return y;
+    };
+    for (const auto& [first, second] : { std::pair { 192000.0, 48000.0 }, std::pair { 48000.0, 192000.0 } })
+    {
+        CAPTURE (first, second);
+        Voice reused, fresh;
+        reused.prepare (first, 0x1234u);
+        render (reused, first); // leave state from the first rate behind
+        reused.prepare (second, 0x1234u);
+        fresh.prepare (second, 0x1234u);
+        const auto a = render (reused, second), b = render (fresh, second);
+        REQUIRE (a.size() == b.size()); // same release tail length
+        double diff = 0.0;
+        for (size_t i = 0; i < a.size(); ++i)
+            diff = std::max (diff, (double) std::abs (a[i] - b[i]));
+        CHECK (diff == 0.0);
+    }
+}
