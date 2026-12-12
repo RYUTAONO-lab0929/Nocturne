@@ -177,6 +177,7 @@ public:
                                 + p.osc2.semitones + p.osc2.fineCents * 0.01;
         const double f2Base = midiToHz (osc2Note) * (p.osc2LowFreq ? kOsc2LowFreqRatio : 1.0);
         const double keyOct = (note - 60) / 12.0 * p.lpfKeyTrack;
+        const double hpKeyOct = (note - 60) / 12.0 * p.hpfKeyTrack; // HPF key amount (OM p.23), as the LPF's
 
         for (int i = 0; i < n; ++i)
         {
@@ -196,6 +197,7 @@ public:
             const float envAmt = smooth[kEnvAmt].next();
             const float ampAmt = smooth[kAmpAmt].next(), ampVel = smooth[kAmpVel].next();
             const float lpfVel = smooth[kLpfVel].next(); // LPF Velocity scales only the env amount (OM p.23)
+            const float hpEnvAmt = smooth[kHpfEnvAmt].next(), hpfVel = smooth[kHpfVel].next(); // the same for the HPF
             const float pmEnv = smooth[kPmEnv].next(), pmOsc2 = smooth[kPmOsc2].next();
 
             // Slop: slow per-oscillator drift. Always advanced (keeps the process
@@ -283,7 +285,10 @@ public:
                                   + (lfo.value != nullptr && lr.toLpf ? kLfoFilterOctaves * lfoV : 0.0);
             const double lpLog2 = static_cast<double> (cutLog2) + cutOct;
             const double hpfLfo = lfo.value != nullptr && lr.toHpf ? kLfoFilterOctaves * lfoV : 0.0;
-            const double hpLog2Mod = static_cast<double> (hpLog2) + hpfPm + hpfLfo;
+            // The HPF follows the same filter envelope with its own bipolar amount
+            // (OM p.23-24); range and curve as the LPF's (INFERRED).
+            const double hpLog2Mod = static_cast<double> (hpLog2) + hpKeyOct + hpEnvAmt * hpfVel * kEnvOctaves * fe
+                                     + hpfPm + hpfLfo;
             float gain = ae * ampAmt * ampVel; // VCA: amp env x Amp Env Amount x velocity (if on)
             if (lfo.ampGain != nullptr && lr.toAmp)
                 gain *= lfo.ampGain[i];
@@ -399,7 +404,7 @@ private:
             stepTail[(size_t) q] = all[(size_t) (n + q)];
     }
 
-    enum SmoothIndex { kLevel1, kLevel2, kShape1, kShape2, kPw1, kPw2, kSub, kNoise, kCutoffLog2, kRes, kHpfLog2, kHpfRes, kEnvAmt, kPmEnv, kPmOsc2, kSlop, kAmpAmt, kAmpVel, kLpfVel, kNumSmooth };
+    enum SmoothIndex { kLevel1, kLevel2, kShape1, kShape2, kPw1, kPw2, kSub, kNoise, kCutoffLog2, kRes, kHpfLog2, kHpfRes, kEnvAmt, kPmEnv, kPmOsc2, kSlop, kAmpAmt, kAmpVel, kLpfVel, kHpfEnvAmt, kHpfVel, kNumSmooth };
 
     void setSmootherTargets (const SynthParams& p) noexcept
     {
@@ -409,7 +414,7 @@ private:
                                       static_cast<float> (std::log2 (std::max (p.hpfCutoffHz, 1.0f))), p.hpfResonance,
                                       p.lpfEnvAmount, p.polyMod.filterEnvAmount, p.polyMod.osc2Amount, p.slop,
                                       p.ampEnvAmount, p.ampVelocity ? velocityGain() : 1.0f,
-                                      p.lpfVelocity ? velocity : 1.0f };
+                                      p.lpfVelocity ? velocity : 1.0f, p.hpfEnvAmount, p.hpfVelocity ? velocity : 1.0f };
         for (int i = 0; i < kNumSmooth; ++i)
         {
             smooth[i].setTarget (t[i]);
@@ -420,6 +425,7 @@ private:
         {
             smooth[kAmpVel].snap (t[kAmpVel]);
             smooth[kLpfVel].snap (t[kLpfVel]);
+            smooth[kHpfVel].snap (t[kHpfVel]);
             velocityChanged = false;
         }
         smoothersPrimed = true;

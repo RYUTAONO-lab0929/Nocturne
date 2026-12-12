@@ -39,5 +39,6 @@ private:
     FxSlot fxA, fxB;
     std::atomic<float> *ampAmt, *ampVel, *lpfVel;
     std::atomic<float>* oscQuality;
+    std::atomic<float> *hpfEnvAmt, *hpfKey, *hpfVel;
 };
 } // namespace nocturne

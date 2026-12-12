@@ -20,6 +20,9 @@ Plug-in parameters use the **Prophet-6 program value ranges** (DOCUMENTED, OM p.
 | lpf_resonance / hpf_resonance | lpf_resonance / hpf_resonance | 0–255 | 0 | res = v/255 | linear. OM p.15 mentions 0–127 internally (conflict, NOC-RES-003) |
 | lpf_env_amt | lpf_env_amount | 0–254 | 127 | amount = (v − 127)/127 | bipolar, centre 127 = 0 |
 | lpf_key_amt | lpf_key_track | 0/1/2 | 0 (Off) | 0 / 0.5 / 1 octave per octave | Off / Half / Full (DOCUMENTED); was a 0–1 float before this change |
+| hpf_env_amt | hpf_env_amount | 0–254 | 127 | amount = (v − 127)/127 | bipolar, centre 127 = 0; same env range as the LPF's (INFERRED); NOC-DSP-VCA-001 part 3 |
+| hpf_key_amt | hpf_key_track | 0/1/2 | 0 (Off) | 0 / 0.5 / 1 octave per octave | Off / Half / Full (DOCUMENTED), as the LPF's |
+| hpf_velocity | hpf_velocity | 0/1 | 0 (off) | HPF env amount × velocity when on | as LPF Velocity (curve INFERRED), docs/architecture/VCA.md |
 | fenv_* / aenv_* attack, decay, release | same IDs | 0–127 | A 17, D 80, R 77 | s = 0.0005 × 40000^(v/127) | exponential 0.5 ms … 20 s; range UNVERIFIED |
 | fenv_sustain / aenv_sustain | same IDs | 0–127 | 0 / 127 | level = v/127 | linear |
 | polymod_fenv_amt / polymod_osc2_amt | same IDs | 0–254 | 127 | amount = (v − 127)/127 | bipolar, centre 127 = 0 |
@@ -50,4 +53,4 @@ The plug-in IDs were fixed before the parameter matrix names settled. IDs are pe
 No tagged release exists, so changing ranges under version hint 1 is allowed (CLAUDE.md). States saved by development builds before this change load with wrong values; NOC-STATE-001 adds versioned migration for anything after the first release.
 
 ## Not yet mapped
-HPF env amount / key amount, velocity switches, amp env amount, glide, unison, arp/sequencer, effects, distortion, aftertouch and pedal parameters — added with their features.
+Glide, unison, arp/sequencer, effects, distortion, aftertouch and pedal parameters — added with their features.

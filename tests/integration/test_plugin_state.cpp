@@ -183,6 +183,32 @@ TEST_CASE ("Plug-in passes Amp Env Amount, Amp Velocity and LPF Velocity to the 
     CHECK (changed.lpfVelocity);
 }
 
+TEST_CASE ("Plug-in passes the HPF env amount, key amount and velocity to the engine", "[plugin][state][hpf]")
+{
+    // NOC-DSP-VCA-001 part 3: hpf_env_amount / hpf_key_track / hpf_velocity -> SynthParams.
+    JuceSession session;
+    NocturneProcessor p;
+    ParameterSnapshot snap (p.getState());
+    auto set = [&] (const char* id, float v) {
+        auto* param = p.getState().getParameter (id);
+        REQUIRE (param != nullptr);
+        param->setValueNotifyingHost (param->convertTo0to1 (v));
+    };
+    const auto defaults = snap.read (0.0f);
+    CHECK (defaults.hpfEnvAmount == 0.0f);
+    CHECK (defaults.hpfKeyTrack == 0.0f);
+    CHECK (! defaults.hpfVelocity);
+    set (pid::hpfEnvAmt, 254.0f);
+    set (pid::hpfKeyTrack, 2.0f);
+    set (pid::hpfVelocity, 1.0f);
+    const auto changed = snap.read (0.0f);
+    CHECK (changed.hpfEnvAmount == Catch::Approx (1.0f).margin (1e-3));
+    CHECK (changed.hpfKeyTrack == Catch::Approx (1.0f));
+    CHECK (changed.hpfVelocity);
+    CHECK (changed.lpfEnvAmount == defaults.lpfEnvAmount); // separate from the LPF's
+    CHECK (! changed.lpfVelocity);
+}
+
 TEST_CASE ("Plug-in passes Oscillator Quality to the engine (default Normal)", "[plugin][state][quality]")
 {
     // NOC-DSP-OSC-006 part 3: osc_quality -> ParameterSnapshot -> SynthParams::oscQuality.

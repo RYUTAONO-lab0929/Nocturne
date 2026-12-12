@@ -87,6 +87,10 @@ inline constexpr const char* fxBParam2 = "fx_b_param2";
 inline constexpr const char* fxBSync = "fx_b_sync";
 // NOC-DSP-OSC-006 part 3 (#24): a Nocturne setting, not a hardware control, appended
 inline constexpr const char* oscQuality = "osc_quality";
+// NOC-DSP-VCA-001 part 3 (#20): the HPF's env amount, key tracking and velocity (OM p.23), appended
+inline constexpr const char* hpfEnvAmt = "hpf_env_amount";
+inline constexpr const char* hpfKeyTrack = "hpf_key_track";
+inline constexpr const char* hpfVelocity = "hpf_velocity";
 } // namespace pid
 
 namespace state
@@ -198,6 +202,9 @@ inline constexpr ParamSpec kParams[] = {
     { pid::lpfVelocity, "LPF Velocity", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (lpfVelocity) },
     // Oscillator oversampling (docs/validation/OSC_ALIASING.md); not part of the hardware.
     { pid::oscQuality, "Oscillator Quality", 0, 2, Kind::choice, detail::kOscQuality, NOCTURNE_FIELD (oscQuality) },
+    { pid::hpfEnvAmt, "HPF Env Amount", 0, 254, Kind::continuous, nullptr, NOCTURNE_FIELD (hpfEnvAmount) },
+    { pid::hpfKeyTrack, "HPF Key Amount", 0, 2, Kind::choice, detail::kKeyAmount, NOCTURNE_FIELD (hpfKeyAmount) },
+    { pid::hpfVelocity, "HPF Velocity", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (hpfVelocity) },
 };
 #undef NOCTURNE_FIELD
 

@@ -80,7 +80,8 @@ ParameterSnapshot::ParameterSnapshot (juce::AudioProcessorValueTreeState& s)
       fxA { raw (s, pid::fxAType), raw (s, pid::fxAMix), raw (s, pid::fxAParam1), raw (s, pid::fxAParam2), raw (s, pid::fxASync) },
       fxB { raw (s, pid::fxBType), raw (s, pid::fxBMix), raw (s, pid::fxBParam1), raw (s, pid::fxBParam2), raw (s, pid::fxBSync) },
       ampAmt (raw (s, pid::aenvAmount)), ampVel (raw (s, pid::aenvVelocity)), lpfVel (raw (s, pid::lpfVelocity)),
-      oscQuality (raw (s, pid::oscQuality))
+      oscQuality (raw (s, pid::oscQuality)),
+      hpfEnvAmt (raw (s, pid::hpfEnvAmt)), hpfKey (raw (s, pid::hpfKeyTrack)), hpfVel (raw (s, pid::hpfVelocity))
 {
 }
 
@@ -130,6 +131,9 @@ dsp::SynthParams ParameterSnapshot::read (float pitchBendSemis) const noexcept
     h.ampVelocity = on (ampVel);
     h.lpfVelocity = on (lpfVel);
     h.oscQuality = oscQuality->load();
+    h.hpfEnvAmount = hpfEnvAmt->load();
+    h.hpfKeyAmount = hpfKey->load();
+    h.hpfVelocity = on (hpfVel);
     return hw::toSynthParams (h, pitchBendSemis);
 }
 
