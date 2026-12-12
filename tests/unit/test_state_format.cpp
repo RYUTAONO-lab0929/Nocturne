@@ -47,10 +47,17 @@ TEST_CASE ("Schema: unique well-formed IDs, sane ranges, defaults from HardwareV
             for (int c = 0; c <= (int) p.max; ++c)
                 CHECK (p.choices[c] != nullptr);
     }
-    CHECK (kParamCount == 60); // 48 original, + lfo_sync, + 11 effects IDs (all appended)
+    CHECK (kParamCount == 63); // 48 original, + lfo_sync, + 11 effects IDs, + 3 VCA-001 IDs (all appended)
     CHECK (std::string (kParams[48].id) == "lfo_sync"); // earlier IDs keep their positions
     CHECK (std::string (kParams[49].id) == "fx_on");
-    CHECK (std::string (kParams[kParamCount - 1].id) == "fx_b_sync"); // new IDs only at the end
+    CHECK (std::string (kParams[59].id) == "fx_b_sync");
+    CHECK (std::string (kParams[60].id) == "aenv_amount");
+    CHECK (std::string (kParams[61].id) == "aenv_velocity");
+    CHECK (std::string (kParams[kParamCount - 1].id) == "lpf_velocity"); // new IDs only at the end
+    // VCA-001 defaults keep the sound of states saved before these IDs existed
+    CHECK (defaultValue (*indexOf (pid::aenvAmount)) == 127.0f);
+    CHECK (defaultValue (*indexOf (pid::aenvVelocity)) == 1.0f);
+    CHECK (defaultValue (*indexOf (pid::lpfVelocity)) == 0.0f);
     // effect type lists: A = Off + 9, B adds the 4 reverbs (OM p.29-30)
     CHECK (kParams[*indexOf (pid::fxAType)].max == 9.0f);
     CHECK (kParams[*indexOf (pid::fxBType)].max == 13.0f);

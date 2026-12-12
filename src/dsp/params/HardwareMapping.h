@@ -111,6 +111,10 @@ struct HardwareValues
     };
     bool fxOn = false;
     FxSlot fxA, fxB;
+    // NOC-DSP-VCA-001. Defaults keep the sound of states saved before these
+    // parameters existed: full amp env depth, velocity on the VCA, not on the LPF.
+    float ampEnvAmount = 127.0f;
+    bool ampVelocity = true, lpfVelocity = false;
 };
 
 /** Panel units -> one effects slot (types outside the slot's list become Off in the chain). */
@@ -178,6 +182,9 @@ inline SynthParams toSynthParams (const HardwareValues& h, float pitchBendSemis 
     p.lfo.toAmp = h.lfoAmp;
     p.lfo.toLpf = h.lfoLpf;
     p.lfo.toHpf = h.lfoHpf;
+    p.ampEnvAmount = unit (h.ampEnvAmount, 127.0f);
+    p.ampVelocity = h.ampVelocity;
+    p.lpfVelocity = h.lpfVelocity;
     p.pitchBendSemis = pitchBendSemis;
     return p;
 }

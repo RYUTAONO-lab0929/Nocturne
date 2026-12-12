@@ -55,6 +55,9 @@ struct SynthParams
 
     AdsrEnvelope::Params filterEnv;
     AdsrEnvelope::Params ampEnv;
+    float ampEnvAmount = 1.0f; // 0..1, depth of the amp envelope into the VCA (OM p.28; linear INFERRED)
+    bool ampVelocity = true;   // Amp Velocity (OM p.28): velocity scales the VCA gain
+    bool lpfVelocity = false;  // LPF Velocity (OM p.23): velocity scales the LPF env amount
 
     float masterVolume = 0.7f; // linear gain 0..1
     float pitchBendSemis = 0.0f;
