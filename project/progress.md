@@ -108,3 +108,8 @@ Resume: open the repo in Claude Code and run
 - Distinct: a sine becomes only the sum and difference tones; every other shipped effect keeps the input frequency.
 - Review round 1: the note was read after the whole block (short notes lost, block-size dependent), note only remembered while tracking on, glide only checked internally, aliasing at high tracked carriers, accessor thread-safety wording — all fixed. Round 2 APPROVE; its nit (float phase step) closed with a 10 s tuning test. CI 48945583890 green.
 - Effects: 9 of 13 algorithms. Next: reverbs or NOC-DSP-LPF-002 (#22).
+
+## Iteration 19 — 2026-12-12
+- PR #114 merged (NOC-FX-HALL + NOC-FX-ROOM, closes #43 #44): FDN reverb, one class, two voicings — mono in, pre-delay (20 / 4 ms), 4 all-pass diffusers, 8 lines with an 8×8 Hadamard / √8 feedback matrix, per-line gain for the low-band RT60 (hall 1–8 s, room 0.3–2.5 s), one-pole damping, 8 early-reflection taps scaled by Param 2. Structure and ranges INFERRED (U-FX-3). Plug-in tail length 2 s → 8 s.
+- Review round 1: RT tolerance too loose (15 %), and the Householder matrix barely mixed the alternating-sign input (removing it went unnoticed). Fixed: Hadamard matrix, an independent reference model matching both impulse responses within 1e-5 (measured 1.2e-8), RT tolerance 10 % incl. hall 8 s (measured +1..−6 %). Round 2 APPROVE. CI 48948332113 green.
+- Effects: 11 of 13 algorithms. Next: plate (#45), spring (#46), or NOC-DSP-LPF-002 (#22).
