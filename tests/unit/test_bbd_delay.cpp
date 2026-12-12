@@ -247,7 +247,7 @@ TEST_CASE ("BBD: channels independent, reset clears every stage", "[fx][bbd]")
     CHECK (rest == 0.0f);
 }
 
-TEST_CASE ("Shipped effects: the factory makes the delays, chorus, phasers, ring mod, flangers, hall and room; the rest pass through", "[fx][bbd][ddl]")
+TEST_CASE ("Shipped effects: the factory makes the delays, chorus, phasers, ring mod, flangers and the hall, room and plate reverbs; the rest pass through", "[fx][bbd][ddl]")
 {
     CHECK (dynamic_cast<DigitalDelay*> (makeEffect (Type::ddl).get()) != nullptr);
     CHECK (dynamic_cast<BbdDelay*> (makeEffect (Type::bbd).get()) != nullptr);
@@ -267,7 +267,7 @@ TEST_CASE ("Shipped effects: the factory makes the delays, chorus, phasers, ring
         REQUIRE (fl != nullptr);
         CHECK (fl->getModel() == m);
     }
-    for (auto [t, m] : { std::pair { Type::hall, ReverbModel::hall }, std::pair { Type::room, ReverbModel::room } })
+    for (auto [t, m] : { std::pair { Type::hall, ReverbModel::hall }, std::pair { Type::room, ReverbModel::room }, std::pair { Type::plate, ReverbModel::plate } })
     {
         auto fx = makeEffect (t);
         auto* rv = dynamic_cast<FdnReverb*> (fx.get());
@@ -277,7 +277,7 @@ TEST_CASE ("Shipped effects: the factory makes the delays, chorus, phasers, ring
     for (int t = 0; t < kTypeCount; ++t)
     {
         const auto type = static_cast<Type> (t);
-        if (type != Type::ddl && type != Type::bbd && type != Type::chorus && type != Type::phaser1 && type != Type::phaser2 && type != Type::phaser3 && type != Type::ringMod && type != Type::flanger1 && type != Type::flanger2 && type != Type::hall && type != Type::room)
+        if (type != Type::ddl && type != Type::bbd && type != Type::chorus && type != Type::phaser1 && type != Type::phaser2 && type != Type::phaser3 && type != Type::ringMod && type != Type::flanger1 && type != Type::flanger2 && type != Type::hall && type != Type::room && type != Type::plate)
             CHECK (makeEffect (type) == nullptr);
     }
 }

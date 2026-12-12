@@ -30,6 +30,7 @@ inline std::unique_ptr<Processor> makeEffect (Type t)
         case Type::flanger2: return std::make_unique<Flanger> (FlangerModel::fl2);
         case Type::hall: return std::make_unique<FdnReverb> (ReverbModel::hall);
         case Type::room: return std::make_unique<FdnReverb> (ReverbModel::room);
+        case Type::plate: return std::make_unique<FdnReverb> (ReverbModel::plate);
         default: return nullptr;
     }
 }

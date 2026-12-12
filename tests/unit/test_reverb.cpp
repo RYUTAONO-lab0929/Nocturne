@@ -74,6 +74,11 @@ double measureRt60 (const Ir& ir)
     return 3.0 * (double) (i25 - i5) / kSr; // 20 dB -> 60 dB
 }
 
+Type typeOf (ReverbModel m)
+{
+    return m == ReverbModel::hall ? Type::hall : m == ReverbModel::room ? Type::room : Type::plate;
+}
+
 int firstNonZero (const std::vector<float>& v)
 {
     for (size_t i = 0; i < v.size(); ++i)
@@ -122,10 +127,11 @@ TEST_CASE ("Reverb time: measured RT60 of the low band follows Param 1", "[fx][r
         float p1;
     };
     for (const auto c : { Case { ReverbModel::hall, 0.0f }, Case { ReverbModel::hall, 0.5f }, Case { ReverbModel::hall, 1.0f },
-                          Case { ReverbModel::room, 0.0f }, Case { ReverbModel::room, 1.0f } })
+                          Case { ReverbModel::room, 0.0f }, Case { ReverbModel::room, 1.0f },
+                          Case { ReverbModel::plate, 0.0f }, Case { ReverbModel::plate, 1.0f } })
     {
         FdnReverb fx (c.m);
-        const Type t = c.m == ReverbModel::hall ? Type::hall : Type::room;
+        const Type t = typeOf (c.m);
         const double target = fx.rt60 (c.p1);
         const auto ir = impulse (fx, params (t, c.p1, 0.0f), (int) (target * kSr * 0.7));
         const double rt = measureRt60 (ir);
@@ -157,9 +163,9 @@ TEST_CASE ("Reverb treble dies sooner than the bass (damping)", "[fx][reverb]")
 
 TEST_CASE ("Reverb pre-delay: nothing before the shortest line after the pre-delay", "[fx][reverb]")
 {
-    for (const auto m : { ReverbModel::hall, ReverbModel::room })
+    for (const auto m : { ReverbModel::hall, ReverbModel::room, ReverbModel::plate })
     {
-        const Type t = m == ReverbModel::hall ? Type::hall : Type::room;
+        const Type t = typeOf (m);
         FdnReverb fx (m);
         const auto& v = fx.getVoicing();
         const auto ir = impulse (fx, params (t, 0.3f, 0.0f), 9600);
@@ -172,9 +178,9 @@ TEST_CASE ("Reverb pre-delay: nothing before the shortest line after the pre-del
 
 TEST_CASE ("Reverb early reflections: Param 2 adds exactly the tap pattern", "[fx][reverb]")
 {
-    for (const auto m : { ReverbModel::hall, ReverbModel::room })
+    for (const auto m : { ReverbModel::hall, ReverbModel::room, ReverbModel::plate })
     {
-        const Type t = m == ReverbModel::hall ? Type::hall : Type::room;
+        const Type t = typeOf (m);
         FdnReverb a (m), b (m);
         const auto dry = impulse (a, params (t, 0.4f, 0.0f), 9600);
         const auto wet = impulse (b, params (t, 0.4f, 0.75f), 9600);
@@ -308,7 +314,7 @@ TEST_CASE ("Reverb extremes: bounded, finite, decays to exact silence", "[fx][re
 {
     std::mt19937 rng (7);
     std::uniform_real_distribution<float> u (-1.0f, 1.0f);
-    for (const auto t : { Type::hall, Type::room })
+    for (const auto t : { Type::hall, Type::room, Type::plate })
         for (const float p1 : { 0.0f, 1.0f, std::nanf (""), INFINITY })
             for (const float p2 : { 0.0f, 1.0f, -INFINITY })
             {
@@ -381,12 +387,12 @@ TEST_CASE ("Reverb feedback matrix: orthogonal Hadamard mixing spreads every lin
 TEST_CASE ("Reverb matches an independent reference model sample by sample", "[fx][reverb]")
 {
     // Re-derived from the documented structure: mono in, pre-delay, 4 all-pass
-    // diffusers (g 0.6), 8 lines (float storage) -> one-pole damping -> gain
+    // diffusers (g from the voicing), 8 lines (float storage) -> one-pole damping -> gain
     // 10^(-3 D / (RT fs)) -> Hadamard / sqrt 8 -> + 0.5 * (+-1 alternating) * v;
     // out = 0.35 * (sign pattern . lines) + ER taps * Param 2. Fixed settings, so no glide.
-    for (const auto m : { ReverbModel::hall, ReverbModel::room })
+    for (const auto m : { ReverbModel::hall, ReverbModel::room, ReverbModel::plate })
     {
-        const Type t = m == ReverbModel::hall ? Type::hall : Type::room;
+        const Type t = typeOf (m);
         FdnReverb fx (m);
         const auto& vc = fx.getVoicing();
         const float p1 = 0.3f, p2 = 0.8f;
@@ -430,9 +436,9 @@ TEST_CASE ("Reverb matches an independent reference model sample by sample", "[f
             for (int k = 0; k < 4; ++k)
             {
                 const double dl = past (dif[(size_t) k], i, Dd[(size_t) k]);
-                const double w = v + 0.6 * dl;
+                const double w = v + vc.diffusion * dl;
                 dif[(size_t) k][(size_t) i] = (float) w;
-                v = dl - 0.6 * w;
+                v = dl - vc.diffusion * w;
             }
             double y[8], outL = 0.0, outR = 0.0;
             for (int k = 0; k < 8; ++k)
@@ -458,4 +464,62 @@ TEST_CASE ("Reverb matches an independent reference model sample by sample", "[f
         CAPTURE ((int) m, maxErr);
         CHECK (maxErr < 1e-5);
     }
+}
+
+TEST_CASE ("Plate is distinct from hall and room: immediate onset, dense start, bright tail", "[fx][reverb]")
+{
+    FdnReverb plate (ReverbModel::plate), hall (ReverbModel::hall), room (ReverbModel::room);
+    CHECK (dynamic_cast<FdnReverb*> (makeEffect (Type::plate).get())->getModel() == ReverbModel::plate);
+    const auto& pv = plate.getVoicing();
+    CHECK (pv.diffusion > reverbVoicing (ReverbModel::room).diffusion);
+    CHECK (plate.rt60 (0.0f) == Catch::Approx (0.5));
+    CHECK (plate.rt60 (1.0f) == Catch::Approx (5.0));
+
+    // Same reverb time (1.5 s) for all three, so only the structure differs.
+    auto p1For = [] (const FdnReverb& r, double rt) {
+        const auto& v = r.getVoicing();
+        return (float) (std::log (rt / v.minRt) / std::log (v.maxRt / v.minRt));
+    };
+    const auto ip = impulse (plate, params (Type::plate, p1For (plate, 1.5), 0.5f), 48000);
+    const auto ih = impulse (hall, params (Type::hall, p1For (hall, 1.5), 0.5f), 48000);
+    const auto ir = impulse (room, params (Type::room, p1For (room, 1.5), 0.5f), 48000);
+
+    // Onset: the plate's first reflection at 1.3 ms, before the room's 3.1 ms.
+    CHECK (firstNonZero (ip.l) == (int) std::round (1.3 * 48.0));
+    CHECK (firstNonZero (ip.l) < firstNonZero (ir.l));
+    // Late reverb alone (Param 2 = 0) starts after 1 ms pre-delay + the 4.1 ms line.
+    FdnReverb late (ReverbModel::plate);
+    CHECK (firstNonZero (impulse (late, params (Type::plate, 0.5f, 0.0f), 960).l) == 48 + 197);
+
+    // Density in 10-30 ms (late reverb only): the plate is already dense.
+    auto density = [] (const Ir& x) {
+        int nz = 0;
+        for (size_t i = 480; i < 1440; ++i)
+            nz += std::abs (x.l[i]) > 1e-6f ? 1 : 0;
+        return nz;
+    };
+    FdnReverb p0 (ReverbModel::plate), h0 (ReverbModel::hall), r0 (ReverbModel::room);
+    const int dp = density (impulse (p0, params (Type::plate, 0.5f, 0.0f), 1440));
+    const int dr = density (impulse (r0, params (Type::room, 0.5f, 0.0f), 1440));
+    const int dh = density (impulse (h0, params (Type::hall, 0.5f, 0.0f), 1440));
+    CAPTURE (dp, dr, dh);
+    CHECK (dp > 700);
+    CHECK (dp > dr + 200);
+    CHECK (dh == 0); // the hall has not started yet (20 ms pre-delay + 29.7 ms line)
+
+    // Brightness: share of first-difference energy in 0.3-0.6 s of the tail.
+    auto bright = [] (const Ir& x) {
+        double hi = 0.0, all = 0.0;
+        for (size_t i = 14400; i < 28800; ++i)
+        {
+            const double d = (double) x.l[i] - x.l[i - 1];
+            hi += d * d;
+            all += (double) x.l[i] * x.l[i];
+        }
+        return hi / all;
+    };
+    const double bp = bright (ip), bh = bright (ih), br = bright (ir);
+    CAPTURE (bp, bh, br);
+    CHECK (bp > 10.0 * br); // far brighter than the room (measured ~20x)
+    CHECK (bp > bh);        // and at least as bright as the hall (measured ~1.1x)
 }

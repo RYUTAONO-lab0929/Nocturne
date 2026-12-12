@@ -83,8 +83,17 @@ Shipped algorithms come from `fx::makeEffect` (`src/dsp/effects/Effects.h`; shar
 - `getTailLengthSeconds()` reports 8 s (the longest hall).
 - Tests (`tests/unit/test_reverb.cpp`, impulse-response analysis): measured RT60 (Schroeder, low band) within 10 % of the target at hall 1 s / 2.8 s / 8 s and room 0.3 s / 2.5 s; Hadamard matrix exact (every entry ±1/√8, keeps energy, is its own inverse); no comb periodicity in the tail (autocorrelation at every line length < 0.15 of the energy); treble decays faster than bass; first output sample exactly at pre-delay + shortest line; Param 2 adds exactly the tap pattern (difference IR < 1e-6); **distinct**: room's first reflection 3.1 ms vs hall's 19 ms, hall's last-quarter-second energy > 10× the room's, dense tail (every sample at 150–200 ms non-zero) where every delay/modulator has < 200; L/R correlation < 0.3; mono input; glide values; block-size invariance; sync ignored; reset right after an impulse leaves silence; full-scale noise at extreme/NaN/inf settings stays finite and below 8; the room decays to exact zeros. Plug-in: audible in slot B, bit-exact when Off.
 
+### Plate reverb (`PLA`, NOC-FX-PLATE)
+- DOCUMENTED (OM p.30, p.32-33): slot B only; plate reverb; Param 1 = reverb time, Param 2 = early reflections amount.
+- INFERRED (UNVERIFIED, U-FX-3): a third voicing of `FdnReverb` — a plate has no room, so:
+  - almost no pre-delay (1 ms), short lines (4.1–14.9 ms), stronger diffusion (all-pass g = 0.75 instead of 0.6);
+  - damping 18 kHz (the short lines pass the filter ~5× as often per second as the hall's);
+  - eight reflections clustered at 1.3–9.7 ms;
+  - reverb time 0.5–5 s, exponential in Param 1.
+- Tests: measured RT60 within 10 % at 0.5 s and 5 s; exact onset (first reflection at 1.3 ms, late reverb at 1 ms + 4.1 ms); the reference model matches the impulse response; **distinct** at equal reverb time (1.5 s): earliest onset, dense already at 10–30 ms (918 of 960 samples non-zero vs room 467, hall 0), tail brightness ~20× the room's and ≥ the hall's (measured ~1.1×); extremes and silence as for the others. Plug-in: audible in slot B, bit-exact when Off.
+
 ## Not yet
-The plate and spring reverbs (NOC-FX-PLATE, NOC-FX-SPRING).
+The spring reverb (NOC-FX-SPRING).
 
 ## Tests
 `tests/unit/test_effects_chain.cpp`: slot type rules, bit-exact bypass (incl. after a fade, −0.0, NaN effect), pass-through of Off/unimplemented while On, mix law at 0/0.25/0.5/1, series order, ramped mix/On/type changes, resets on enable and type change, block splitting, sanitised panel values, exact ramp length, delay sync divisions and halving.

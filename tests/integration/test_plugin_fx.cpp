@@ -119,7 +119,7 @@ TEST_CASE ("Effects Off is bit-exact to the dry voices; unimplemented types (and
         {
             setParam (*p, pid::fxAType, 0.0f); // slot A Off (every slot-A type is implemented now)
             setParam (*p, pid::fxAMix, 127.0f);
-            setParam (*p, pid::fxBType, 12.0f); // Plate: not implemented yet
+            setParam (*p, pid::fxBType, 13.0f); // Spring: not implemented yet
             setParam (*p, pid::fxBMix, 127.0f);
         }
         setParam (wet, pid::fxOn, 1.0f); // On, but no algorithm implemented yet: pass-through
@@ -305,10 +305,10 @@ TEST_CASE ("Shipped effects (all slot-A types): audible when On, bit-exact dry w
     }
 }
 
-TEST_CASE ("Hall and room reverbs in slot B: audible when On, bit-exact dry when Off, tail reported", "[plugin][fx][reverb]")
+TEST_CASE ("Hall, room and plate reverbs in slot B: audible when On, bit-exact dry when Off, tail reported", "[plugin][fx][reverb]")
 {
     juce::ScopedJuceInitialiser_GUI init;
-    for (float type : { 10.0f, 11.0f }) // Hall, Room
+    for (float type : { 10.0f, 11.0f, 12.0f }) // Hall, Room, Plate
     {
         INFO ("type " << type);
         NocturneProcessor dry, on, off;
