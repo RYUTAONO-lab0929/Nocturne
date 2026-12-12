@@ -45,3 +45,9 @@ Resume: open the repo in Claude Code and run
 - PR #90 merged (closes #27): LFO clock sync. New `lfo_sync` parameter (appended, ID 49). Synced phase = host PPQ / division, so cycles sit on the host grid and follow loops/seeks; Freq selects 19 divisions (8 bars … 1/64, INFERRED, MODULATION_MODEL.md §1.1); no key reset while synced; Random redraws per cycle number.
 - Review round 1 found Random redrawn mid-cycle by small backward host corrections (tempo ramps) and an untested knob→period mapping; both fixed with tests before merge. CI 48919126740 green.
 - Next: NOC-REL-001 (#66).
+
+## Iteration 9 — 2026-12-12
+- PR #92 merged (NOC-REL-001, closes #66): `scripts/install.sh` / `scripts/uninstall.sh` — user-space, no sudo, staged copy then swap, backups (UTC-named; this run's set and uninstall sets never pruned), rollback on errors, partial copies and INT/TERM/HUP. 62-check test runs in a temporary HOME with fake and real bundles (CI step).
+- Found: the JUCE build's AU and Standalone bundles fail `codesign --verify --strict`; install ad-hoc signs the staged copy and verifies it (never claims Developer ID/notarization). The build itself still produces those bundles — worth fixing at the source later.
+- Review round 1: pruning could delete this run's backup, no signal handling, partial placement nested the old version; while testing the fix a further race (signal between move-aside and its bookkeeping) was found and fixed. Round 2 APPROVE.
+- Follow-up here: `--help` printed a truncated header (review nit), fixed.

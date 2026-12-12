@@ -2426,7 +2426,7 @@
       "deps": [
         "NOC-INFRA-002"
       ],
-      "status": "ready",
+      "status": "done",
       "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
       "goal": "User-space install without sudo.",
       "refs": [
@@ -2449,7 +2449,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "issue": 66
+      "issue": 66,
+      "verification": "Merged in PR #92 (CI 48922186728, commit 5c5760e): tests/scripts/test_install.sh 62 checks with signed fake bundles and the real build, temporary HOME only: fresh install, idempotent reinstall, upgrade, rollback on read-only destinations, partial copies, undeletable partial copy (ROLLBACK INCOMPLETE reported), SIGINT mid-swap, pruning with old/future/uninstall sets, root refusal, honest signing messages, uninstall twice. Found: build's AU/app bundles fail codesign --strict; install ad-hoc signs the staged copy. Two review rounds; all mutants fail except one equivalent (set +e in an if-called function)."
     },
     {
       "id": "NOC-REL-002",
