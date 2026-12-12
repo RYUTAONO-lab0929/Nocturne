@@ -35,9 +35,9 @@ Plug-in parameters use the **Prophet-6 program value ranges** (DOCUMENTED, OM p.
 | fx_a_param1 / fx_b_param1 | same IDs | 0–255 | 128 | v/255 | meaning depends on the effect type (per-effect tasks) |
 | fx_a_param2 / fx_b_param2 | same IDs | 0–127 | 64 | v/127 | meaning depends on the effect type |
 | fx_a_sync / fx_b_sync | same IDs | 0/1 | 0 | bool | delays only: Param 1 picks a clock division (EffectsChain.h) |
+| toggles | osc1_sync, osc2_low_freq, osc2_keyboard, vintage_mode, polymod_dest_*, lfo_dest_* | 0/1 | see Parameters.cpp | bool | — |
 
 The 11 effects IDs are appended after lfo_sync (hint 1). Defaults other than Off are INFERRED (middle of the range).
-| toggles | osc1_sync, osc2_low_freq, osc2_keyboard, vintage_mode, polymod_dest_*, lfo_dest_* | 0/1 | see Parameters.cpp | bool | — |
 
 Defaults were chosen to keep the previous engine defaults (e.g. attack 17 → 2.07 ms, decay 80 → 0.40 s, release 77 → 0.31 s, osc 1 level 102 → 0.80), except the LPF, which now defaults to fully open (164) and the HPF, which defaults to fully closed (0, clamped to 5 Hz in the SVF).
 

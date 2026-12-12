@@ -17,7 +17,7 @@ void NocturneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     engine.setParams (snapshot.read (pitchBendSemis));
     clock.prepare (sampleRate);
     const int fxBlock = std::max (1, samplesPerBlock);
-    effects.prepare (sampleRate, fxBlock);
+    effects.prepare (sampleRate, fxBlock, fxFactory);
     fxMonoScratch.assign ((size_t) fxBlock, 0.0f);
 }
 
@@ -105,7 +105,7 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     const dsp::fx::Clock fxClock { clock.getBpm() };
     if (right != left)
         effects.process (left, right, numSamples, fxClock);
-    else if (! effects.isBypassed())
+    else if (! effects.isBypassed() && ! fxMonoScratch.empty()) // nothing to do before prepareToPlay()
     {
         // Mono bus: run the stereo chain on a copy and fold back to mono.
         const int chunk = static_cast<int> (fxMonoScratch.size());

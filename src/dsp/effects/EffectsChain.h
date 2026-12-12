@@ -194,8 +194,8 @@ public:
     /** In-place stereo processing, any n (split internally into maxBlock pieces). */
     void process (float* l, float* r, int n, const Clock& clock = {}) noexcept
     {
-        if (isBypassed())
-            return; // true bypass: bit-identical dry path
+        if (isBypassed() || chainDryL.empty())
+            return; // true bypass: bit-identical dry path (also before prepare())
         for (int start = 0; start < n; start += maxBlockSize)
             processBlock (l + start, r + start, std::min (maxBlockSize, n - start), clock);
     }
