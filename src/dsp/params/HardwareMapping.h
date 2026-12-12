@@ -141,9 +141,10 @@ inline SynthParams toSynthParams (const HardwareValues& h, float pitchBendSemis 
     p.lfo.shape = static_cast<int> (std::round (clamp (h.lfoShape, 0.0f, 4.0f)));
     p.lfo.initialAmount = unit (h.lfoInitialAmount, 255.0f);
     p.lfo.sync = h.lfoSync;
-    // Hidden noise only at the very top of the knob (254), Random shape, not synced
+    // Hidden noise only at the very top of the knob (254 after rounding, so a
+    // continuous host value like 253.999 counts), Random shape, not synced
     // (INFERRED: synced, 254 selects the fastest division instead).
-    p.lfo.noise = ! h.lfoSync && p.lfo.shape == 4 && h.lfoFreq >= 254.0f;
+    p.lfo.noise = ! h.lfoSync && p.lfo.shape == 4 && std::round (h.lfoFreq) >= 254.0f;
     p.lfo.syncPeriodPpq = lfoSyncPeriodPpq (h.lfoFreq);
     p.lfo.toFreq1 = h.lfoFreq1;
     p.lfo.toFreq2 = h.lfoFreq2;

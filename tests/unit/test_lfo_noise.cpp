@@ -21,15 +21,15 @@ SynthParams mapped (float freq, float shape, bool sync = false)
     return hw::toSynthParams (h);
 }
 
-std::vector<float> lfoValues (const SynthParams& p, int n)
+std::vector<float> lfoValues (const SynthParams& p, int n, int block = 1)
 {
     SynthEngine e;
     e.prepare (48000.0, 1);
     e.setParams (p);
-    std::vector<float> out, l (1), r (1);
-    for (int i = 0; i < n; ++i)
+    std::vector<float> out, l ((size_t) block), r ((size_t) block);
+    for (int i = 0; i < n; i += block)
     {
-        e.render (l.data(), r.data(), 1);
+        e.render (l.data(), r.data(), block);
         out.push_back (e.getLfoValue());
     }
     return out;
@@ -64,6 +64,9 @@ TEST_CASE ("Hidden noise only for Random at the top of the Freq knob, not synced
 {
     CHECK (mapped (254, 4).lfo.noise);
     CHECK (mapped (254, 4.2f).lfo.noise); // shape rounds to Random
+    CHECK (mapped (253.999f, 4).lfo.noise); // continuous host value at the top
+    CHECK (mapped (253.5f, 4).lfo.noise);
+    CHECK_FALSE (mapped (253.49f, 4).lfo.noise);
     CHECK_FALSE (mapped (253, 4).lfo.noise);
     CHECK_FALSE (mapped (254, 3).lfo.noise);
     CHECK_FALSE (mapped (254, 3.4f).lfo.noise);
@@ -99,4 +102,61 @@ TEST_CASE ("Synced Random at the top of the knob is the 1/64 division, not noise
     const auto v = lfoValues (mapped (254, 4, true), 4800);
     // 1/64 note at 120 BPM = 375 samples per value
     CHECK (stats (v).changes <= 4800 / 375 + 1);
+}
+
+TEST_CASE ("Hidden noise with LFO depth: per-sample noise on the amp, gain stays 0..1", "[lfo][noise]")
+{
+    // Same note rendered with and without the LFO on the amp; the ratio is the LFO
+    // gain per sample (amp destination uses the unipolar form of a bipolar shape).
+    auto base = [] {
+        SynthParams p = mapped (254, 4);
+        p.slop = 0.0f;
+        p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.5f };
+        return p;
+    };
+    auto render = [] (SynthParams p, std::vector<float>& out) {
+        SynthEngine e;
+        e.prepare (48000.0, 512);
+        e.setParams (p);
+        e.noteOn (60, 1.0f);
+        std::vector<float> l (512), r (512);
+        for (int b = 0; b < 40; ++b)
+        {
+            e.render (l.data(), r.data(), 512);
+            out.insert (out.end(), l.begin(), l.end());
+        }
+    };
+    SynthParams mod = base();
+    mod.lfo.initialAmount = 1.0f;
+    mod.lfo.toAmp = true;
+    REQUIRE (mod.lfo.noise);
+    std::vector<float> dry, wet;
+    render (base(), dry);
+    render (mod, wet);
+    std::vector<float> gains;
+    for (size_t i = 4800; i < dry.size(); ++i) // after the 5 ms depth ramp and the attack
+        if (std::abs (dry[i]) > 0.05f)
+            gains.push_back (wet[i] / dry[i]);
+    REQUIRE (gains.size() > 5000);
+    float lo = 1e9f, hi = -1e9f;
+    double mean = 0;
+    int changes = 0;
+    for (size_t i = 0; i < gains.size(); ++i)
+    {
+        lo = std::min (lo, gains[i]);
+        hi = std::max (hi, gains[i]);
+        mean += gains[i];
+        changes += i > 0 && std::abs (gains[i] - gains[i - 1]) > 1e-3f ? 1 : 0;
+    }
+    mean /= (double) gains.size();
+    CHECK (lo >= -1e-3f);                     // unipolar: never inverts the signal
+    CHECK (hi <= 1.0f + 1e-3f);
+    CHECK (lo < 0.05f);                       // full depth reaches near silence
+    CHECK (std::abs (mean - 0.5) < 0.03);     // uniform 0..1 gain
+    CHECK (changes > (int) gains.size() * 9 / 10); // new gain (almost) every sample: noise, not S&H
+
+    // The depth > 0 path reports noise values too (64-sample chunks).
+    const auto s = stats (lfoValues (mod, 48000, 1));
+    CHECK (s.changes > 47990);
+    CHECK (std::abs (s.var - 1.0 / 3.0) < 0.01);
 }
