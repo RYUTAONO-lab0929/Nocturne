@@ -247,7 +247,7 @@ TEST_CASE ("BBD: channels independent, reset clears every stage", "[fx][bbd]")
     CHECK (rest == 0.0f);
 }
 
-TEST_CASE ("Shipped effects: the factory makes the delays, chorus and phasers; the rest pass through", "[fx][bbd][ddl]")
+TEST_CASE ("Shipped effects: the factory makes the delays, chorus, phasers and flangers; the rest pass through", "[fx][bbd][ddl]")
 {
     CHECK (dynamic_cast<DigitalDelay*> (makeEffect (Type::ddl).get()) != nullptr);
     CHECK (dynamic_cast<BbdDelay*> (makeEffect (Type::bbd).get()) != nullptr);
@@ -259,10 +259,17 @@ TEST_CASE ("Shipped effects: the factory makes the delays, chorus and phasers; t
         REQUIRE (ph != nullptr);
         CHECK (ph->getModel() == m);
     }
+    for (auto [t, m] : { std::pair { Type::flanger1, FlangerModel::fl1 }, std::pair { Type::flanger2, FlangerModel::fl2 } })
+    {
+        auto fx = makeEffect (t);
+        auto* fl = dynamic_cast<Flanger*> (fx.get());
+        REQUIRE (fl != nullptr);
+        CHECK (fl->getModel() == m);
+    }
     for (int t = 0; t < kTypeCount; ++t)
     {
         const auto type = static_cast<Type> (t);
-        if (type != Type::ddl && type != Type::bbd && type != Type::chorus && type != Type::phaser1 && type != Type::phaser2 && type != Type::phaser3)
+        if (type != Type::ddl && type != Type::bbd && type != Type::chorus && type != Type::phaser1 && type != Type::phaser2 && type != Type::phaser3 && type != Type::flanger1 && type != Type::flanger2)
             CHECK (makeEffect (type) == nullptr);
     }
 }

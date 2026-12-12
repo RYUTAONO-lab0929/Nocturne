@@ -55,8 +55,15 @@ Shipped algorithms come from `fx::makeEffect` (`src/dsp/effects/Effects.h`; shar
 - Measured: full-scale noise peaks at about 2.1 (all-pass chains keep energy, not peaks); PH1's resonant tail at low break frequencies lasts up to ~1 s.
 - Tests (`tests/unit/test_phaser.cpp`): curves; voicing table; **static response from the impulse response** — notches below −60 dB exactly where theory puts them (3 for PH1/PH2, 2 for PH3), DC gain 1, gain at chain phase −90° matches (1 − fb)√2/(2√(1 + fb²)): PH3 0.707, PH2 0.474, PH1 0.174; **distinct**: PH3 passes at PH1's notches, the delays and still chorus are flat there; sweep range, rate and stereo offset by model; a steady tone swells and dips; sync ignored; extremes; peaks at gain 1 at 44.1/48/96 kHz; right channel's actual sound lags ¼ cycle (PH1/PH2) or equals the left (PH3); exact silence of output and filter state; tiny signals pass; depth smoothing within a block; reset; channel independence for all three.
 
+### Flangers 1/2 (`FL1`, `FL2`, NOC-FX-FL)
+- DOCUMENTED (OM p.29-30): FL1 vintage flanger, high resonance; FL2 vintage flanger, low resonance. Param 1 / Param 2 meaning UNVERIFIED (U-FX-2); Nocturne uses rate / depth (INFERRED).
+- INFERRED (values UNVERIFIED): one short modulated delay per channel with feedback, w = x + fb·w(t−D), output (1 − fb)/2·(w + w(t−D)) — response (1 − fb)(1 + z^−D)/(2(1 − fb·z^−D)): a comb of notches exactly at odd multiples of 1/(2D), peaks (DC included) at gain exactly 1.
+  - FL1 feedback 0.85, FL2 feedback 0.3.
+  - Delay sweeps exponentially around 2 ms, 0.5–8 ms at full depth (linear in Param 2, 20 ms smoothing, full depth at once after reset); triangle LFO 0.05–10 Hz (exponential in Param 1); right channel a quarter cycle behind. Clock Sync ignored.
+- Tests (`tests/unit/test_flanger.cpp`): curves; **static comb from the impulse response** — 20 notches below −60 dB at odd multiples of 250 Hz (2 ms), peaks at gain 1, quarter-spacing gain matching the formula (FL1 0.081, FL2 0.474); **distinct**: FL1 rings > 100× longer than FL2; PH1 is a notch at ≤ 3 of the flanger's 20 notches; the delays and still chorus are flat there; sweep range/rate/stereo offset; right channel's sound lags ¼ cycle; sync ignored; extremes; exact silence and tiny signals; depth smoothing; reset; block-size invariance; channel independence.
+
 ## Not yet
-The other algorithms (NOC-FX-FL, RING, HALL, ROOM, PLATE, SPRING).
+The other algorithms (NOC-FX-RING, HALL, ROOM, PLATE, SPRING).
 
 ## Tests
 `tests/unit/test_effects_chain.cpp`: slot type rules, bit-exact bypass (incl. after a fade, −0.0, NaN effect), pass-through of Off/unimplemented while On, mix law at 0/0.25/0.5/1, series order, ramped mix/On/type changes, resets on enable and type change, block splitting, sanitised panel values, exact ramp length, delay sync divisions and halving.
