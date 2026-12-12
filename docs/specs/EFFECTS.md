@@ -32,7 +32,7 @@ Shipped algorithms come from `fx::makeEffect` (`src/dsp/effects/Effects.h`; shar
 - DOCUMENTED (OM p.29, p.31-32): Param 1 = time, Param 2 = feedback, Clock Sync picks a note length; synced times above 1 s are halved; maximum 1 s.
 - INFERRED: full bandwidth (no filter in the feedback loop — that is what sets it apart from the BBD); free time 5 ms · 200^p1 (5 ms … 1 s); feedback = 0.95 · p2 (always dies away, flushed to exact 0 below −300 dB so no denormals linger; peak at most 1/(1 − 0.95) = 20× the input); hardware ranges UNVERIFIED (EFFECTS_MODEL.md §4), these are Nocturne's choices; stereo in, left and right lines independent with the same time; time changes glide over ~50 ms (pitch bends, no clicks; a big jump reads the line up to ~20× fast or backwards and can alias, accepted); the first block after a reset starts at the target time.
 - Tests (`tests/unit/test_digital_delay.cpp`): time/feedback curves; impulse response = single-sample echoes at T, 2T, 3T with gains 1, fb, fb²; channel independence; sync at 120 and 60 BPM incl. halving; full-scale noise at max feedback for 10 s stays finite and ≤ 20; NaN/inf settings; glide without clicks; reset silences repeats; factory types.
-- `getTailLengthSeconds()` = 2 s (INFERRED compromise; at 1 s and maximum feedback the repeats need ~135 s to fall 60 dB).
+- `getTailLengthSeconds()` = 8 s, the longest hall reverb time (INFERRED compromise; at 1 s and maximum feedback the delay repeats need ~135 s to fall 60 dB).
 - Acceptance "distinct from siblings": the IR is single-sample echoes; compared with the BBD in `tests/unit/test_bbd_delay.cpp`.
 
 ### Bucket-brigade delay (`bbd`, NOC-FX-BBD)
@@ -71,8 +71,20 @@ Shipped algorithms come from `fx::makeEffect` (`src/dsp/effects/Effects.h`; shar
 - Wiring: `fx::Clock::lowestNote` carries the lowest `SynthEngine::lowestHeldNote()` (gate-on voices) seen at the block start and after each MIDI event; `NocturneProcessor::getLastFxClock()` exposes it for tests only (not synchronised).
 - Tests (`tests/unit/test_ring_mod.cpp`, engine and plug-in tests): curves; **spectrum** — 1 kHz with a 300 Hz carrier gives 0.25 at 700 and 1300 Hz and < 1e-3 at 1000 and 300 Hz; **distinct**: every other shipped effect keeps > 0.01 at the input frequency; tracking (unison, octave up, off, no note, out-of-range note, 5 kHz cap, hold after release, remembered while off, reset forgets); glide value and the output waveform sample by sample; shared carrier; channel independence; block-size invariance; sync ignored; extremes never louder than the input; silence; engine lowest held note incl. sustain; plug-in passes it to the effects, including notes shorter than a block.
 
+### Hall (`HAL`, NOC-FX-HALL) and room (`rOO`, NOC-FX-ROOM) reverbs
+- DOCUMENTED (OM p.30, p.32-33): slot B only; the hall is the largest space, the room the second largest; Param 1 = reverb time, Param 2 = early reflections amount.
+- INFERRED (structure and ranges UNVERIFIED, research §5, U-FX-3) — `src/dsp/effects/Reverb.h`, one class `FdnReverb` with two voicings:
+  - Mono input (L+R)/2 → pre-delay (hall 20 ms, room 4 ms) → four series all-pass diffusers (g = 0.6) → 8-line feedback delay network, Householder matrix (orthogonal).
+  - Each line: gain 10^(−3·D/(RT60·fs)) so the low band falls 60 dB in RT60, then a one-pole low-pass with DC gain 1 (hall 6 kHz, room 4 kHz): treble dies sooner.
+  - Line lengths: hall 29.7–79.3 ms, room 7.3–23.3 ms. Left and right read the lines with different sign patterns (decorrelated tails).
+  - Reverb time exponential in Param 1: hall 1–8 s, room 0.3–2.5 s.
+  - Early reflections: eight fixed taps on the un-delayed input (hall 19–80 ms, room 3.1–26.9 ms), different gains per side, scaled by Param 2 and added to the late reverb.
+  - Reverb time and reflection level glide (~50 ms one-pole, primed after reset). Clock Sync ignored.
+- `getTailLengthSeconds()` reports 8 s (the longest hall).
+- Tests (`tests/unit/test_reverb.cpp`, impulse-response analysis): measured RT60 (Schroeder, low band) within 15 % of the target at hall 1 s / 2.8 s and room 0.3 s / 2.5 s; treble decays faster than bass; first output sample exactly at pre-delay + shortest line; Param 2 adds exactly the tap pattern (difference IR < 1e-6); **distinct**: room's first reflection 3.1 ms vs hall's 19 ms, hall's last-quarter-second energy > 10× the room's, dense tail (every sample at 150–200 ms non-zero) where every delay/modulator has < 200; L/R correlation < 0.3; mono input; glide values; block-size invariance; sync ignored; reset right after an impulse leaves silence; full-scale noise at extreme/NaN/inf settings stays finite and below 8; the room decays to exact zeros. Plug-in: audible in slot B, bit-exact when Off.
+
 ## Not yet
-The reverbs (NOC-FX-HALL, ROOM, PLATE, SPRING).
+The plate and spring reverbs (NOC-FX-PLATE, NOC-FX-SPRING).
 
 ## Tests
 `tests/unit/test_effects_chain.cpp`: slot type rules, bit-exact bypass (incl. after a fade, −0.0, NaN effect), pass-through of Off/unimplemented while On, mix law at 0/0.25/0.5/1, series order, ramped mix/On/type changes, resets on enable and type change, block splitting, sanitised panel values, exact ramp length, delay sync divisions and halving.

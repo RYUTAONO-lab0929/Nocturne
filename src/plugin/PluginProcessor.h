@@ -29,7 +29,7 @@ public:
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     // Delay repeats can ring for a while after the last note (INFERRED value).
-    double getTailLengthSeconds() const override { return 2.0; }
+    double getTailLengthSeconds() const override { return 8.0; } // longest hall RT60 (NOC-FX-HALL)
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
