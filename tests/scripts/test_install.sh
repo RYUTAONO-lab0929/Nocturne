@@ -102,11 +102,72 @@ ok '! sig "$BAD/AU/Nocturne.component"' "source bundle not modified"
 ok 'grep -q "Ad-hoc signed AU/Nocturne.component" "$WORK/out" && ! grep -q "Ad-hoc signed VST3" "$WORK/out"' "only the bundle that needed it was re-signed"
 ok 'inst "$V2" && same "$V2"' "back to v2"
 
-# 8. Backups are capped at 3 sets.
-for n in 1 2 3 4; do inst "$V2" || true; done
-ok '[ "$(sets)" = 3 ]' "only the newest 3 backup sets kept"
+# 8. Pruning: this run's set plus the 2 newest older install sets; uninstall sets
+#    and the set just made are never pruned, whatever names are lying around.
+rm -rf "$BK"; mkdir -p "$BK/20000101T000000Z-0000000001" "$BK/20000101T000000Z-0000000002" "$BK/20000101T000000Z-0000000003" "$BK/20000101T000000Z-0000000009-uninstall"
+ok 'inst "$V2"' "install with old backup sets present"
+ok '[ ! -d "$BK/20000101T000000Z-0000000001" ] && [ -d "$BK/20000101T000000Z-0000000002" ] && [ -d "$BK/20000101T000000Z-0000000003" ]' "oldest install set pruned, 2 newest older kept"
+ok '[ -d "$BK/20000101T000000Z-0000000009-uninstall" ]' "uninstall set never pruned"
+newest() { find "$BK" -mindepth 1 -maxdepth 1 -type d ! -name "2000*" ! -name "2099*" -exec basename {} \; | sort | tail -1; }
+ok 'same1 "$V2/AU/Nocturne.component" "$BK/$(newest)/1"' "this run's set holds the previous version"
+mkdir -p "$BK/20991231T000000Z-0000000001" "$BK/20991231T000000Z-0000000002" "$BK/20991231T000000Z-0000000003"
+ok 'inst "$V1"' "install with future-named sets present (clock change)"
+ok 'same1 "$V2/AU/Nocturne.component" "$BK/$(newest)/1"' "this run's backup of the previous version survives pruning"
+ok 'inst "$V2" && same "$V2"' "back to v2 after pruning tests"
+ok '[ "$(sets)" = 4 ]' "3 install sets + 1 uninstall set left"
+rm -rf "$BK"
 
-# 9. Uninstall moves bundles to a backup, keeps user data, and can run twice.
+# 9. Real failures and interrupts, injected with a fake mv on PATH (the scripts are
+#    unchanged): a cross-volume style partial copy, and Ctrl-C right after a move-aside.
+SHIM="$WORK/shim"; mkdir -p "$SHIM"
+cat > "$SHIM/mv" <<'SH'
+#!/bin/bash
+src="${@: -2:1}"; dst="${@: -1}"
+if [ -n "${MV_PARTIAL:-}" ] && [[ "$src" == *"/staging-"* ]] && [[ "$dst" == *"$MV_PARTIAL" ]]; then
+  mkdir -p "$dst/Contents"; echo junk > "$dst/Contents/partial"
+  [ -n "${MV_LOCK:-}" ] && chmod a-w "$dst/Contents"   # rollback cannot delete it
+  exit 1
+fi
+/bin/mv "$@"; rc=$?
+if [ -n "${MV_INT:-}" ] && [[ "$src" == *"$MV_INT" ]] && [[ "$dst" == *"/backups/"* ]]; then kill -INT "$PPID"; fi
+exit $rc
+SH
+ROOTSHIM="$WORK/rootshim"; mkdir -p "$ROOTSHIM"
+cat > "$ROOTSHIM/id" <<'SH'
+#!/bin/bash
+[ "$1" = "-u" ] && { echo 0; exit 0; }; exec /usr/bin/id "$@"
+SH
+chmod +x "$SHIM/mv" "$ROOTSHIM/id"
+ok '! HOME="$H" PATH="$SHIM:$PATH" MV_PARTIAL="Components/Nocturne.component" "$ROOT/scripts/install.sh" --from "$V1" >"$WORK/out" 2>&1' "partial copy on install fails"
+ok 'same "$V2"' "partial copy: previous installation restored exactly"
+ok '[ ! -e "$AU/1" ] && [ ! -e "$AU/Contents/partial" ]' "partial copy: nothing nested or left over"
+ok 'grep -q "previous installation restored" "$WORK/out"' "partial copy: rollback reported"
+# If the partial copy cannot be deleted, the rollback must not nest the previous
+# version inside it, must keep going, and must say it is incomplete.
+ok '! HOME="$H" PATH="$SHIM:$PATH" MV_PARTIAL="Components/Nocturne.component" MV_LOCK=1 "$ROOT/scripts/install.sh" --from "$V1" >"$WORK/out" 2>&1' "undeletable partial copy fails"
+ok 'grep -q "ROLLBACK INCOMPLETE" "$WORK/out" && grep -q "could not restore .*Nocturne.component" "$WORK/out"' "incomplete rollback reported with the backup location"
+ok '[ ! -e "$AU/1" ]' "previous version not nested into the partial copy"
+ok 'same1 "$V2/VST3/Nocturne.vst3" "$VST" && same1 "$V2/Standalone/Nocturne.app" "$APP"' "other bundles still restored"
+LEFT="$(grep -o "previous version is in .*)" "$WORK/out" | sed "s/previous version is in //; s/)$//")"
+ok 'same1 "$V2/AU/Nocturne.component" "$LEFT"' "previous AU kept intact in the backup set"
+chmod -R u+w "$AU"; rm -rf "$AU"; mv "$LEFT" "$AU"
+ok 'same "$V2"' "manual restore from the reported location works"
+
+ok '! HOME="$H" PATH="$SHIM:$PATH" MV_INT="Components/Nocturne.component" "$ROOT/scripts/install.sh" --from "$V1" >"$WORK/out" 2>&1' "Ctrl-C mid-swap stops the install"
+ok 'same "$V2"' "Ctrl-C mid-swap: previous installation restored exactly"
+ok 'nostaging' "Ctrl-C mid-swap: no staging left"
+ok 'grep -q "interrupted; previous installation restored" "$WORK/out"' "Ctrl-C mid-swap: reported"
+ok '! HOME="$H" PATH="$ROOTSHIM:$PATH" "$ROOT/scripts/install.sh" --from "$V1" >"$WORK/out" 2>&1 && grep -q "do not run as root" "$WORK/out"' "install refuses root"
+ok '! HOME="$H" PATH="$ROOTSHIM:$PATH" "$ROOT/scripts/uninstall.sh" >"$WORK/out" 2>&1 && grep -q "do not run as root" "$WORK/out"' "uninstall refuses root"
+ok 'same "$V2"' "root refusal changed nothing"
+
+# Honest signing messages: never claims notarization or Developer ID.
+inst "$BAD" || true
+ok 'grep -q "not notarized" "$WORK/out" && ! grep -i "notariz" "$WORK/out" | grep -vqi "not notarized"' "re-signed install says it is not notarized"
+inst "$V2" || true
+ok 'grep -q "kept their own signature" "$WORK/out" && ! grep -qi "ad-hoc signed" "$WORK/out"' "valid signatures kept and reported as such"
+
+# 10. Uninstall moves bundles to a backup, keeps user data, and can run twice.
 ok 'uninst' "uninstall succeeds"
 ok '[ ! -e "$VST" ] && [ ! -e "$AU" ] && [ ! -e "$APP" ]' "bundles removed"
 UB() { ls -d "$BK"/*-uninstall | head -1; }
