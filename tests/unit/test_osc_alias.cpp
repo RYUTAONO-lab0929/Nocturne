@@ -49,17 +49,52 @@ TEST_CASE ("Oversampling the oscillators lowers sync and audio-rate FM aliasing"
     }
 }
 
-TEST_CASE ("Audio-rate PWM: the moving falling edge gets its own PolyBLEP speed", "[osc006][alias]")
+TEST_CASE ("Audio-rate PWM: the moving falling edge is corrected where it really crosses", "[osc006][alias]")
 {
     // Poly Mod -> PW 1 from an osc 2 triangle. With the edge corrected at the
     // phase speed dt only, this read -31 dB at 1x and -49 dB at 4x (oversampling
-    // barely helped); with the edge's own speed, about -38 and -78 dB.
+    // barely helped); with explicit crossings, about -37 and -78 dB.
     const double x1 = aliasDb (Case::pwmAudio, 440.0, 1), x4 = aliasDb (Case::pwmAudio, 440.0, 4);
     const double slow = aliasDb (Case::pwmAudio, 110.0, 4);
     CAPTURE (x1, x4, slow);
     CHECK (x1 < -35.0);
     CHECK (x4 < -70.0);
     CHECK (slow < -75.0); // 110 Hz: the edge nearly stops (was -55 dB)
+}
+
+TEST_CASE ("Hard-synced pulse: a reset does not fake an edge crossing", "[osc006][alias]")
+{
+    // A sync reset moves the phase, not the edge: the edge check is skipped for
+    // that sample. Counting the reset as crossings read -67 dB at 4x, -80 at 8x.
+    const double x4 = aliasDb (Case::syncPulse, 440.0, 4), x8 = aliasDb (Case::syncPulse, 440.0, 8);
+    CAPTURE (x4, x8);
+    CHECK (x4 < -74.0);
+    CHECK (x8 < -90.0);
+}
+
+TEST_CASE ("PWM: edges that move backwards or jump are corrected too", "[osc006][alias]")
+{
+    // Full Poly Mod -> PW 1 depth (+-0.45). With osc 2 five times faster, the
+    // width rises faster than the phase, so the edge also crosses backwards;
+    // from a square it jumps across the phase. Uncorrected crossings alias
+    // like a naive step: about 6 dB per octave of oversampling instead of ~20.
+    {
+        const double x1 = aliasDb (Case::pwmDeep, 440.0, 1), x2 = aliasDb (Case::pwmDeep, 440.0, 2),
+                     x8 = aliasDb (Case::pwmDeep, 440.0, 8);
+        CAPTURE (x1, x2, x8); // before this fix: -15.6 / -22.4 / -34.5
+        CHECK (x1 < -24.0);
+        CHECK (x2 < x1 - 15.0);
+        CHECK (x8 < -75.0);
+    }
+    {
+        // A width that jumps: the crossing is placed by linear interpolation of
+        // the sampled width, so its time is only known to within a sample and
+        // oversampling gains ~6 dB per octave; still well below the old rule.
+        const double x1 = aliasDb (Case::pwmJump, 440.0, 1), x8 = aliasDb (Case::pwmJump, 440.0, 8);
+        CAPTURE (x1, x8); // before this fix: -12.2 / -30.0
+        CHECK (x1 < -20.0);
+        CHECK (x8 < x1 - 12.0);
+    }
 }
 
 TEST_CASE ("Pulse with a constant width: the edge rule is unchanged, from the first sample", "[osc006][osc]")
@@ -103,8 +138,17 @@ TEST_CASE ("Alias measurement: the test pitches keep folded aliases away from th
         for (const double hz : { 110.0, 440.0, 1760.0, 3520.0 })
         {
             const int m = fundamentalBins (sr, hz);
-            CAPTURE (sr, hz, m, foldClearance (m));
-            CHECK (foldClearance (m) > 2 * kGuard);
-            CHECK (std::abs (m * sr / kFftSize - hz) < 0.03 * hz);
+            // Checked directly (not through kFolds): the first four folds at the
+            // oscillator rate and at every decimator stage, for 1x to 8x.
+            int clear = m;
+            for (const int n : { 1, 2, 4, 8 })
+                for (int j = 1; j <= 4; ++j)
+                {
+                    const int r = (int) (((long long) j * n * kFftSize) % m);
+                    clear = std::min (clear, std::min (r, m - r));
+                }
+            CAPTURE (sr, hz, m, clear);
+            CHECK (clear > 2 * kGuard);
+            CHECK (std::abs (m * sr / kFftSize - hz) < 0.05 * hz);
         }
 }

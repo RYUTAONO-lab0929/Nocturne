@@ -14,13 +14,17 @@
 //    sample (constant, identical for all oscillators, so relative phase holds).
 //    Known limitation: the slope discontinuity a reset causes in the triangle
 //    component is not BLAMP-corrected (small; see OSCILLATOR_MODEL.md).
-//  * Moving pulse edge (NOC-DSP-OSC-006): when the pulse width changes from
-//    sample to sample (LFO or audio-rate PWM), the falling edge moves relative
-//    to the phase at dt - (pw - previous pw) per sample, and its PolyBLEP uses
-//    that speed. With dt alone, an edge that creeps slowly (pw rising almost as
-//    fast as the phase) got a correction spread over many samples in the wrong
-//    shape. docs/validation/OSC_ALIASING.md. Not handled: an edge that moves
-//    backwards (pw rising faster than the phase) gets no correction.
+//  * Pulse falling edge (NOC-DSP-OSC-006): the edge sits where the phase meets
+//    the pulse width. Between two samples, g = phase - width is taken as
+//    linear; every time g passes a whole number the edge is crossed: forwards
+//    (high -> low) when the phase overtakes the width, backwards (low -> high)
+//    when a rising width overtakes the phase, at most twice per sample (width
+//    jumps). Each crossing gets the same two-sided PolyBLEP as a sync reset,
+//    placed at its exact fraction, on the samples either side. With a constant
+//    width this is the plain PolyBLEP at speed dt. Width modulation (LFO,
+//    audio-rate Poly Mod) previously used dt for an edge that moves at
+//    dt - (change in width), which aliased badly (docs/validation/OSC_ALIASING.md).
+//    A sync reset skips the edge check for that one sample.
 #pragma once
 
 #include "../core/DspMath.h"
@@ -35,9 +39,13 @@ public:
         sampleRate = sr;
         delayed = 0.0;
         wrapFraction = -1.0;
-        pwPrev = -1.0; // first process() starts from its own width
+        edgeValid = false;
     }
-    void setPhase (double p) noexcept { phase = p - std::floor (p); }
+    void setPhase (double p) noexcept
+    {
+        phase = p - std::floor (p);
+        edgeValid = false;
+    }
     double getPhase() const noexcept { return phase; }
 
     /** After process(): if the phase wrapped while advancing to the next sample,
@@ -82,21 +90,37 @@ public:
             phase = newPhase;
             lastSyncFraction = d;
             lastSyncBefore = before;
+            edgeValid = false;
         }
 
-        // Speed of the falling edge relative to the phase (cycles per sample).
-        const double dtEdge = std::max (dt - (pwPrev < 0.0 ? 0.0 : pw - pwPrev), kMinEdgeDt);
-        pwPrev = pw;
-        const double current = w.tri * triangle (dt) + w.saw * saw (dt) + w.pulse * pulse (dt, pw, std::min (dtEdge, 0.49))
-                               + correctCurrent;
+        // Pulse falling edge: crossings of g = phase - pw between the previous
+        // sample (edgeG, in this sample's phase frame) and this one.
+        const double g = phase - pw;
+        if (edgeValid && w.pulse != 0.0 && g != edgeG)
+        {
+            const double span = g - edgeG;
+            const double h = (span > 0.0 ? -2.0 : 2.0) * w.pulse; // forwards: high -> low
+            const double lo = std::min (g, edgeG), hi = std::max (g, edgeG);
+            for (int k = (int) std::floor (lo) + 1; k <= hi; ++k)
+            {
+                const double frac = (k - edgeG) / span; // where between the samples, (0, 1]
+                correctPrevious += 0.5 * h * (1.0 - frac) * (1.0 - frac);
+                correctCurrent -= 0.5 * h * frac * frac;
+            }
+        }
+
+        const double current = w.tri * triangle (dt) + w.saw * saw (dt) + w.pulse * pulse (dt, pw) + correctCurrent;
         const double out = delayed + correctPrevious;
         delayed = current;
 
         phase += dt;
         wrapFraction = -1.0;
+        edgeG = g;
+        edgeValid = true;
         if (phase >= 1.0)
         {
             phase -= 1.0;
+            edgeG -= 1.0; // keep g continuous across the wrap
             wrapFraction = dt > 0.0 ? clamp (phase / dt, 0.0, 0.999999) : -1.0;
         }
         return static_cast<float> (out);
@@ -170,14 +194,10 @@ private:
 
     double saw (double dt) const noexcept { return 2.0 * phase - 1.0 - polyBlep (phase, dt); }
 
-    double pulse (double dt, double pw, double dtEdge) const noexcept
+    double pulse (double dt, double pw) const noexcept
     {
         double v = phase < pw ? 1.0 : -1.0;
-        v += polyBlep (phase, dt);
-        double t2 = phase - pw;
-        if (t2 < 0.0)
-            t2 += 1.0;
-        v -= polyBlep (t2, dtEdge);
+        v += polyBlep (phase, dt); // rising edge at the wrap; the falling edge is corrected in process()
         return v - (2.0 * pw - 1.0); // remove duty-cycle DC
     }
 
@@ -186,8 +206,8 @@ private:
     double sampleRate = 48000.0;
     double phase = 0.0;
     double delayed = 0.0;
-    double pwPrev = -1.0; // pulse width of the previous sample (-1: none yet)
-    static constexpr double kMinEdgeDt = 1e-9;
+    double edgeG = 0.0;     // phase - width of the previous sample, in this sample's phase frame
+    bool edgeValid = false; // false after prepare(), setPhase() or a sync reset
     double wrapFraction = -1.0;
     double lastSyncFraction = -1.0;
     double lastSyncBefore = 0.0;

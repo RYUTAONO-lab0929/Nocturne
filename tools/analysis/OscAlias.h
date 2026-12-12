@@ -90,8 +90,11 @@ enum class Case
     saw,        // shape 0.5
     pulse10,    // shape 1, pulse width 0.1
     sync,       // osc 1 saw hard-synced to osc 2 (the fundamental), ratio 2.71
+    syncPulse,  // the same with osc 1 a 30 % pulse
     pwmAudio,   // osc 1 pulse at 3 f0, Poly Mod -> PW 1 from osc 2 triangle at 2 f0
     fmAudio,    // osc 1 saw, Poly Mod -> Freq 1 (+-1 octave) from osc 2 triangle at f0, mean 2 f0
+    pwmDeep,    // osc 1 pulse at f0, full Poly Mod -> PW 1 (+-0.45) from osc 2 triangle at 5 f0
+    pwmJump,    // osc 1 pulse at 3 f0, full Poly Mod -> PW 1 (+-0.45) from osc 2 square at 2 f0
     naiveSaw    // reference: a saw with no BLEP correction (base rate only)
 };
 
@@ -102,34 +105,40 @@ inline const char* caseName (Case c)
         case Case::saw: return "saw";
         case Case::pulse10: return "pulse 10%";
         case Case::sync: return "hard sync x2.71";
+        case Case::syncPulse: return "sync, 30% pulse";
         case Case::pwmAudio: return "audio-rate PWM";
         case Case::fmAudio: return "audio-rate FM";
+        case Case::pwmDeep: return "deep PWM, osc 2 x5";
+        case Case::pwmJump: return "PWM from a square";
         case Case::naiveSaw: return "naive saw";
     }
     return "?";
 }
 
 /** Fundamental of the periodic test signal for a nominal pitch, in bins.
-    An alias of harmonic h folded j times lands (j * kFftSize) mod m bins away
-    from the harmonic grid, so a careless m (for example 151 at 48 kHz, where
-    65536 mod 151 = 2) puts every alias next to a harmonic, where it would be
-    counted as signal. Within +-3 % of the nominal pitch, this picks the odd m
-    whose first kFolds offsets stay furthest from the grid. */
+    An alias of harmonic h folded j times around a rate of N x the base rate
+    lands (j * N * kFftSize) mod m bins away from the harmonic grid, so a
+    careless m (for example 151 at 48 kHz, where 65536 mod 151 = 2) puts every
+    alias next to a harmonic, where it would be counted as signal. Within +-5 %
+    of the nominal pitch, this picks the odd m whose offsets for j <= kFolds and
+    N = 1, 2, 4, 8 stay furthest from the grid (folds at the oscillator rate
+    and at every decimator stage). */
 constexpr int kFolds = 4; // the first folds carry nearly all the alias power (BLEP residuals fall fast)
 inline int foldClearance (int m)
 {
     int worst = m;
-    for (int j = 1; j <= kFolds; ++j)
-    {
-        const int r = (int) (((long long) j * kFftSize) % m);
-        worst = std::min (worst, std::min (r, m - r));
-    }
+    for (const int n : { 1, 2, 4, 8 })
+        for (int j = 1; j <= kFolds; ++j)
+        {
+            const int r = (int) (((long long) j * n * kFftSize) % m);
+            worst = std::min (worst, std::min (r, m - r));
+        }
     return worst;
 }
 inline int fundamentalBins (double baseRate, double nominalHz)
 {
     const int centre = (int) std::lround (nominalHz * kFftSize / baseRate);
-    const int span = std::max (2, centre * 3 / 100);
+    const int span = std::max (2, centre * 5 / 100);
     int best = centre | 1, bestClear = -1;
     for (int m = std::max (3, centre - span) | 1; m <= centre + span; m += 2)
     {
@@ -162,6 +171,7 @@ inline std::vector<double> render (Case c, double baseRate, int m, int factor)
     {
         dsp::VcoOscillator probe;
         probe.prepare (rate);
+        probe.process (f0, 0.0f, 0.5f); // its output is one sample late: drop the start-up 0
         double sum = 0.0;
         const int len = kFftSize * factor;
         for (int i = 0; i < len; ++i)
@@ -191,6 +201,13 @@ inline std::vector<double> render (Case c, double baseRate, int m, int factor)
                     pendingSync = osc2.getWrapFraction();
                     break;
                 }
+                case Case::syncPulse:
+                {
+                    osc2.process (f0, 0.5f, 0.5f);
+                    v = osc1.process (2.71 * f0, 1.0f, 0.3f, pendingSync);
+                    pendingSync = osc2.getWrapFraction();
+                    break;
+                }
                 case Case::pwmAudio:
                 {
                     const float o2 = osc2.process (2.0 * f0, 0.0f, 0.5f);
@@ -201,6 +218,18 @@ inline std::vector<double> render (Case c, double baseRate, int m, int factor)
                 {
                     const float o2 = osc2.process (f0, 0.0f, 0.5f);
                     v = osc1.process (2.0 * f0 * fmScale * std::exp2 (kFmDepthOct * o2), 0.5f, 0.5f);
+                    break;
+                }
+                case Case::pwmDeep:
+                {
+                    const float o2 = osc2.process (5.0 * f0, 0.0f, 0.5f);
+                    v = osc1.process (f0, 1.0f, 0.5f + 0.45f * o2);
+                    break;
+                }
+                case Case::pwmJump:
+                {
+                    const float o2 = osc2.process (2.0 * f0, 1.0f, 0.5f);
+                    v = osc1.process (3.0 * f0, 1.0f, 0.5f + 0.45f * o2);
                     break;
                 }
                 case Case::naiveSaw:

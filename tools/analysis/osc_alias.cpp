@@ -13,7 +13,7 @@ using namespace nocturne::analysis;
 int main (int argc, char** argv)
 {
     const double sr = argc > 1 ? std::atof (argv[1]) : 48000.0;
-    const Case cases[] = { Case::saw, Case::pulse10, Case::sync, Case::pwmAudio, Case::fmAudio };
+    const Case cases[] = { Case::saw, Case::pulse10, Case::sync, Case::syncPulse, Case::pwmAudio, Case::fmAudio, Case::pwmDeep, Case::pwmJump };
     const double pitches[] = { 110.0, 440.0, 1760.0, 3520.0 };
     const int factors[] = { 1, 2, 4, 8 };
 
