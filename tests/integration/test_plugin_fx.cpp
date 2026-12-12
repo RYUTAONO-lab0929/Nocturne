@@ -119,7 +119,7 @@ TEST_CASE ("Effects Off is bit-exact to the dry voices; unimplemented types (and
         {
             setParam (*p, pid::fxAType, 0.0f); // slot A Off (every slot-A type is implemented now)
             setParam (*p, pid::fxAMix, 127.0f);
-            setParam (*p, pid::fxBType, 10.0f); // Hall: not implemented yet
+            setParam (*p, pid::fxBType, 12.0f); // Plate: not implemented yet
             setParam (*p, pid::fxBMix, 127.0f);
         }
         setParam (wet, pid::fxOn, 1.0f); // On, but no algorithm implemented yet: pass-through
@@ -302,6 +302,39 @@ TEST_CASE ("Shipped effects (all slot-A types): audible when On, bit-exact dry w
     CHECK (finite);
     CHECK (w.getMagnitude (0, 0, 256) > 0.001f);
     CHECK (on.getTailLengthSeconds() >= 1.0);
+    }
+}
+
+TEST_CASE ("Hall and room reverbs in slot B: audible when On, bit-exact dry when Off, tail reported", "[plugin][fx][reverb]")
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    for (float type : { 10.0f, 11.0f }) // Hall, Room
+    {
+        INFO ("type " << type);
+        NocturneProcessor dry, on, off;
+        for (auto* p : { &dry, &on, &off })
+        {
+            prepare (*p, 2);
+            setParam (*p, pid::fxBType, type);
+            setParam (*p, pid::fxBMix, 127.0f);
+            setParam (*p, pid::fxBParam1, 64.0f);
+            setParam (*p, pid::fxBParam2, 64.0f);
+        }
+        setParam (on, pid::fxOn, 1.0f);
+        const auto d = render (dry, 2, 8);
+        const auto w = render (on, 2, 8);
+        const auto o = render (off, 2, 8);
+        CHECK (on.getEffects().isImplemented (static_cast<dsp::fx::Type> ((int) type)));
+        for (int ch = 0; ch < 2; ++ch)
+            CHECK (std::memcmp (d.getReadPointer (ch), o.getReadPointer (ch), 256 * sizeof (float)) == 0);
+        CHECK (std::memcmp (d.getReadPointer (0), w.getReadPointer (0), 256 * sizeof (float)) != 0);
+        bool finite = true;
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < w.getNumSamples(); ++i)
+                finite = finite && std::isfinite (w.getSample (ch, i));
+        CHECK (finite);
+        CHECK (w.getMagnitude (0, 0, w.getNumSamples()) > 0.001f);
+        CHECK (on.getTailLengthSeconds() >= 8.0); // the longest hall
     }
 }
 

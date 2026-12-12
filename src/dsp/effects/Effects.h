@@ -7,6 +7,7 @@
 #include "Chorus.h"
 #include "Flanger.h"
 #include "Phaser.h"
+#include "Reverb.h"
 #include "RingModulator.h"
 #include "DigitalDelay.h"
 #include "EffectsChain.h"
@@ -27,6 +28,8 @@ inline std::unique_ptr<Processor> makeEffect (Type t)
         case Type::ringMod: return std::make_unique<RingModulator>();
         case Type::flanger1: return std::make_unique<Flanger> (FlangerModel::fl1);
         case Type::flanger2: return std::make_unique<Flanger> (FlangerModel::fl2);
+        case Type::hall: return std::make_unique<FdnReverb> (ReverbModel::hall);
+        case Type::room: return std::make_unique<FdnReverb> (ReverbModel::room);
         default: return nullptr;
     }
 }
