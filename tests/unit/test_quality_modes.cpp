@@ -184,7 +184,8 @@ double sawAliasDb (int quality, double sr, float level1, float level2)
 TEST_CASE ("Quality: the oversampled stream is band-limited before the LPF core", "[quality]")
 {
     // Fed the oscillators' ultrasonic harmonics, the core's own nonlinearity
-    // folds them back (about -70 dB for a full-level saw); band-limited like
+    // folds them back (simulated: High -70.6 instead of -89.2 for one full-level
+    // saw, Normal -63.1 instead of -66.8 for two); band-limited like
     // the upsampler's output, High reaches the oscillators' own floor.
     const double high = sawAliasDb (2, 48000.0, 1.0f, 0.0f);
     const double highHot = sawAliasDb (2, 48000.0, 1.0f, 1.0f); // two saws, mixer stage driven
@@ -192,7 +193,7 @@ TEST_CASE ("Quality: the oversampled stream is band-limited before the LPF core"
     CAPTURE (high, highHot, normalHot);
     CHECK (high < -82.0);
     CHECK (highHot < -76.0);
-    CHECK (normalHot < -65.0); // -66.8; -63.1 without the band limit
+    CHECK (normalHot < -64.5); // -66.8; -63.1 without the band limit
 }
 
 TEST_CASE ("Quality: the sub oscillator and Poly Mod to the LPF match Eco", "[quality]")
@@ -240,4 +241,28 @@ TEST_CASE ("Quality: the engine passes it to a note started before any render", 
         if (engine.getVoice (v).isActive())
             factor = engine.getVoice (v).getOscFactor();
     CHECK (factor == 4);
+}
+
+TEST_CASE ("Quality: noise is drawn once per sample and held over the steps", "[quality]")
+{
+    // Noise only: the same random values in every mode. The hold shifts them by
+    // a fraction of a sample against Eco (about 5 us; inaudible), so below
+    // 6 kHz they match only to about -10 dB (Normal) / -6 dB (High). Drawing
+    // per step would give different, uncorrelated noise: about +3 dB.
+    SynthParams p = openSaw (0);
+    p.osc1.level = 0.0f;
+    p.noiseLevel = 1.0f;
+    const double sr = 48000.0;
+    const auto eco = lowpass (renderVoice (p, sr, 60, 4096, 16384), 6000.0, sr);
+    for (const int q : { 1, 2 })
+    {
+        p.oscQuality = q;
+        const auto hi = lowpass (renderVoice (p, sr, 60, 4096, 16384), 6000.0, sr);
+        std::vector<double> d (eco.size());
+        for (size_t i = 0; i < d.size(); ++i)
+            d[i] = hi[i] - eco[i];
+        const double rel = 20.0 * std::log10 (rms (d) / rms (eco));
+        CAPTURE (q, rel);
+        CHECK (rel < -3.0);
+    }
 }

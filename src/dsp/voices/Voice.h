@@ -228,7 +228,7 @@ public:
             // Oscillator section: oscFactor steps per sample at the oscillator
             // rate (NOC-DSP-OSC-006 part 3). Controls stay at the base rate;
             // noise is drawn once per sample and held (same values in every mode).
-            const float nz = noiseLvl > 0.0f ? noiseLvl * noise.nextBipolar() : 0.0f;
+            const float nzRaw = noiseLvl > 0.0f ? noise.nextBipolar() : 0.0f; // scaled in the sum, as before (same rounding)
             const double oscRate = sampleRate * oscFactor;
             std::array<float, kMaxOscFactor> mixHi {};
             float pmSum = 0.0f;
@@ -256,7 +256,7 @@ public:
 
                 float m = lvl1 * o1 + lvl2 * o2 + subLvl * s;
                 if (noiseLvl > 0.0f)
-                    m += nz;
+                    m += noiseLvl * nzRaw;
                 mixHi[(size_t) q] = m * 0.5f; // mixer gain (see below)
                 pmSum += pm;
             }

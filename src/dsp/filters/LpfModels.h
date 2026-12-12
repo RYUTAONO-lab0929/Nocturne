@@ -386,7 +386,8 @@ public:
         through process()'s upsampler (kCentre samples at 2x), so a voice can
         switch between the two without moving its controls. Without that band
         limit the core's own nonlinearity folds the oscillators' ultrasonic
-        harmonics back (about -66 dB at full level, measured in the PR).
+        harmonics back (about -63 dB for two full-level saws at 48 kHz in Normal, simulated;
+        -67 with the band limit; see test_quality_modes.cpp).
         AlignLatency = false: the caller has already band-limited and delayed it. */
     template <bool AlignLatency = true, typename Pre>
     float processAtCoreRate (double hiEven, double hiOdd, double cutoffHz, float resonance, Pre&& pre) noexcept

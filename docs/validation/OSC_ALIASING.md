@@ -184,7 +184,7 @@ These are **lower bounds**. Running the oscillator section at N× also runs its 
 
 ## Quality modes (NOC-DSP-OSC-006 part 3, implemented)
 
-Parameter `osc_quality` (appended; a Nocturne setting, not a hardware control): **Eco**, **Normal** (plug-in default) and **High**. In the DSP library, `SynthParams::oscQuality` defaults to Eco, so the engine stays as before for code that does not set it.
+Parameter `osc_quality` (appended; a Nocturne setting, not a hardware control): **Eco**, **Normal** (plug-in default) and **High**. States saved before it existed load as Normal: slightly less aliasing than before and about 6 % more CPU (pre-release, so no shipped state is affected). In the DSP library, `SynthParams::oscQuality` defaults to Eco, so the engine stays as before for code that does not set it.
 
 The rule keeps the **oscillator rate** at about 96 kHz in Normal and about 192 kHz in High (`Voice::oscFactorFor`, tested):
 
@@ -198,11 +198,11 @@ From 176.4 kHz every mode is the Eco engine, bit for bit (tested).
 
 **How it runs** (`Voice`, `NewtonLowpass::processAtCoreRate`, `BandLimit4to2`):
 - **The oscillator section** (both oscillators, sync, Poly Mod, the sub) runs N steps per sample. The controls, envelopes, LFO and drift stay at the host rate.
-  - Noise is drawn once per sample and held over the steps. This keeps the same values and level in every mode; the hold costs about 2 dB at 20 kHz.
+  - Noise is drawn once per sample and held over the steps. This keeps the same values and level in every mode. The hold costs 2–3 dB at 20 kHz (Normal at 48 kHz −2.0, High at 44.1 kHz −3.0), and shifts the noise by a fraction of a sample (about 5 µs) against Eco (tested).
   - Poly Mod to the filters uses the mean of the steps.
 - **At 2x**, the steps go straight to the LPF core, which already runs at 2x. They are first band-limited to the host Nyquist by the same half-band the upsampler uses.
   - So the core sees the same band and the same latency as in Eco.
-  - Without that band limit, the core's own nonlinearity folds the oscillators' ultrasonic harmonics back: about −66 dB for a full-level saw, measured while building this. A test keeps it.
+  - Without that band limit, the core's own nonlinearity folds the oscillators' ultrasonic harmonics back. Simulated at 48 kHz: High −70.6 dB instead of −89.2 for one full-level saw; Normal −63.1 instead of −66.8 for two. A test keeps it.
 - **At 4x**, a 189-tap filter at 4x does the same band limit and decimates to 2x, with the same latency.
 - **Same latency in every mode.**
   - The oscillators' one-step output delay is padded to a whole host sample.
