@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-12",
   "level": "pre-A",
-  "iteration": 16,
+  "iteration": 17,
   "toolchain": {
     "os": "macOS 26.6 arm64",
     "clang": "Apple clang 21.0.0",
@@ -16,9 +16,9 @@
     "standalone": "ok (local + CI build)"
   },
   "tests": {
-    "dsp_unit": "154/154 pass",
-    "asan_ubsan": "154/154 pass",
-    "plugin_integration": "15 cases / 379 assertions pass (CI)",
+    "dsp_unit": "166/166 pass",
+    "asan_ubsan": "166/166 pass",
+    "plugin_integration": "15 cases / 419 assertions pass (CI)",
     "pluginval_vst3_strict10": "SUCCESS (local + CI)",
     "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI"
   },
@@ -26,7 +26,7 @@
     "NOC-PERF-001 (partial: engine benchmark on M2)"
   ],
   "next": [
-    "NOC-FX-FL (flangers 1/2)",
+    "NOC-FX-RING (ring modulator)",
     "NOC-DSP-LPF-002 (#22)"
   ],
   "ableton_verified": false,
@@ -57,7 +57,8 @@
     "NOC-FX-DDL",
     "NOC-FX-BBD",
     "NOC-FX-CHO",
-    "NOC-FX-PH"
+    "NOC-FX-PH",
+    "NOC-FX-FL"
   ],
   "licence": "AGPL-3.0-only"
 }
