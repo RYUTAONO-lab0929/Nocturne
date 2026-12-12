@@ -4,7 +4,7 @@
 // one replaces the baseline LadderLowpass. NOT a model of the Prophet-6
 // circuit, and no claim of identity is made (issue #22 acceptance).
 //
-// Structure (INFERRED from FILTER_MODEL.md: "classic 4-pole cascade with global
+// Structure (INFERRED from docs/research/FILTER_MODEL.md: "classic 4-pole cascade with global
 // negative feedback", Prophet-5 lineage): four buffered OTA integrators in
 // series, each dy/dt = wc * tanh(x - y), with the input summed against k * y4.
 // Units: 1.0 = full-scale signal; the tanh knee sits at that scale. Non-finite
@@ -14,8 +14,9 @@
 //              replaced by its secant slope at the previous sample's operating
 //              point, so every sample is one linear ZDF solve. No iterations.
 //   * Newton — the same trapezoidal equations solved exactly (nonlinear
-//              state-space, 4 unknowns) with Newton's method started from the
-//              TptNl estimate, at most kMaxIterations per sample; when it does not converge (or goes
+//              state-space, 4 unknowns) with Newton steps (backtracking on
+//              the residual) started from the TptNl estimate, at most
+//              kMaxIterations per sample; when it does not converge (or goes
 //              non-finite) the sample falls back to the TptNl answer and the
 //              fallback is counted.
 //   * Ode    — the continuous ODE integrated with explicit RK4, 4 substeps per
@@ -110,8 +111,9 @@ private:
 class Newton
 {
 public:
-    static constexpr int kMaxIterations = 8;
+    static constexpr int kMaxIterations = 12;
     static constexpr double kTolerance = 1e-10;
+    static constexpr int kMaxHalvings = 6;
 
     void prepare (double sampleRate) noexcept
     {
@@ -148,45 +150,65 @@ public:
             auto d0 = d;
             TptNl::step (s0, d0, v, u, g, k);
         }
-        bool converged = false;
-        int it = 0;
-        for (; it < iterationCap; ++it)
-        {
-            std::array<double, 4> F {}, t {}, dd {};
+        // Residuals F_i(v) and the slopes dd_i = g * tanh'(x_i - v_i) at v.
+        auto evaluate = [&] (const std::array<double, 4>& w, std::array<double, 4>& F, std::array<double, 4>& dd) {
+            double norm = 0.0;
             for (int i = 0; i < 4; ++i)
             {
-                const double x = i == 0 ? u - k * v[3] : v[(size_t) (i - 1)];
-                t[(size_t) i] = std::tanh (x - v[(size_t) i]);
-                dd[(size_t) i] = g * (1.0 - t[(size_t) i] * t[(size_t) i]); // g * tanh'
-                F[(size_t) i] = v[(size_t) i] - s[(size_t) i] - g * t[(size_t) i];
+                const double x = i == 0 ? u - k * w[3] : w[(size_t) (i - 1)];
+                const double t = std::tanh (x - w[(size_t) i]);
+                dd[(size_t) i] = g * (1.0 - t * t);
+                F[(size_t) i] = w[(size_t) i] - s[(size_t) i] - g * t;
+                norm = std::max (norm, std::abs (F[(size_t) i]));
             }
+            return norm;
+        };
+        std::array<double, 4> F {}, dd {};
+        double norm = evaluate (v, F, dd);
+        bool converged = false;
+        int it = 0;
+        while (it < iterationCap && std::isfinite (norm))
+        {
+            ++it;
             // Jacobian: J_ii = 1 + dd_i; J_i,i-1 = -dd_i (i > 0); J_0,3 = +dd_0 * k.
-            // Solve J * delta = -F by forward substitution in delta_3 (the feedback term).
-            // delta_0 = (-F0 - dd0*k*delta3) / (1 + dd0)
-            // delta_i = (-F_i + dd_i*delta_{i-1}) / (1 + dd_i)  -> each is a + b*delta3
-            double a = -F[0] / (1.0 + dd[0]), b = -dd[0] * k / (1.0 + dd[0]);
-            std::array<double, 4> ca {}, cb {};
-            ca[0] = a;
-            cb[0] = b;
+            // Solve J * delta = -F by forward substitution, each delta_i = a_i + b_i * delta_3.
+            std::array<double, 4> ca {}, cb {}, delta {};
+            ca[0] = -F[0] / (1.0 + dd[0]);
+            cb[0] = -dd[0] * k / (1.0 + dd[0]);
             for (int i = 1; i < 4; ++i)
             {
                 ca[(size_t) i] = (-F[(size_t) i] + dd[(size_t) i] * ca[(size_t) (i - 1)]) / (1.0 + dd[(size_t) i]);
                 cb[(size_t) i] = dd[(size_t) i] * cb[(size_t) (i - 1)] / (1.0 + dd[(size_t) i]);
             }
-            const double delta3 = ca[3] / (1.0 - cb[3]);
+            const double delta3 = ca[3] / (1.0 - cb[3]); // cb[3] <= 0: never singular
             double maxStep = 0.0;
             for (int i = 0; i < 4; ++i)
             {
-                const double delta = ca[(size_t) i] + cb[(size_t) i] * delta3;
-                v[(size_t) i] += delta;
-                maxStep = std::max (maxStep, std::abs (delta));
+                delta[(size_t) i] = ca[(size_t) i] + cb[(size_t) i] * delta3;
+                maxStep = std::max (maxStep, std::abs (delta[(size_t) i]));
             }
-            if (! (maxStep < 1e3)) // diverging or NaN
-                break;
-            if (maxStep < kTolerance)
+            // Backtracking: deep in saturation a full step can overshoot into
+            // a 2-cycle, so halve it (at most kMaxHalvings times) until the
+            // largest residual shrinks. The accepted point's F and dd are reused.
+            double lambda = 1.0;
+            std::array<double, 4> trial {}, Ft {}, ddt {};
+            double normT = 0.0;
+            for (int h = 0; h <= kMaxHalvings; ++h)
+            {
+                for (int i = 0; i < 4; ++i)
+                    trial[(size_t) i] = v[(size_t) i] + lambda * delta[(size_t) i];
+                normT = evaluate (trial, Ft, ddt);
+                if (normT < norm || h == kMaxHalvings)
+                    break;
+                lambda *= 0.5;
+            }
+            v = trial;
+            F = Ft;
+            dd = ddt;
+            norm = normT;
+            if (lambda * maxStep < kTolerance)
             {
                 converged = true;
-                ++it;
                 break;
             }
         }
@@ -201,13 +223,11 @@ public:
             for (int i = 0; i < 4; ++i)
             {
                 const double x = i == 0 ? u - k * v[3] : v[(size_t) (i - 1)];
-                lastResidual = std::max (lastResidual, std::abs (v[(size_t) i] - s[(size_t) i] - g * std::tanh (x - v[(size_t) i])));
-            }
-            for (int i = 0; i < 4; ++i)
-            {
-                const double x = i == 0 ? u - k * v[3] : v[(size_t) (i - 1)];
                 const double diff = x - v[(size_t) i];
-                s[(size_t) i] = flush (v[(size_t) i] + g * std::tanh (diff));
+                const double th = std::tanh (diff);
+                // The residual reuses the tanh the state update needs anyway.
+                lastResidual = std::max (lastResidual, std::abs (v[(size_t) i] - s[(size_t) i] - g * th));
+                s[(size_t) i] = flush (v[(size_t) i] + g * th);
                 d[(size_t) i] = flush (diff);
                 y[(size_t) i] = flush (v[(size_t) i]);
             }
@@ -216,7 +236,11 @@ public:
         else
         {
             ++fallbacks;
-            out = TptNl::step (s, d, y, u, g, k); // advances s, d and the stage outputs
+            // Advances s, d and the stage outputs. Note: the state left behind
+            // is TptNl's trapezoidal history (s = y + g*secant*diff), not the
+            // exact model's (y + g*tanh(diff)); the next exact solve starts
+            // from it. The difference is small and bounded.
+            out = TptNl::step (s, d, y, u, g, k);
         }
         return static_cast<float> (outputGain (k) * out);
     }
@@ -235,6 +259,8 @@ class Ode
 {
 public:
     static constexpr int kSubsteps = 4;
+    /** For tests: a reference with more substeps. Default kSubsteps. */
+    void setSubsteps (int n) noexcept { substeps = std::clamp (n, 1, 256); }
 
     void prepare (double sampleRate) noexcept
     {
@@ -247,7 +273,7 @@ public:
     {
         const double wc = 2.0 * kPi * clampFc (cutoffHz, sr);
         const double k = feedbackK (resonance);
-        const double h = 1.0 / (sr * kSubsteps);
+        const double h = 1.0 / (sr * substeps);
         const double u = safeInput (in); // input held over the sample
         auto f = [&] (const std::array<double, 4>& v) {
             std::array<double, 4> r {};
@@ -258,7 +284,7 @@ public:
             }
             return r;
         };
-        for (int n = 0; n < kSubsteps; ++n)
+        for (int n = 0; n < substeps; ++n)
         {
             const auto k1 = f (y);
             std::array<double, 4> t {};
@@ -279,6 +305,7 @@ public:
 
 private:
     double sr = 48000.0;
+    int substeps = kSubsteps;
     std::array<double, 4> y {};
 };
 } // namespace nocturne::dsp::lpf

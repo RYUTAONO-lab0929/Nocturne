@@ -167,6 +167,7 @@ TEST_CASE ("LPF Newton: iterations bounded, no fallback in normal use, exact fal
     lpf::Newton n;
     n.prepare (kSr);
     int maxIt = 0;
+    long sumIt = 0;
     double maxRes = 0.0;
     bool finite = true;
     for (int i = 0; i < 96000; ++i)
@@ -175,12 +176,15 @@ TEST_CASE ("LPF Newton: iterations bounded, no fallback in normal use, exact fal
         const float y = n.process (u (rng), fc, (float) (0.5 + 0.5 * std::sin (i * 3e-5)));
         finite = finite && std::isfinite (y);
         maxIt = std::max (maxIt, n.getLastIterations());
+        sumIt += n.getLastIterations();
         maxRes = std::max (maxRes, n.getLastResidual());
     }
-    CAPTURE (maxIt, maxRes, n.getFallbacks());
+    const double meanIt = (double) sumIt / 96000.0;
+    CAPTURE (maxIt, meanIt, maxRes, n.getFallbacks());
     CHECK (finite);
     CHECK (maxIt <= lpf::Newton::kMaxIterations);
-    CHECK (maxRes < 1e-9); // the trapezoidal equations really are solved
+    CHECK (meanIt < 4.5);          // measured 4.07: quadratic convergence from the TptNl start
+    CHECK (maxRes < 1e-9);         // the trapezoidal equations really are solved
     CHECK (n.getFallbacks() == 0); // full-scale x3 noise, swept cutoff and resonance
 
     // With no iteration allowed nothing converges: every sample takes the
@@ -195,6 +199,107 @@ TEST_CASE ("LPF Newton: iterations bounded, no fallback in normal use, exact fal
     CHECK (a == b);
     CHECK (capped.getFallbacks() == 4800);
     CHECK (capped.getLastIterations() == 0);
+}
+
+TEST_CASE ("LPF Newton: no fallback for a loud saw or square into a wide-open, self-oscillating filter", "[lpf][lpf-models]")
+{
+    // An undamped Newton falls into a 2-cycle here (step stuck at ~10); the
+    // backtracking line search removes it. Measured worst case: 10 iterations
+    // for the +-100 square (the input limit), 7 for the saws.
+    for (const double sr : { 48000.0, 96000.0 })
+        for (const double amp : { 1.0, 2.0, 5.0, 100.0 })
+        {
+            lpf::Newton n;
+            n.prepare (sr);
+            int maxIt = 0;
+            for (int i = 0; i < (int) sr; ++i)
+            {
+                const double ph = std::fmod (110.0 * i / sr, 1.0);
+                const double x = amp > 50.0 ? (ph < 0.5 ? amp : -amp) : amp * (2.0 * ph - 1.0);
+                n.process ((float) x, 0.44 * sr, 1.0f);
+                maxIt = std::max (maxIt, n.getLastIterations());
+            }
+            CAPTURE (sr, amp, maxIt);
+            CHECK (n.getFallbacks() == 0);
+        }
+}
+
+TEST_CASE ("LPF Ode: fourth-order accurate against a 64-substep reference", "[lpf][lpf-models]")
+{
+    auto maxError = [] (int substeps) {
+        lpf::Ode a, ref;
+        a.prepare (kSr);
+        ref.prepare (kSr);
+        a.setSubsteps (substeps);
+        ref.setSubsteps (64);
+        double e = 0.0;
+        for (int i = 0; i < 9600; ++i)
+        {
+            const float x = (float) (2.0 * std::sin (2.0 * kPiD * 440.0 * i / kSr));
+            e = std::max (e, std::abs ((double) a.process (x, 8000.0, 0.9f) - (double) ref.process (x, 8000.0, 0.9f)));
+        }
+        return e;
+    };
+    const double e4 = maxError (lpf::Ode::kSubsteps), e8 = maxError (8);
+    CAPTURE (e4, e8); // measured 3.0e-5 and 2.0e-6 (peak output 0.63)
+    CHECK (e4 < 1e-4);
+    CHECK (e4 / e8 > 10.0); // halving h divides the error by ~16 (2^4)
+}
+
+TEST_CASE ("LPF candidates: self-oscillation ratio holds at 96 kHz up to 10 kHz", "[lpf][lpf-models]")
+{
+    // At 48 kHz, Newton's oscillation locks to whole or simple-fraction sample
+    // periods above ~6 kHz (e.g. exactly 8 kHz = 48 kHz / 6 for fc = 10 kHz);
+    // at 96 kHz the ratio holds (Newton measured 0.852 at 10 kHz).
+    constexpr double sr = 96000.0;
+    auto ratio = [] (auto& f, double fc) {
+        f.prepare (sr);
+        std::vector<double> y (192000);
+        for (size_t i = 0; i < y.size(); ++i)
+            y[i] = f.process (i == 0 ? 0.01f : 0.0f, fc, 1.0f);
+        double first = -1.0, last = -1.0;
+        int count = 0;
+        for (size_t i = 96001; i < y.size(); ++i)
+            if (y[i - 1] < 0.0 && y[i] >= 0.0)
+            {
+                const double t = (double) (i - 1) + y[i - 1] / (y[i - 1] - y[i]);
+                if (first < 0.0)
+                    first = t;
+                last = t;
+                ++count;
+            }
+        return (count - 1) * sr / (last - first) / fc;
+    };
+    for (const double fc : { 1000.0, 10000.0 })
+    {
+        lpf::Newton n;
+        lpf::Ode o;
+        const double rn = ratio (n, fc), ro = ratio (o, fc);
+        CAPTURE (fc, rn, ro);
+        CHECK (rn > 0.846);
+        CHECK (rn < 0.856);
+        CHECK (ro > 0.846);
+        CHECK (ro < 0.856);
+    }
+}
+
+TEST_CASE ("LPF candidates: a decay reaches exact zero (no denormal tail)", "[lpf][lpf-models]")
+{
+    auto check = [] (auto& f, const char* name) {
+        f.prepare (kSr);
+        f.process (1.0f, 1000.0, 0.5f);
+        float y = 1.0f;
+        for (int i = 0; i < 48000; ++i)
+            y = f.process (0.0f, 1000.0, 0.5f);
+        CAPTURE (name, y);
+        CHECK (y == 0.0f);
+    };
+    lpf::TptNl t;
+    lpf::Newton n;
+    lpf::Ode o;
+    check (t, "tpt");
+    check (n, "newton");
+    check (o, "ode");
 }
 
 TEST_CASE ("LPF candidates: Newton is the exact solution the TptNl estimate approximates", "[lpf][lpf-models]")
@@ -267,4 +372,26 @@ TEST_CASE ("LPF candidates: one bad input sample does not stop a self-oscillatin
     check (t, "tpt");
     check (n, "newton");
     check (o, "ode");
+}
+
+TEST_CASE ("LPF candidates: input beyond +-100 is limited to +-100", "[lpf][lpf-models]")
+{
+    auto check = [] (auto& a, auto& b, const char* name) {
+        a.prepare (kSr);
+        b.prepare (kSr);
+        bool same = true;
+        for (int i = 0; i < 4800; ++i)
+        {
+            const float sgn = (i / 100) % 2 ? -1.0f : 1.0f;
+            same = same && a.process (sgn * 1.0e6f, 2000.0, 0.8f) == b.process (sgn * 100.0f, 2000.0, 0.8f);
+        }
+        CAPTURE (name);
+        CHECK (same);
+    };
+    lpf::TptNl t1, t2;
+    lpf::Newton n1, n2;
+    lpf::Ode o1, o2;
+    check (t1, t2, "tpt");
+    check (n1, n2, "newton");
+    check (o1, o2, "ode");
 }
