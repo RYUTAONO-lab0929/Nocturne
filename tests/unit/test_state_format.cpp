@@ -78,7 +78,7 @@ TEST_CASE ("Version 1 (engine-unit) state migrates to the same engine settings",
         { pid::osc1Freq, -12 },   { pid::osc1Fine, 25 },     { pid::osc1Shape, 0.25 },  { pid::osc1Pw, 0.2 },
         { pid::osc1Level, 0.8 },  { pid::osc2Freq, 7 },      { pid::osc2Fine, -50 },    { pid::osc2Shape, 1 },
         { pid::osc2Pw, 0.95 },    { pid::osc2Level, 0.5 },   { pid::subLevel, 0.3 },    { pid::noiseLevel, 0.1 },
-        { pid::lpfCutoff, 8000 }, { pid::lpfRes, 0.6 },      { pid::lpfEnvAmt, -0.5 },  { pid::lpfKeyTrack, 0.5 },
+        { pid::lpfCutoff, 8000 }, { pid::lpfRes, 0.6 },      { pid::lpfEnvAmt, -0.5 },  { pid::lpfKeyTrack, 0.3 },
         { pid::hpfCutoff, 20 },   { pid::hpfRes, 0.2 },      { pid::fenvA, 0.01 },      { pid::fenvD, 0.4 },
         { pid::fenvS, 0.25 },     { pid::fenvR, 1.5 },       { pid::aenvA, 0.002 },     { pid::aenvD, 0.4 },
         { pid::aenvS, 1 },        { pid::aenvR, 0.3 },       { pid::masterVolume, 0.7 }, { pid::osc1Sync, 1 },
@@ -97,11 +97,18 @@ TEST_CASE ("Version 1 (engine-unit) state migrates to the same engine settings",
     CHECK (p.osc2.semitones == 7.0f);
     CHECK (p.osc2.fineCents == Catch::Approx (-50.0f));
     CHECK (p.osc2.pulseWidth == Catch::Approx (0.95f));
+    CHECK (p.osc2.shape == Catch::Approx (1.0f));
+    CHECK (p.osc2.level == Catch::Approx (0.5f));
     CHECK (p.subLevel == Catch::Approx (0.3f));
+    CHECK (p.noiseLevel == Catch::Approx (0.1f));
+    CHECK (p.hpfResonance == Catch::Approx (0.2f));
+    CHECK (p.filterEnv.decay == Catch::Approx (0.4f).epsilon (1e-4));
+    CHECK (p.ampEnv.sustain == Catch::Approx (1.0f));
+    CHECK (p.ampEnv.release == Catch::Approx (0.3f).epsilon (1e-4));
     CHECK (p.lpfCutoffHz == Catch::Approx (8000.0f).epsilon (1e-4));
     CHECK (p.lpfResonance == Catch::Approx (0.6f));
     CHECK (p.lpfEnvAmount == Catch::Approx (-0.5f));
-    CHECK (p.lpfKeyTrack == 0.5f);
+    CHECK (p.lpfKeyTrack == 0.5f); // 0.3 -> Half (round(v*2), not round(v))
     CHECK (p.hpfCutoffHz == Catch::Approx (20.0f).epsilon (1e-4));
     CHECK (p.filterEnv.attack == Catch::Approx (0.01f).epsilon (1e-4));
     CHECK (p.filterEnv.sustain == Catch::Approx (0.25f));
@@ -124,16 +131,65 @@ TEST_CASE ("Version 1 (engine-unit) state migrates to the same engine settings",
     CHECK_FALSE (p.vintage);
 }
 
-TEST_CASE ("Version 1 values outside the new range clamp instead of failing (session state)", "[state]")
+TEST_CASE ("Version 1 engine-unit values at the old range edges land on the new edges", "[state]")
 {
-    // Old ranges reached below the new ones (e.g. LPF 20 Hz -> step 32.5 is fine,
-    // but an old 0.0005 s attack sits at the bottom, and HPF 20 kHz at the top).
-    const auto r = fromEntries (1, { { pid::aenvA, 0.0001 }, { pid::hpfCutoff, 20000 }, { pid::lfoFreq, 1000 } },
+    const auto r = fromEntries (1, { { pid::aenvA, 0.0005 }, { pid::hpfCutoff, 20000 }, { pid::lfoFreq, 500 },
+                                     { pid::lpfKeyTrack, 0.8 } },
                                 Strictness::lenient);
     REQUIRE (r.ok);
-    CHECK (r.values[*indexOf (pid::aenvA)] == 0.0f);
+    CHECK (r.version == 1);
+    CHECK (r.values[*indexOf (pid::aenvA)] == Catch::Approx (0.0f).margin (1e-4));
     CHECK (r.values[*indexOf (pid::hpfCutoff)] == Catch::Approx (164.0f));
-    CHECK (r.values[*indexOf (pid::lfoFreq)] == 254.0f);
+    CHECK (r.values[*indexOf (pid::lfoFreq)] == Catch::Approx (254.0f));
+    CHECK (r.values[*indexOf (pid::lpfKeyTrack)] == 2.0f); // 0.8 -> Full
+}
+
+TEST_CASE ("Version 1 written in hardware units (builds #83-#85) is not migrated twice", "[state]")
+{
+    // Those builds saved the current layout but still labelled it version 1.
+    std::vector<Entry> hwDefaults;
+    for (std::size_t i = 0; i < kParamCount; ++i)
+        hwDefaults.push_back ({ kParams[i].id, defaultValue (i) });
+    CHECK_FALSE (isEngineUnitState (hwDefaults));
+    auto r = fromEntries (1, hwDefaults, Strictness::lenient);
+    REQUIRE (r.ok);
+    CHECK (r.version == 2);
+    CHECK (r.values == defaults());
+
+    auto edited = hwDefaults;
+    for (auto& e : edited)
+        if (e.id == pid::lpfCutoff)
+            e.value = 100.0;
+    r = fromEntries (1, edited, Strictness::lenient);
+    CHECK (r.values[*indexOf (pid::lpfCutoff)] == 100.0f);
+
+    // A full engine-unit session (pre-#83 defaults) is recognised as such.
+    const std::vector<Entry> engineDefaults = {
+        { pid::osc1Freq, 0 },   { pid::osc1Fine, 0 },  { pid::osc1Shape, 0.5 }, { pid::osc1Pw, 0.5 }, { pid::osc1Level, 0.8 },
+        { pid::osc2Freq, 0 },   { pid::osc2Fine, 0 },  { pid::osc2Shape, 0.5 }, { pid::osc2Pw, 0.5 }, { pid::osc2Level, 0 },
+        { pid::subLevel, 0 },   { pid::noiseLevel, 0 }, { pid::lpfCutoff, 8000 }, { pid::lpfRes, 0 },
+        { pid::lpfEnvAmt, 0 },  { pid::lpfKeyTrack, 0 }, { pid::hpfCutoff, 20 }, { pid::hpfRes, 0 },
+        { pid::fenvA, 0.002 },  { pid::fenvD, 0.4 },   { pid::fenvS, 0 },      { pid::fenvR, 0.3 },
+        { pid::aenvA, 0.002 },  { pid::aenvD, 0.4 },   { pid::aenvS, 1 },      { pid::aenvR, 0.3 },
+        { pid::masterVolume, 0.7 }, { pid::pmFenvAmt, 0 }, { pid::pmOsc2Amt, 0 }, { pid::slop, 0 },
+        { pid::lfoFreq, 2 },    { pid::lfoInitialAmt, 0 },
+    };
+    CHECK (isEngineUnitState (engineDefaults));
+    r = fromEntries (1, engineDefaults, Strictness::lenient);
+    CHECK (r.version == 1);
+    CHECK (hw::cutoffHz (r.values[*indexOf (pid::lpfCutoff)]) == Catch::Approx (8000.0f).epsilon (1e-4));
+    CHECK (r.values[*indexOf (pid::osc1Fine)] == Catch::Approx (127.0f));
+    // One value outside the old engine range is enough to mean hardware units.
+    auto mixed = engineDefaults;
+    mixed.push_back ({ pid::aenvS, 127 });
+    CHECK_FALSE (isEngineUnitState (mixed));
+    // Below an old minimum counts too: HPF 0 could not exist in the 20 Hz-20 kHz layout.
+    auto lowOnly = engineDefaults;
+    for (auto& e : lowOnly)
+        if (e.id == pid::hpfCutoff)
+            e.value = 0.0;
+    CHECK_FALSE (isEngineUnitState (lowOnly));
+    CHECK_FALSE (isEngineUnitState ({})); // nothing to judge by
 }
 
 TEST_CASE ("Current-version state loads unchanged; lenient load repairs bad data", "[state]")
@@ -204,6 +260,11 @@ TEST_CASE ("Malformed preset files are rejected", "[state]")
         { "two names", withLine (good, "name Night Mist\n", "name A\nname B\n") },
         { "control char in name", withLine (good, "Night Mist", std::string ("Night\x01Mist")) },
         { "name too long", withLine (good, "Night Mist", std::string (65, 'x')) },
+        { "empty name", withLine (good, "name Night Mist", "name ") },
+        { "truncated UTF-8", withLine (good, "Night Mist", std::string ("Night \xC3")) },
+        { "overlong UTF-8", withLine (good, "Night Mist", std::string ("\xC0\xAF")) },
+        { "UTF-8 surrogate", withLine (good, "Night Mist", std::string ("\xED\xA0\x80")) },
+        { "stray continuation", withLine (good, "Night Mist", std::string ("a\x80" "b")) },
         { "duplicate id", good + "lpf_cutoff 10\n" },
         { "nan", withLine (good, "lpf_cutoff 164", "lpf_cutoff nan") },
         { "inf", withLine (good, "lpf_cutoff 164", "lpf_cutoff inf") },
@@ -227,10 +288,15 @@ TEST_CASE ("Malformed preset files are rejected", "[state]")
         CHECK_FALSE (r.ok);
         CHECK_FALSE (r.error.empty());
     }
+    // Line limit boundary: exactly kMaxLines lines load, one more is rejected.
     std::string many = "NOCTURNE-PRESET 2\nname x\n";
-    for (int i = 0; i < 1100; ++i)
-        many += "unknown_" + std::to_string (i) + " 1\n";
-    CHECK_FALSE (parsePresetText (many).ok); // too many lines
+    for (std::size_t i = 2; i < kMaxLines; ++i)
+        many += "u" + std::to_string (i) + " 1\n";
+    CHECK (parsePresetText (many).ok);
+    CHECK_FALSE (parsePresetText (many + "u_last 1\n").ok);
+    // Name length boundary and valid multi-byte names.
+    CHECK (parsePresetText (withLine (good, "Night Mist", std::string (64, 'x'))).ok);
+    CHECK (parsePresetText (withLine (good, "Night Mist", "\xE5\xA4\x9C\xE6\x83\xB3\xE6\x9B\xB2 \xF0\x9F\x8C\x99")).ok);
 }
 
 TEST_CASE ("Unknown parameters in a preset are reported, not fatal", "[state]")

@@ -3,8 +3,10 @@
 // JUCE-free so it can be unit- and fuzz-tested without the plug-in.
 //
 // State versions:
-//   1  development builds before PR #83: values stored in engine units
-//      (Hz, seconds, -1..1, 0..1, semitones, cents).
+//   1  development builds. Before PR #83 values were engine units (Hz,
+//      seconds, -1..1, 0..1, semitones, cents); builds from #83 until this
+//      change still wrote "1" but already used hardware units. The two are
+//      told apart by value ranges (isEngineUnitState).
 //   2  hardware program units (docs/specs/PARAMETER_MAPPING.md).
 //
 // Two strictness levels:
@@ -91,6 +93,49 @@ inline double migrateV1ToV2 (std::string_view id, double v) noexcept
     return v; // master volume, switches, LFO shape: unchanged
 }
 
+/** Ranges of the engine-unit layout used before PR #83 (min, max). */
+inline bool engineUnitRange (std::string_view id, double& lo, double& hi) noexcept
+{
+    struct R { const char* id; double lo, hi; };
+    static constexpr R kOld[] = {
+        { pid::osc1Freq, -24, 24 }, { pid::osc2Freq, -24, 24 }, { pid::osc1Fine, -50, 50 }, { pid::osc2Fine, -50, 50 },
+        { pid::osc1Shape, 0, 1 }, { pid::osc2Shape, 0, 1 }, { pid::osc1Pw, 0.05, 0.95 }, { pid::osc2Pw, 0.05, 0.95 },
+        { pid::osc1Level, 0, 1 }, { pid::osc2Level, 0, 1 }, { pid::subLevel, 0, 1 }, { pid::noiseLevel, 0, 1 },
+        { pid::lpfCutoff, 20, 20000 }, { pid::hpfCutoff, 20, 20000 }, { pid::lpfRes, 0, 1 }, { pid::hpfRes, 0, 1 },
+        { pid::lpfEnvAmt, -1, 1 }, { pid::lpfKeyTrack, 0, 1 }, { pid::fenvA, 0.0005, 20 }, { pid::aenvA, 0.0005, 20 },
+        { pid::fenvD, 0.001, 20 }, { pid::fenvR, 0.001, 20 }, { pid::aenvD, 0.001, 20 }, { pid::aenvR, 0.001, 20 },
+        { pid::fenvS, 0, 1 }, { pid::aenvS, 0, 1 }, { pid::pmFenvAmt, -1, 1 }, { pid::pmOsc2Amt, -1, 1 },
+        { pid::slop, 0, 1 }, { pid::lfoFreq, 0.05, 500 }, { pid::lfoInitialAmt, 0, 1 },
+    };
+    for (const auto& r : kOld)
+        if (id == r.id)
+        {
+            lo = r.lo;
+            hi = r.hi;
+            return true;
+        }
+    return false;
+}
+
+/** True when a version-1 state is in engine units: every value whose meaning
+    changed lies inside its old engine range. A hardware-unit state (written by
+    builds from PR #83 on, still labelled 1) falls outside at least one of them
+    in practice: e.g. HPF cutoff 0 < 20 Hz, sustain 127 > 1, fine 127 > 50. */
+inline bool isEngineUnitState (const std::vector<Entry>& entries) noexcept
+{
+    int checked = 0;
+    for (const auto& e : entries)
+    {
+        double lo = 0, hi = 0;
+        if (! engineUnitRange (e.id, lo, hi) || ! std::isfinite (e.value))
+            continue;
+        if (e.value < lo - 1e-6 || e.value > hi + 1e-6)
+            return false;
+        ++checked;
+    }
+    return checked > 0;
+}
+
 inline double migrate (std::string_view id, double v, int fromVersion) noexcept
 {
     if (fromVersion < 2)
@@ -112,6 +157,10 @@ inline LoadResult fromEntries (int version, const std::vector<Entry>& entries, S
         r.error = "unsupported version " + std::to_string (version);
         return r;
     }
+    // Version 1 written by builds from PR #83 on is already in hardware units.
+    if (version == 1 && ! isEngineUnitState (entries))
+        version = 2;
+    r.version = version;
     std::array<bool, kParamCount> seen {};
     for (const auto& e : entries)
     {
@@ -222,9 +271,39 @@ inline std::string formatNumber (double v)
 
 inline bool isIdChar (char c) noexcept { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; }
 
+/** Well-formed UTF-8 (no overlongs, surrogates or code points > U+10FFFF). */
+inline bool isValidUtf8 (std::string_view s) noexcept
+{
+    std::size_t i = 0;
+    while (i < s.size())
+    {
+        const auto c = static_cast<unsigned char> (s[i]);
+        int extra = 0;
+        std::uint32_t cp = 0;
+        if (c < 0x80) { ++i; continue; }
+        if (c >= 0xC2 && c <= 0xDF) { extra = 1; cp = c & 0x1Fu; }
+        else if (c >= 0xE0 && c <= 0xEF) { extra = 2; cp = c & 0x0Fu; }
+        else if (c >= 0xF0 && c <= 0xF4) { extra = 3; cp = c & 0x07u; }
+        else return false;
+        if (i + (std::size_t) extra >= s.size()) // truncated sequence
+            return false;
+        for (int k = 1; k <= extra; ++k)
+        {
+            const auto cc = static_cast<unsigned char> (s[i + (std::size_t) k]);
+            if ((cc & 0xC0u) != 0x80u)
+                return false;
+            cp = (cp << 6) | (cc & 0x3Fu);
+        }
+        if ((extra == 2 && cp < 0x800) || (extra == 3 && cp < 0x10000) || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF))
+            return false;
+        i += (std::size_t) extra + 1;
+    }
+    return true;
+}
+
 inline bool isValidName (std::string_view n) noexcept
 {
-    if (n.size() > kMaxNameBytes)
+    if (n.empty() || n.size() > kMaxNameBytes || ! isValidUtf8 (n))
         return false;
     for (char ch : n)
         if (const auto c = static_cast<unsigned char> (ch); c < 0x20 || c == 0x7f)

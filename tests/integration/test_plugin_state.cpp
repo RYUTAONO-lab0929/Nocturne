@@ -96,6 +96,35 @@ TEST_CASE ("Plug-in migrates a version-1 session (engine units)", "[plugin][stat
     CHECK (dsp::hw::cutoffHz (value (q, pid::lpfCutoff)) == Catch::Approx (1000.0f).epsilon (1e-3));
 }
 
+TEST_CASE ("Plug-in keeps hardware-unit sessions labelled version 1 (builds #83-#85)", "[plugin][state]")
+{
+    JuceSession s;
+    NocturneProcessor src;
+    auto* cut = src.getState().getParameter (pid::lpfCutoff);
+    cut->setValueNotifyingHost (cut->convertTo0to1 (100.0f));
+    juce::MemoryBlock mb;
+    src.getStateInformation (mb);
+    auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
+    REQUIRE (xml != nullptr);
+    xml->setAttribute ("stateVersion", 1); // what those builds wrote
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary (*xml, old);
+
+    NocturneProcessor dst;
+    dst.setStateInformation (old.getData(), (int) old.getSize());
+    CHECK (value (dst, pid::lpfCutoff) == Catch::Approx (100.0f).margin (1e-3));
+    CHECK (value (dst, pid::osc1Fine) == Catch::Approx (127.0f));
+    CHECK (value (dst, pid::osc1Freq) == 24.0f);
+
+    // Unreadable version text is treated as a missing version, not rejected.
+    xml->setAttribute ("stateVersion", "abc");
+    juce::MemoryBlock odd;
+    juce::AudioProcessor::copyXmlToBinary (*xml, odd);
+    NocturneProcessor third;
+    third.setStateInformation (odd.getData(), (int) odd.getSize());
+    CHECK (value (third, pid::lpfCutoff) == Catch::Approx (100.0f).margin (1e-3));
+}
+
 TEST_CASE ("Plug-in ignores malformed session data without crashing", "[plugin][state]")
 {
     JuceSession s;

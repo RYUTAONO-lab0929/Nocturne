@@ -100,7 +100,11 @@ void NocturneProcessor::setStateInformation (const void* data, int sizeInBytes)
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
         return;
     // Missing version = development builds before versioning (engine units).
-    const int version = xml->getIntAttribute ("stateVersion", state::kFirstVersion);
+    // Unreadable version text is treated like a missing one (lenient policy).
+    const auto versionText = xml->getStringAttribute ("stateVersion").trim();
+    const int version = versionText.isNotEmpty() && versionText.containsOnly ("0123456789") && versionText.length() <= 6
+                            ? versionText.getIntValue()
+                            : state::kFirstVersion;
     std::vector<state::Entry> entries;
     for (auto* child : xml->getChildWithTagNameIterator ("PARAM"))
     {
