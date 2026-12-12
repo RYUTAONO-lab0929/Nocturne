@@ -4,6 +4,7 @@
 
 #include "Parameters.h"
 #include "dsp/effects/Effects.h"
+#include "dsp/output/OutputStage.h"
 #include "dsp/sequencing/HostClock.h"
 #include "dsp/voices/SynthEngine.h"
 

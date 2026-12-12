@@ -134,6 +134,12 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         }
     }
 
+    // Output stage last (NOC-DSP-VCA-001, docs/architecture/HEADROOM.md):
+    // identity below -1 dBFS, rounds peaks above it off toward full scale.
+    dsp::OutputStage::process (left, numSamples);
+    if (right != left)
+        dsp::OutputStage::process (right, numSamples);
+
     for (int ch = 2; ch < numCh; ++ch)
         buffer.clear (ch, 0, numSamples);
 }

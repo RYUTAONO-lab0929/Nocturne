@@ -1,6 +1,6 @@
 # Output headroom and gain staging
 
-Status: NOC-DSP-MIX-001 part 1 (refs #19). Gain staging is INFERRED. Levels below are simulated engine output (48 kHz, velocity 1, peak after a 0.2 s onset, over 2 s for the "before" table and over 10 s for the tested table), not hardware measurements.
+Status: NOC-DSP-MIX-001 part 1 (refs #19) and NOC-DSP-VCA-001 part 2 (the output stage, refs #20). Gain staging and the output stage are INFERRED. Levels below are simulated engine output (48 kHz, velocity 1, peak after a 0.2 s onset, over 2 s for the "before" table and over 10 s for the tested table), not hardware measurements.
 
 ## The problem
 
@@ -62,7 +62,32 @@ The last two rows record a known problem; they are not acceptance criteria. A fi
   - `test_lfo_noise.cpp`: the gain gate;
   - `test_plugin_latency.cpp`: the onset and pre-ringing thresholds.
 
-## Still open (release blocker, project/blockers.md)
+## Part 2: the output stage (NOC-DSP-VCA-001, #20)
 
-- **Output stage (NOC-DSP-VCA-001, #20).** Resonant patches reach about +14 dBFS (HPF) and +5.5 dBFS (LPF with Poly Mod). Non-resonant pulse voicings reach about +4.6 dBFS, and effects add up to about +9 dB more. Decide whether the output stage saturates or limits, with a rationale. It must not be a blanket tanh.
+`dsp::OutputStage` (`src/dsp/output/OutputStage.h`) is the plug-in's last block, after Master Volume and the effects, on each channel.
+
+- **At or below the knee (−1 dBFS, 0.891)** the output is the input, bit for bit. Every patch that stays under it is unchanged by this stage, for example the init patch: 0.37 for a 6-note chord at Master 1, 0.087 for one note.
+- **Above the knee** it rounds peaks off: `y = knee + w·tanh((|x| − knee)/w)` with `w = 1 − knee`. The slope is 1 at the knee (no corner), the curve is monotonic and odd, and it approaches full scale without reaching it. 0 dBFS in gives 0.974 out; anything louder stays below 1.0, also infinity. NaN becomes 0.
+- **Where it acts:** the reference chord at Master 1 (1.06) is just above the knee and is slightly rounded. At the default Master 0.7 it stays below it (0.74). The loud cases in the tables above are clipped hard: the HPF-resonance cluster (5.12 at the engine) comes out at the ceiling.
+
+**Why this design** (INFERRED, U-OUT-2; nothing here is a hardware measurement):
+- An analog output amplifier passes its signal unchanged until it runs into its supply rails, and then flattens the peaks. This stage does the same, with full scale as the rail. That keeps the plug-in's output inside 0 dBFS, so the host's DAC or a fixed-point export cannot wrap or hard-clip it, while not touching anything below −1 dBFS.
+- **Not a blanket tanh:** a tanh on every sample would colour every patch, also quiet ones, and change their level.
+- **Not a gain-riding limiter:** it would pump whole chords, need lookahead (more latency on top of the LPF's 47 samples), and is not how an analog output behaves.
+
+**Costs, knowingly accepted:**
+- It runs at the host rate, so overs alias. It does nothing below the knee; only overs are affected.
+- Per-channel processing: when one side is clipped and the other is not, the stereo image of the peaks shifts a little.
+- It is always on: there is no parameter to switch it off (none was added, so no permanent ID was spent).
+
+**Tests:**
+- `tests/unit/test_output_stage.cpp`: identity at every 1e-5 step up to the knee and for the 1000 floats just below it, in both signs; the curve values at 0 dBFS and +3.5 dBFS; slope at the knee; monotonic, odd and bounded up to +30 dBFS and at ±infinity; NaN gives 0.
+- `tests/integration/test_plugin_output.cpp`: the HPF-resonance cluster through the real plug-in stays below 1.0 on both channels, and is above 0.98, so the stage was really engaged.
+- Mutants that remove the stage, apply it to the left channel only, move the knee to 0.5, or replace the curve with a hard clip each fail.
+
+`tests/unit/test_headroom.cpp` still measures the engine output before this stage. Its characterisation rows above full scale stay, because they describe what the stage receives.
+
+## Still open
+
+- **Levels that the stage now clips hard.** The HPF-resonance cluster (+14 dBFS into the stage), LPF resonance with Poly Mod (+5.5 dBFS), pulse voicings (+4.6 dBFS) and effects with feedback (up to +9 dB) are audibly saturated at Master 1. Whether those levels are right is a question for the mixer and filter models (NOC-DSP-MIX-001 part 2, #19) and for calibration (NOC-CAL-*), not for the output stage.
 - **Mixer model** (NOC-DSP-MIX-001 part 2): the fixed `0.5` mixer gain inside `Voice`, level-dependent harmonics into the filter, per-voice gain spread, and a THD-vs-level curve.

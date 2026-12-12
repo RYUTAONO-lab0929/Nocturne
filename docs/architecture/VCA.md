@@ -48,7 +48,7 @@ Mutants that drop each factor, ignore each switch, change the LPF curve, remove 
 
 ## Still open (#20)
 
-- **Output stage.** Whether the VCA or the output amplifier saturates or limits, with a rationale and no blanket tanh, is still to be decided. This is the release blocker in `project/blockers.md` and `docs/architecture/HEADROOM.md`. This part changes no levels: at the default settings the output is identical.
+- **Output stage:** done in part 2: `HEADROOM.md` Part 2 (identity below −1 dBFS, soft knee to full scale above).
 - **VCA nonlinearity.** No gain-curve or level-dependent model has been added. MASTER_PLAN asks for one only if measurement justifies it (NOC-CAL-*).
 - **HPF Velocity**, once the HPF env amount exists.
 - **Poly Mod filter-env route and velocity**: unscaled here; UNVERIFIED on hardware.
