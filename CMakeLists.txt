@@ -63,9 +63,22 @@ if(NOCTURNE_BUILD_PLUGIN)
         endforeach()
     endif()
 
+    # NOC-GUI-001: bundled SIL OFL typefaces (licences next to each font in assets/fonts/).
+    juce_add_binary_data(NocturneFonts
+        HEADER_NAME NocturneFonts.h
+        NAMESPACE NocturneFonts
+        SOURCES
+            assets/fonts/TenorSans/TenorSans-Regular.ttf
+            assets/fonts/PinyonScript/PinyonScript-Regular.ttf)
+
+    set(NOCTURNE_GUI_SOURCES
+        src/gui/NocturneLookAndFeel.cpp
+        src/gui/NocturneEditor.cpp)
+
     target_sources(Nocturne PRIVATE
         src/plugin/PluginProcessor.cpp
-        src/plugin/Parameters.cpp)
+        src/plugin/Parameters.cpp
+        ${NOCTURNE_GUI_SOURCES})
 
     target_compile_definitions(Nocturne PUBLIC
         JUCE_WEB_BROWSER=0
@@ -75,6 +88,7 @@ if(NOCTURNE_BUILD_PLUGIN)
     target_link_libraries(Nocturne
         PRIVATE
             nocturne_dsp
+            NocturneFonts
             juce::juce_audio_utils
         PUBLIC
             juce::juce_recommended_config_flags
@@ -103,12 +117,16 @@ if(NOCTURNE_BUILD_TESTS)
             tests/integration/test_plugin_latency.cpp
             tests/integration/test_plugin_clock.cpp
             tests/integration/test_plugin_fx.cpp
+            tests/integration/test_gui_editor.cpp
             src/plugin/PluginProcessor.cpp
-            src/plugin/Parameters.cpp)
+            src/plugin/Parameters.cpp
+            ${NOCTURNE_GUI_SOURCES})
         target_compile_definitions(nocturne_plugin_tests PRIVATE
-            JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+            JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
+            NOCTURNE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+            NOCTURNE_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/gui-snapshots")
         target_link_libraries(nocturne_plugin_tests PRIVATE
-            nocturne_dsp juce::juce_audio_utils Catch2::Catch2WithMain
+            nocturne_dsp NocturneFonts juce::juce_audio_utils Catch2::Catch2WithMain
             juce::juce_recommended_config_flags)
         catch_discover_tests(nocturne_plugin_tests)
     endif()

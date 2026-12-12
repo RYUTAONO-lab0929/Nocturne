@@ -1,0 +1,328 @@
+// GUI tests (NOC-GUI-001): every editor control is attached to a real parameter,
+// the design tokens and bundled fonts are the ones documented, and the editor
+// still renders like the stored reference image.
+//
+// Snapshot references live in tests/fixtures/gui/. To regenerate them after an
+// intended visual change run the test binary with NOCTURNE_UPDATE_SNAPSHOTS=1:
+// it rewrites the references and FAILS, so an update run can never pass a build.
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+#include <cstdlib>
+#include <set>
+
+#include "gui/DesignSystem.h"
+#include "gui/NocturneEditor.h"
+#include "gui/PanelSections.h"
+#include "plugin/PluginProcessor.h"
+
+using namespace nocturne;
+
+namespace
+{
+struct JuceSession
+{
+    juce::ScopedJuceInitialiser_GUI init;
+};
+
+bool isControl (juce::Component& c)
+{
+    return dynamic_cast<juce::Slider*> (&c) != nullptr || dynamic_cast<juce::Button*> (&c) != nullptr
+           || dynamic_cast<juce::ComboBox*> (&c) != nullptr;
+}
+
+/** Every slider, button and combo box under `root`, not looking inside those controls. */
+void collectControls (juce::Component& root, std::vector<juce::Component*>& out)
+{
+    for (auto* child : root.getChildren())
+    {
+        if (isControl (*child))
+            out.push_back (child);
+        else
+            collectControls (*child, out);
+    }
+}
+
+std::vector<juce::Component*> controlsOf (juce::Component& editor)
+{
+    std::vector<juce::Component*> v;
+    collectControls (editor, v);
+    return v;
+}
+
+/** Moves the control to a different legal position, as a user would. */
+void moveControl (juce::Component& c)
+{
+    if (auto* s = dynamic_cast<juce::Slider*> (&c))
+        s->setValue (s->getValue() > (s->getMinimum() + s->getMaximum()) * 0.5 ? s->getMinimum() : s->getMaximum(),
+                     juce::sendNotificationSync);
+    else if (auto* b = dynamic_cast<juce::Button*> (&c))
+        b->setToggleState (! b->getToggleState(), juce::sendNotificationSync);
+    else if (auto* cb = dynamic_cast<juce::ComboBox*> (&c))
+        cb->setSelectedItemIndex (cb->getSelectedItemIndex() == 0 ? cb->getNumItems() - 1 : 0,
+                                  juce::sendNotificationSync);
+}
+
+/** The control's position, normalised 0..1, for comparison with the parameter. */
+float controlValue01 (juce::Component& c)
+{
+    if (auto* s = dynamic_cast<juce::Slider*> (&c))
+        return (float) ((s->getValue() - s->getMinimum()) / (s->getMaximum() - s->getMinimum()));
+    if (auto* b = dynamic_cast<juce::Button*> (&c))
+        return b->getToggleState() ? 1.0f : 0.0f;
+    if (auto* cb = dynamic_cast<juce::ComboBox*> (&c))
+        return (float) cb->getSelectedItemIndex() / (float) juce::jmax (1, cb->getNumItems() - 1);
+    return -1.0f;
+}
+
+juce::Image renderOffscreen (juce::Component& c)
+{
+    // Software renderer: deterministic, no GPU or window server involved.
+    juce::Image img (juce::Image::ARGB, c.getWidth(), c.getHeight(), true, juce::SoftwareImageType {});
+    juce::Graphics g (img);
+    c.paintEntireComponent (g, false);
+    return img;
+}
+
+juce::File referenceFile (const char* name)
+{
+    return juce::File (NOCTURNE_SOURCE_DIR).getChildFile ("tests/fixtures/gui").getChildFile (name);
+}
+
+juce::File outputFile (const char* name) { return juce::File (NOCTURNE_TEST_OUTPUT_DIR).getChildFile (name); }
+
+void writePng (const juce::Image& img, const juce::File& f)
+{
+    f.getParentDirectory().createDirectory();
+    f.deleteFile();
+    juce::FileOutputStream out (f);
+    REQUIRE (out.openedOk());
+    REQUIRE (juce::PNGImageFormat().writeImageToStream (img, out));
+}
+
+struct ImageDiff
+{
+    double meanAbs = 0.0;           // mean |difference| over all channels, 0..255
+    double fractionOver = 0.0;      // fraction of pixels whose worst channel differs by > threshold
+    bool sizeMatches = false;
+};
+
+ImageDiff compare (const juce::Image& a, const juce::Image& b, int threshold, juce::Image* diffOut)
+{
+    ImageDiff d;
+    d.sizeMatches = a.getBounds() == b.getBounds();
+    if (! d.sizeMatches)
+        return d;
+    const juce::Image::BitmapData da (a, juce::Image::BitmapData::readOnly);
+    const juce::Image::BitmapData db (b, juce::Image::BitmapData::readOnly);
+    if (diffOut != nullptr)
+        *diffOut = juce::Image (juce::Image::ARGB, a.getWidth(), a.getHeight(), true, juce::SoftwareImageType {});
+    double sum = 0.0;
+    long over = 0;
+    for (int y = 0; y < a.getHeight(); ++y)
+        for (int x = 0; x < a.getWidth(); ++x)
+        {
+            const auto p = da.getPixelColour (x, y), q = db.getPixelColour (x, y);
+            const int dr = std::abs ((int) p.getRed() - (int) q.getRed());
+            const int dg = std::abs ((int) p.getGreen() - (int) q.getGreen());
+            const int dbl = std::abs ((int) p.getBlue() - (int) q.getBlue());
+            const int dal = std::abs ((int) p.getAlpha() - (int) q.getAlpha());
+            sum += dr + dg + dbl + dal;
+            const int worst = std::max ({ dr, dg, dbl, dal });
+            if (worst > threshold)
+            {
+                ++over;
+                if (diffOut != nullptr)
+                    diffOut->setPixelAt (x, y, juce::Colours::red);
+            }
+        }
+    const double n = (double) a.getWidth() * a.getHeight();
+    d.meanAbs = sum / (4.0 * n);
+    d.fractionOver = (double) over / n;
+    return d;
+}
+
+// Tolerances (documented in docs/architecture/GUI_DESIGN_SYSTEM.md): absorb
+// anti-aliasing and float rounding differences between machines, but catch any
+// changed colour, font, layout or knob angle (each moves far more pixels).
+constexpr int kPixelThreshold = 24;          // per channel, 0..255
+constexpr double kMaxFractionOver = 0.0005;  // 0.05 % of pixels
+constexpr double kMaxMeanAbs = 0.5;          // 0..255
+
+void checkSnapshot (const juce::Image& actual, const char* name)
+{
+    const auto ref = referenceFile (name);
+    if (juce::SystemStats::getEnvironmentVariable ("NOCTURNE_UPDATE_SNAPSHOTS", {}) == "1")
+    {
+        writePng (actual, ref);
+        FAIL ("Reference rewritten: " << ref.getFullPathName() << " (re-run without NOCTURNE_UPDATE_SNAPSHOTS)");
+    }
+
+    REQUIRE (ref.existsAsFile()); // a missing reference is a failure, never a pass
+    const auto expected = juce::ImageFileFormat::loadFrom (ref).convertedToFormat (juce::Image::ARGB);
+    REQUIRE (expected.isValid());
+
+    juce::Image diffImage;
+    const auto d = compare (actual.convertedToFormat (juce::Image::ARGB), expected, kPixelThreshold, &diffImage);
+    INFO ("snapshot " << name << ": mean |diff| " << d.meanAbs << ", pixels over threshold " << d.fractionOver * 100.0
+                      << " %");
+    const bool ok = d.sizeMatches && d.fractionOver <= kMaxFractionOver && d.meanAbs <= kMaxMeanAbs;
+    if (! ok)
+    {
+        writePng (actual, outputFile ((juce::String ("actual_") + name).toRawUTF8()));
+        if (diffImage.isValid())
+            writePng (diffImage, outputFile ((juce::String ("diff_") + name).toRawUTF8()));
+        UNSCOPED_INFO ("actual and diff images written to " << NOCTURNE_TEST_OUTPUT_DIR);
+    }
+    CHECK (d.sizeMatches);
+    CHECK (d.fractionOver <= kMaxFractionOver);
+    CHECK (d.meanAbs <= kMaxMeanAbs);
+}
+} // namespace
+
+TEST_CASE ("Every editor control is attached to a real parameter, and every parameter has one", "[gui]")
+{
+    JuceSession s;
+    NocturneProcessor p;
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    REQUIRE (dynamic_cast<gui::NocturneEditor*> (editor.get()) != nullptr);
+
+    auto& apvts = p.getState();
+    const auto controls = controlsOf (*editor);
+    REQUIRE_FALSE (controls.empty());
+
+    std::set<juce::String> seen;
+    for (auto* c : controls)
+    {
+        const auto id = c->getComponentID();
+        INFO ("control '" << id << "'");
+        auto* param = apvts.getParameter (id);
+        REQUIRE (param != nullptr);             // a real parameter ID from the layout
+        CHECK (seen.insert (id).second);        // one control per parameter
+
+        // Control -> parameter: moving the control changes the parameter.
+        const auto before = param->getValue();
+        moveControl (*c);
+        const auto after = param->getValue();
+        CHECK (after != before);
+        CHECK (std::abs (after - controlValue01 (*c)) < 1.0e-3f);
+
+        // Parameter -> control: automation moves the control.
+        const auto target = after > 0.5f ? 0.0f : 1.0f;
+        param->setValueNotifyingHost (target);
+        CHECK (std::abs (controlValue01 (*c) - target) < 1.0e-3f);
+    }
+
+    // Nothing in the layout is left without a control (no inoperable parameters).
+    for (auto* param : p.getParameters())
+        if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*> (param))
+        {
+            INFO ("parameter " << withId->paramID);
+            CHECK (seen.count (withId->paramID) == 1);
+        }
+    CHECK (seen.size() == state::kParamCount);
+}
+
+TEST_CASE ("Panel section table names every schema parameter exactly once", "[gui]")
+{
+    std::multiset<std::string> ids;
+    for (const auto& section : gui::kPanelSections)
+        for (const auto& c : section.controls)
+            ids.insert (c.paramId);
+    CHECK (ids.size() == state::kParamCount);
+    for (const auto& spec : state::kParams)
+    {
+        INFO (spec.id);
+        CHECK (ids.count (spec.id) == 1);
+    }
+}
+
+TEST_CASE ("Design tokens match the approved palette", "[gui]")
+{
+    using namespace gui::palette;
+    CHECK (pianoBlack.getARGB() == 0xff080808u);
+    CHECK (panelBlack.getARGB() == 0xff111110u);
+    CHECK (brassGold.getARGB() == 0xffc5a15cu);
+    CHECK (highlightGold.getARGB() == 0xfff1d28bu);
+    CHECK (darkGold.getARGB() == 0xff715022u);
+    CHECK (walnut.getARGB() == 0xff4b281au);
+    CHECK (walnutHighlight.getARGB() == 0xff825233u);
+    CHECK (ledRed.getARGB() == 0xffe62e27u);
+    CHECK (displayBg.getARGB() == 0xff130504u);
+}
+
+TEST_CASE ("LookAndFeel uses the bundled OFL typefaces, never a system fallback", "[gui]")
+{
+    JuceSession s;
+    gui::NocturneLookAndFeel lnf;
+    REQUIRE (lnf.getLabelTypeface() != nullptr);
+    REQUIRE (lnf.getScriptTypeface() != nullptr);
+    CHECK (lnf.getLabelTypeface()->getName() == gui::type::labelFamily);
+    CHECK (lnf.getScriptTypeface()->getName() == gui::type::scriptFamily);
+
+    // Fonts the editor and JUCE widgets ask for resolve to the bundled faces.
+    CHECK (lnf.getTypefaceForFont (juce::Font (juce::FontOptions {}.withHeight (12.0f))) == lnf.getLabelTypeface());
+    CHECK (lnf.getTypefaceForFont (juce::Font (juce::FontOptions { gui::type::scriptFamily, 20.0f, 0 }))
+           == lnf.getScriptTypeface());
+    juce::Label label;
+    CHECK (lnf.getLabelFont (label).getTypefacePtr() == lnf.getLabelTypeface());
+    CHECK (lnf.scriptFont (30.0f).getTypefacePtr() == lnf.getScriptTypeface());
+}
+
+TEST_CASE ("Editor renders like the stored reference image", "[gui][snapshot]")
+{
+    JuceSession s;
+    NocturneProcessor p; // default parameter values: a stable, documented state
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    REQUIRE (editor->getWidth() > 0);
+    checkSnapshot (renderOffscreen (*editor), "editor_default.png");
+}
+
+TEST_CASE ("LookAndFeel specimen renders like the stored reference image", "[gui][snapshot]")
+{
+    // Knobs at the ends and middle of their travel, switches off/on, a selector:
+    // catches pointer-angle and LED-state rendering the default editor might not show.
+    JuceSession s;
+    gui::NocturneLookAndFeel lnf;
+    juce::Component sheet;
+    sheet.setLookAndFeel (&lnf);
+    sheet.setSize (5 * 72 + 2 * 66 + 112, 92);
+
+    std::vector<std::unique_ptr<juce::Component>> parts;
+    int x = 0;
+    for (double v : { 0.0, 0.25, 0.5, 0.75, 1.0 })
+    {
+        auto k = std::make_unique<juce::Slider> (juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox);
+        k->setRotaryParameters (juce::MathConstants<float>::pi * 1.2f, juce::MathConstants<float>::pi * 2.8f, true);
+        k->setRange (0.0, 1.0);
+        k->setValue (v, juce::dontSendNotification);
+        k->setBounds (x + 7, 4, 58, 58);
+        x += 72;
+        parts.push_back (std::move (k));
+    }
+    for (bool on : { false, true })
+    {
+        auto b = std::make_unique<juce::ToggleButton> (on ? "On" : "Off");
+        b->setToggleState (on, juce::dontSendNotification);
+        b->setBounds (x, 0, 66, 92);
+        x += 66;
+        parts.push_back (std::move (b));
+    }
+    auto box = std::make_unique<juce::ComboBox>();
+    box->addItemList ({ "Triangle", "Square" }, 1);
+    box->setSelectedId (1, juce::dontSendNotification);
+    box->setBounds (x + 5, 22, 102, 22);
+    parts.push_back (std::move (box));
+
+    for (auto& part : parts)
+        sheet.addAndMakeVisible (*part);
+
+    juce::Image img (juce::Image::ARGB, sheet.getWidth(), sheet.getHeight(), true, juce::SoftwareImageType {});
+    {
+        juce::Graphics g (img);
+        g.fillAll (gui::palette::panelBlack);
+        sheet.paintEntireComponent (g, false);
+    }
+    checkSnapshot (img, "lookandfeel_specimen.png");
+    sheet.setLookAndFeel (nullptr);
+}
