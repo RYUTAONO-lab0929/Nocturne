@@ -123,3 +123,12 @@ Resume: open the repo in Claude Code and run
 - PR #119 merged (NOC-DSP-LPF-002 part 1, refs #22 — stays open): three nonlinear 4-pole OTA-cascade candidates (TptNl linearised TPT; Newton exact trapezoidal with backtracking line search, cap 12, counted TptNl fallback; Ode RK4 x4), tests, tools/analysis/lpf_compare.cpp and docs/architecture/LPF_MODELS.md (simulation results, not MEASURED). Newton recommended (INFERRED): self-oscillation tracks fc at 0.851 to ~6 kHz at 48 kHz (mode-locks above; holds to 10 kHz at 96 kHz); TptNl drifts ~2 semitones.
 - Review round 1 (REQUEST CHANGES) found the MEASURED mis-tag, a wrong explanation of Newton's 10 kHz pitch (mode-locking, not warping), and an undamped Newton 2-cycle making loud saws fall back — all fixed; round 2 APPROVE with cost nits addressed. CI 48956624065 green.
 - Next: part 2 — Newton into the voice, oversampling (#24), pitch compensation.
+
+## Iteration 22 — 2026-12-12
+- PR #121 merged (NOC-DSP-LPF-002 part 2a, refs #22): `HalfBand` (95-tap Kaiser β=8 linear-phase FIR) and polyphase `Oversampler2x` (latency exactly 47 base samples), `NewtonLowpass` = Newton core at 2× the host rate. No pitch compensation (self-oscillation at 0.851·fc, documented). Review round 1: unreproducible doc numbers (lpf_compare extended), alias claim narrowed, resampler made polyphase (350 → 310 ns), tests for NaN/prepare/96 kHz/audio-rate cutoff; round 2 APPROVE. CI 48959913885 green.
+
+## Iteration 23 — 2026-12-12
+- PR #122 merged (NOC-DSP-LPF-002 part 2b, closes #22): every voice uses `NewtonLowpass`; the plug-in reports 47 samples latency (constructor + prepareToPlay). Benchmark 48k/128 worst p99 3.6 % → 14.4 % (target ≤ 50 %); 192 kHz at risk (noted on #24). FEATURE_PARITY LPF row DONE_BASELINE (INFERRED).
+- Review round 1 (REQUEST CHANGES) found two regressions: a reused idle voice replayed ~1 ms of its previous note (0.454 peak), and controls acted early on the delayed audio (LPF cutoff 23.5 samples, HPF/VCA 47) — audio-rate Poly Mod timbre varied with pitch. Fixed with an LPF reset on idle start and per-voice control delays; tests for each. Three changed existing tests judged legitimate; Poly Mod blow-up bound 6 with a separate level pin. Headroom recorded as a release blocker (project/blockers.md, #19/#20).
+- Round 2 found the delayed gain cut the last 47 samples of the release (click at 0.5 ms release); voice now stays active 47 samples after its envelope. Round 3 APPROVE. CI 48963061457 green.
+- Next: output headroom (MIX-001 #19 / VCA-001 #20).

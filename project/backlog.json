@@ -814,7 +814,7 @@
       "deps": [
         "NOC-DSP-LPF-001"
       ],
-      "status": "ready",
+      "status": "done",
       "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
       "goal": "Compare TPT with per-stage nonlinearity, nonlinear state-space, circuit-ODE candidates; pick by stability + character.",
       "refs": [
