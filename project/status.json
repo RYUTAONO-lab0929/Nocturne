@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-12",
   "level": "pre-A",
-  "iteration": 4,
+  "iteration": 5,
   "toolchain": {
     "os": "macOS 26.6 arm64",
     "clang": "Apple clang 21.0.0",
@@ -16,18 +16,18 @@
     "standalone": "ok (local + CI build)"
   },
   "tests": {
-    "dsp_unit": "40/40 pass",
-    "asan_ubsan": "40/40 pass",
+    "dsp_unit": "61/61 pass",
+    "asan_ubsan": "61/61 pass",
     "pluginval_vst3_strict10": "SUCCESS (local + CI)"
   },
   "in_progress": [
-    "NOC-PERF-001 (partial: engine benchmark on M2)"
+    "NOC-PERF-001 (partial: engine benchmark on M2)",
+    "NOC-MOD-LFO-001 (clock sync open, #27)"
   ],
   "next": [
-    "NOC-MOD-LFO-001",
-    "NOC-DSP-OSC-004",
-    "NOC-RES-002",
     "NOC-STATE-001",
+    "NOC-CLOCK-001",
+    "NOC-MOD-LFO-001 sync",
     "NOC-REL-001"
   ],
   "ableton_verified": false,

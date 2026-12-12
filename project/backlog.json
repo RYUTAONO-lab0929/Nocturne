@@ -243,7 +243,7 @@
       "deps": [
         "NOC-RES-001"
       ],
-      "status": "ready",
+      "status": "done",
       "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
       "goal": "Map every documented panel range to a Nocturne parameter with explicit scaling; mark scaling curves INFERRED where undocumented.",
       "refs": [
@@ -263,7 +263,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "issue": 7
+      "issue": 7,
+      "verification": "Merged in PR #83. CI run 48906536790 (commit 15c677b): 61/61 tests incl. ASan/UBSan, pluginval strictness 10 SUCCESS. Plug-in parameters use DOCUMENTED program ranges; conversion in src/dsp/params/HardwareMapping.h (all curves INFERRED) with defaults in HardwareValues; docs/specs/PARAMETER_MAPPING.md; 24 matrix rows IMPLEMENTED_BASELINE. Mutants failing: 5 author + 7 of 10 review, remaining 3 killed by the mid/clamp test."
     },
     {
       "id": "NOC-RES-003",
