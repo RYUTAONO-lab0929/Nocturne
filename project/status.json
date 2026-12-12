@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-12",
   "level": "pre-A",
-  "iteration": 20,
+  "iteration": 21,
   "toolchain": {
     "os": "macOS 26.6 arm64",
     "clang": "Apple clang 21.0.0",
@@ -16,8 +16,8 @@
     "standalone": "ok (local + CI build)"
   },
   "tests": {
-    "dsp_unit": "200/200 pass",
-    "asan_ubsan": "200/200 pass",
+    "dsp_unit": "212/212 pass",
+    "asan_ubsan": "212/212 pass",
     "plugin_integration": "17 cases / 531 assertions pass (CI)",
     "pluginval_vst3_strict10": "SUCCESS (local + CI)",
     "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI"
@@ -26,7 +26,7 @@
     "NOC-PERF-001 (partial: engine benchmark on M2)"
   ],
   "next": [
-    "NOC-DSP-LPF-002 (#22)"
+    "NOC-DSP-LPF-002 part 2 (#22): Newton model into the voice; oversampling with NOC-DSP-OSC-006 (#24); pitch compensation decision"
   ],
   "ableton_verified": false,
   "ci": "GitHub Actions macos-15-arm64 green on main",
