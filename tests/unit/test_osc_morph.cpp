@@ -101,11 +101,11 @@ TEST_CASE ("Morph: static and audio-rate Shape aliasing beat the crossfade", "[o
     {
         const double skew = staticAliasDb (Method::skew, kSr, 440.0, shape), fade = staticAliasDb (Method::linear, kSr, 440.0, shape);
         CAPTURE (shape, skew, fade);
-        CHECK (skew < fade - 15.0); // 25-32 dB measured
+        CHECK (skew < fade - 15.0); // 25-32 dB simulated
     }
     const double skew = modulatedAliasDb (Method::skew, kSr, 1245.0, 0.25, 0.25), fade = modulatedAliasDb (Method::linear, kSr, 1245.0, 0.25, 0.25);
     CAPTURE (skew, fade);
-    CHECK (skew < fade - 15.0); // -61.5 vs -37.9 measured
+    CHECK (skew < fade - 15.0); // -61.5 vs -37.9 simulated
 }
 
 TEST_CASE ("Morph: a Shape change on the falling side takes effect at the next cycle", "[osc005][morph]")
@@ -137,27 +137,54 @@ TEST_CASE ("Morph: a Shape change on the falling side takes effect at the next c
     }
 }
 
-TEST_CASE ("Morph: random Shape, pitch, width and sync jumps stay bounded", "[osc005][morph]")
+TEST_CASE ("Morph: raising Shape on the falling side does not cut the fall short", "[osc005][morph]")
 {
-    std::mt19937 rng (18);
-    std::uniform_real_distribution<double> u (0.0, 1.0);
+    // The other direction: Shape 0.25 -> 0.45 at phase 0.85 moves the peak
+    // from 0.75 to 0.95, past the phase. Unlatched, the phase would cross the
+    // new peak backwards and the fall would end early.
     VcoOscillator o;
     o.prepare (kSr);
-    double peak = 0.0;
-    float shape = 0.3f, pw = 0.5f;
-    double hz = 200.0;
-    for (int n = 0; n < 400000; ++n)
+    std::vector<double> y, ph;
+    for (int n = 0; n < 2 * kPeriod; ++n)
     {
-        if (u (rng) < 0.02) shape = (float) u (rng);
-        if (u (rng) < 0.02) pw = (float) u (rng);
-        if (u (rng) < 0.01) hz = 20.0 * std::pow (1000.0, u (rng)); // 20 Hz .. 20 kHz
-        const double sync = u (rng) < 0.03 ? u (rng) : -1.0;
-        const double v = o.process (hz, shape, pw, sync);
-        REQUIRE (std::isfinite (v));
-        peak = std::max (peak, std::abs (v));
+        const float shape = n < kPeriod + 340 ? 0.25f : 0.45f;
+        ph.push_back (o.getPhase());
+        y.push_back (o.process (kSr / kPeriod, shape, 0.5f));
     }
-    CAPTURE (peak);
-    CHECK (peak < 3.0);
+    for (int n = kPeriod + 340; n < 2 * kPeriod - 1; ++n)
+    {
+        CAPTURE (n, ph[(size_t) n], y[(size_t) n + 1]);
+        CHECK (std::abs (y[(size_t) n + 1] - morph::skewWave (ph[(size_t) n], 0.75)) < 1e-3);
+    }
+}
+
+TEST_CASE ("Morph: random Shape, pitch, width and sync jumps stay bounded", "[osc005][morph]")
+{
+    // Pitch jumps of up to ~10 octaves (with 0 Hz now and then), Shape near
+    // 0.5 (a very short falling side), resets anywhere in [0, 1].
+    for (const unsigned seed : { 18u, 11u, 20u, 21u, 29u, 30u })
+    {
+        std::mt19937 rng (seed);
+        std::uniform_real_distribution<double> u (0.0, 1.0);
+        VcoOscillator o;
+        o.prepare (kSr);
+        double peak = 0.0;
+        float shape = 0.3f, pw = 0.5f;
+        double hz = 200.0;
+        for (int n = 0; n < 400000; ++n)
+        {
+            if (u (rng) < 0.02) shape = (float) u (rng);
+            if (u (rng) < 0.02) pw = (float) u (rng);
+            if (u (rng) < 0.01) hz = u (rng) < 0.1 ? 0.0 : 20.0 * std::pow (1000.0, u (rng)); // 0, or 20 Hz .. 20 kHz
+            double sync = u (rng) < 0.03 ? u (rng) : -1.0;
+            if (sync >= 0.0 && sync < 0.05) sync = 1.0; // the end of the range, too
+            const double v = o.process (hz, shape, pw, sync);
+            REQUIRE (std::isfinite (v));
+            peak = std::max (peak, std::abs (v));
+        }
+        CAPTURE (seed, peak);
+        CHECK (peak < 3.0);
+    }
 }
 
 TEST_CASE ("Morph: a synced pulse corrects the edge it passes just before the reset", "[osc005][morph][alias]")
@@ -167,7 +194,7 @@ TEST_CASE ("Morph: a synced pulse corrects the edge it passes just before the re
     const int m = fundamentalBins (kSr, 1760.0);
     const double db = measure (render (Case::syncPulse, kSr, m, 1), kSr, m).ratioDb;
     CAPTURE (db);
-    CHECK (db < -29.0); // -32.3 measured
+    CHECK (db < -29.0); // -32.3 simulated
 }
 
 TEST_CASE ("Morph: a saw whose phase lands exactly on the wrap stays clean", "[osc005][morph]")
@@ -199,6 +226,70 @@ TEST_CASE ("Morph: a fast full Shape sweep stays well below the crossfade", "[os
     const double skew = measure (render (Method::skew, kSr, hz, 0.5, kFftSize, sweep), kSr, m).ratioDb;
     const double fade = measure (render (Method::linear, kSr, hz, 0.5, kFftSize, sweep), kSr, m).ratioDb;
     CAPTURE (skew, fade);
-    CHECK (skew < -39.0);       // -42.0 measured
+    CHECK (skew < -39.0);       // -42.0 simulated
     CHECK (skew < fade - 10.0); // -29.4 for the old crossfade
+}
+
+TEST_CASE ("Morph: the end shapes match the plain band-limited triangle and saw", "[osc005][morph]")
+{
+    // Shape 0 is the PolyBLAMP triangle (to rounding), Shape 0.5 the PolyBLEP
+    // saw (its falling side is 1e-9 of a cycle long), at constant pitch.
+    const double dt = 1234.5 / kSr;
+    for (const float shape : { 0.0f, 0.5f })
+    {
+        VcoOscillator o;
+        o.prepare (kSr);
+        o.setPhase (0.3);
+        double phase = 0.3, delayed = 0.0, maxDiff = 0.0;
+        for (int n = 0; n < 4000; ++n)
+        {
+            const double expected = delayed;
+            delayed = shape == 0.0f ? VcoOscillator::triangleAt (phase, dt)
+                                    : 2.0 * phase - 1.0 - VcoOscillator::polyBlep (phase, dt);
+            phase += dt;
+            if (phase >= 1.0) phase -= 1.0;
+            const double got = o.process (1234.5, shape, 0.5f);
+            if (n > 0)
+                maxDiff = std::max (maxDiff, std::abs (got - expected));
+        }
+        CAPTURE (shape, maxDiff);
+        CHECK (maxDiff < (shape == 0.0f ? 1e-7 : 1e-6)); // float output; the saw differs by about 5e-7
+    }
+}
+
+TEST_CASE ("Morph: a fast Shape sweep over 0..0.5 places the moving peak's corners right", "[osc005][morph][alias]")
+{
+    // Shape 0..0.5 swept at 4 f0: the peak moves at dt - (change in a) per
+    // sample, and the rising slope at the corner must include that motion.
+    using namespace nocturne::analysis::morph;
+    const int m = fundamentalBins (kSr, 1245.0);
+    const double hz = m * kSr / kFftSize, w = kTwoPi * 4.0 * hz / kSr;
+    const auto sweep = [=] (int n) { return 0.25 + 0.25 * std::sin (w * n); };
+    const double db = measure (render (Method::skew, kSr, hz, 0.5, kFftSize, sweep), kSr, m).ratioDb;
+    CAPTURE (db);
+    CHECK (db < -49.0); // -53.6 simulated; without the peak's motion, -43.1
+}
+
+TEST_CASE ("Morph: a sync reset on a latched falling side jumps from the wave really drawn", "[osc005][morph]")
+{
+    // Shape 0.25 -> 0 at phase 0.85 (the fall keeps its peak at 0.75), then a
+    // reset at phase ~0.9. Up to the reset this draws the same wave as a run
+    // that keeps Shape 0.25 through the reset sample, so the jump must match.
+    // (Only the rising side after the reset differs, by about 1e-3; a jump
+    // from the unlatched triangle would be about 0.1 off.)
+    const int resetAt = kPeriod + 360;
+    const auto run = [] (int changeAt, int reset) {
+        VcoOscillator o;
+        o.prepare (kSr);
+        std::vector<double> y;
+        for (int n = 0; n < reset + 40; ++n)
+            y.push_back (o.process (kSr / kPeriod, n < changeAt ? 0.25f : 0.0f, 0.5f, n == reset ? 0.5 : -1.0));
+        return y;
+    };
+    const auto latched = run (kPeriod + 340, resetAt), reference = run (resetAt + 1, resetAt);
+    double maxDiff = 0.0;
+    for (size_t n = 0; n <= (size_t) resetAt + 1; ++n) // through the reset's two corrected samples
+        maxDiff = std::max (maxDiff, std::abs (latched[n] - reference[n]));
+    CAPTURE (maxDiff);
+    CHECK (maxDiff < 0.01);
 }

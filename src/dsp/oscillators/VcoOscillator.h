@@ -100,19 +100,18 @@ public:
         if (syncReset >= 0.0 && dt > 0.0)
         {
             const double d = clamp (syncReset, 0.0, 1.0);
-            // Phase the oscillator had reached at the reset instant (in this
-            // sample's frame, then as a phase).
-            const double beforeFrame = phase - d * dt;
-            double before = beforeFrame - std::floor (beforeFrame);
+            // Phase the oscillator had reached at the reset instant, in this
+            // sample's frame. It follows the step the phase really took (the
+            // previous sample's pitch, as the wrap time does), not this
+            // sample's dt: with a pitch jump the two differ, and near Shape 1
+            // the peak and the wrap are two huge opposite corners that must
+            // stay at the same time to cancel.
+            const double resetFrame = skewValid ? skewPhase + (1.0 - d) * (phase - skewPhase) : phase - d * dt;
+            const double before = resetFrame - std::floor (resetFrame);
             const double newPhase = d * dt;
             // Edges and corners the wave passed between the previous sample and
             // the reset (the first 1 - d of the step) are corrected at their
-            // own place; only those after it are cut off. Their times follow
-            // the step the phase really took (the previous sample's pitch, as
-            // the wrap time does), not this sample's dt: with a pitch jump the
-            // two differ, and near Shape 1 the peak and the wrap are two huge
-            // opposite corners that must stay at the same time to cancel.
-            const double resetFrame = skewValid ? skewPhase + (1.0 - d) * (phase - skewPhase) : beforeFrame;
+            // own place; only those after it are cut off.
             if (edgeValid && (w.pulse != 0.0 || prevPulseWeight != 0.0))
                 pulseEdges (resetFrame - pw, 1.0 - d, w.pulse, correctPrevious, correctCurrent);
             if (skewValid)
@@ -135,7 +134,7 @@ public:
             // the reset (corners before it were just tracked) to the rising side.
             if (skewValid)
             {
-                const double step = phase - skewPhase > 0.0 ? phase - skewPhase : dt;
+                const double step = std::max (phase - skewPhase, 0.0); // 0 after a 0 Hz sample
                 const double was = fallActive ? fallSlope (step) : 2.0 * (step - (w.a - skewA)) / w.a;
                 skewCorner (was, 2.0 * dt / w.a, 1.0 - d, w.skew, correctPrevious, correctCurrent);
             }
@@ -343,7 +342,9 @@ private:
         if (n > 1 && ev[1].frac < ev[0].frac) std::swap (ev[0], ev[1]);
         // Slopes between these two samples follow the phase step that really
         // happened (the previous sample's pitch), not this sample's dt.
-        const double step = end - skewPhase > 0.0 ? (end - skewPhase) / length : dt;
+        // (0 after a 0 Hz sample; with no length left before a reset at the
+        // very start of the step, nothing moved either.)
+        const double step = length > 0.0 ? std::max (end - skewPhase, 0.0) / length : 0.0;
         const double da = w.a - skewA;
         const double rise = 2.0 * (step - da) / w.a; // rising side at the peak
         // On the falling side the slope per sample is -2 step / its length, so
@@ -364,7 +365,7 @@ private:
             {
                 // Falling side from here to the next wrap (this frame: at 0 if
                 // the phase wrapped in this step after the peak, else at 1).
-                const double at = skewPhase + ev[i].frac / length * (end - skewPhase);
+                const double at = length > 0.0 ? skewPhase + ev[i].frac / length * (end - skewPhase) : skewPhase;
                 const double left = std::max ((at < 0.0 ? 0.0 : 1.0) - at, kMinFall);
                 const double fall = -2.0 * step / left;
                 skewCorner (rise, fall, ev[i].frac, w.skew, prev, cur);

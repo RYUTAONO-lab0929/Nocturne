@@ -64,11 +64,12 @@ The skewed triangle is straight lines between two corners: the peak and the wrap
 - **The peak moves when Shape is modulated.** Between two samples it is placed where the phase really meets it, as the pulse's moving edge is.
 - **The falling side keeps its peak until the wrap.** A Shape change reaches the rising side at once, and the falling side from the next cycle (tested). Moving the peak live would squeeze the falling side with the phase already inside it: a near-step at no corner. That was the main source of aliasing under Shape modulation in the first draft.
 - **Slopes follow the phase step that really happened** between the two samples, not this sample's pitch.
-- **A pitch change during the falling side** bends its slope (per sample) at the sample. That bend is corrected too. A short falling side (Shape near 0.5) makes it large, and without it a sharp pitch drop there spiked the output (found by the fuzz test).
-- **Sync.** Corners and edges the wave passes before a reset are corrected at their own place, and only those after it are cut off. Their times follow the real phase step. At the reset, the slope goes from the side the wave is on to the new rising side.
+- **A pitch change during the falling side** bends its slope (per sample) at the sample. That bend is corrected too. A short falling side (Shape near 0.5) makes it large, and without it a sharp pitch drop there spiked the output (found by the fuzz test, which now covers it).
+- **0 Hz and a reset at the very end of the range** are handled: a phase that stood still has a step of 0, and a reset with nothing left of the step before it moves nothing (both in the fuzz test).
+- **Sync.** Corners and edges the wave passes before a reset are corrected at their own place, and only those after it are cut off. The reset point, its jump and its times all follow the real phase step. The jump starts from the wave really drawn, a latched falling side included (tested). At the reset, the slope goes from the side the wave is on to the new rising side.
 - **Shape weights can change every sample.** Each side of a correction is weighted like the sample it lands on.
 
-At constant pitch and Shape 0, the triangle is bit-identical to the old one (after the first sample). The saw at Shape 0.5 matches the old saw to within about 1e-6.
+At constant pitch, Shape 0 is the old PolyBLAMP triangle to rounding (about 1e-16), and Shape 0.5 is the PolyBLEP saw to within about 5e-7 (both tested, after the first sample).
 
 ### Aliasing, 48 kHz, oscillator at 1x
 
