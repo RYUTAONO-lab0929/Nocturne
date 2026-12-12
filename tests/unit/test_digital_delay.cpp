@@ -239,15 +239,15 @@ TEST_CASE ("DDL: repeats end in exact silence, no denormals left in the lines", 
     for (int b = 0; b < 1000; ++b) // ~10.7 s
     {
         d.process (l.data(), r.data(), 512, p, {});
-        for (float x : l)
-            subnormal = subnormal || std::fpclassify (x) == FP_SUBNORMAL;
+        for (size_t i = 0; i < l.size(); ++i)
+            subnormal = subnormal || std::fpclassify (l[i]) == FP_SUBNORMAL || std::fpclassify (r[i]) == FP_SUBNORMAL;
         std::fill (l.begin(), l.end(), 0.0f);
         std::fill (r.begin(), r.end(), 0.0f);
     }
     d.process (l.data(), r.data(), 512, p, {});
     CHECK_FALSE (subnormal);
     bool silent = true;
-    for (float x : l)
-        silent = silent && x == 0.0f;
+    for (size_t i = 0; i < l.size(); ++i)
+        silent = silent && l[i] == 0.0f && r[i] == 0.0f;
     CHECK (silent);
 }
