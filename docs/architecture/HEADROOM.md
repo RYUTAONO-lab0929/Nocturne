@@ -1,6 +1,6 @@
 # Output headroom and gain staging
 
-Status: NOC-DSP-MIX-001 part 1 (refs #19). Gain staging is INFERRED. Levels below are simulated engine output (48 kHz, velocity 1, peak over 2 s after a 0.2 s onset), not hardware measurements.
+Status: NOC-DSP-MIX-001 part 1 (refs #19). Gain staging is INFERRED. Levels below are simulated engine output (48 kHz, velocity 1, peak after a 0.2 s onset, over 2 s for the "before" table and over 10 s for the tested table), not hardware measurements.
 
 ## The problem
 
