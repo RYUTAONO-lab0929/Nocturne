@@ -1,5 +1,5 @@
 // NOC-DSP-ENV-002 (#25), part 1: the knob -> time mapping, end to end
-// (panel value -> hw::envSeconds -> AdsrEnvelope stage durations), and part 2:
+// (panel value -> hw::toSynthParams -> AdsrEnvelope stage durations), and part 2:
 // the filter-envelope "response" procedure (OM p.25-26) in the current model.
 // Times, ranges and curves are INFERRED (docs/architecture/ENVELOPES.md).
 #include "dsp/envelopes/AdsrEnvelope.h"
