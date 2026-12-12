@@ -1,9 +1,9 @@
-// Nocturne hall and room reverbs (NOC-FX-HALL, NOC-FX-ROOM). Original
-// clean-room models.
+// Nocturne hall, room and plate reverbs (NOC-FX-HALL, NOC-FX-ROOM,
+// NOC-FX-PLATE). Original clean-room models.
 //
 // DOCUMENTED (OM p.30, p.32-33): reverbs sit in slot B only; HAL is the
-// largest space, rOO the second largest; Param 1 = reverb time, Param 2 =
-// early reflections amount.
+// largest space, rOO the second largest, PLA a plate reverb; Param 1 =
+// reverb time, Param 2 = early reflections amount.
 //
 // INFERRED (ranges and structure UNVERIFIED: EFFECTS_MODEL.md §4-5,
 // UNKNOWN_PARAMETERS.md U-FX-3):
@@ -18,7 +18,14 @@
 //   * early reflections: a fixed pattern of eight taps on the un-delayed
 //     input (Hall 19-80 ms, sparse; Room 3-27 ms, dense), scaled by Param 2
 //     and added to the late reverb.
-//   * reverb time: Hall 1-8 s, Room 0.3-2.5 s, exponential in Param 1;
+//   * plate: no room, so almost no pre-delay (1 ms), short lines (4-15 ms),
+//     stronger diffusion (0.75) for an immediately dense onset, a bright
+//     tail (damping 18 kHz: the short lines pass the filter ~5x as often per
+//     second as the hall's, so it ends up about as bright as the hall and far
+//     brighter than the room; nominal: below 36 kHz sample rate it is at or
+//     above Nyquist and barely filters) and a tight cluster of reflections
+//     (1.3-9.7 ms).
+//   * reverb time: Hall 1-8 s, Room 0.3-2.5 s, Plate 0.5-5 s, exponential in Param 1;
 //     reverb time and reflection level glide per sample (~50 ms).
 //   * Clock Sync does not apply.
 #pragma once
@@ -35,7 +42,8 @@ namespace nocturne::dsp::fx
 enum class ReverbModel
 {
     hall,
-    room
+    room,
+    plate
 };
 
 struct ReverbTap
@@ -51,6 +59,7 @@ struct ReverbVoicing
     std::array<double, 8> lineMs; ///< late-reverb delay lines
     std::array<double, 4> diffuserMs;
     std::array<ReverbTap, 8> taps; ///< early reflections
+    double diffusion = 0.6;        ///< all-pass diffuser coefficient
 };
 
 inline const ReverbVoicing& reverbVoicing (ReverbModel m) noexcept
@@ -65,14 +74,25 @@ inline const ReverbVoicing& reverbVoicing (ReverbModel m) noexcept
                                       { 2.3, 1.7, 6.1, 4.3 },
                                       { { { 3.1, 0.70, 0.50 }, { 5.3, 0.45, 0.60 }, { 7.9, 0.50, 0.35 }, { 10.3, 0.35, 0.45 },
                                           { 13.1, 0.30, 0.30 }, { 16.7, 0.25, 0.30 }, { 21.1, 0.20, 0.18 }, { 26.9, 0.15, 0.17 } } } };
-    return m == ReverbModel::hall ? hall : room;
+    static const ReverbVoicing plate { 0.5, 5.0, 1.0, 18000.0,
+                                       { 4.1, 5.3, 6.7, 7.9, 9.7, 11.3, 13.1, 14.9 },
+                                       { 1.1, 0.8, 3.1, 2.3 },
+                                       { { { 1.3, 0.50, 0.45 }, { 2.1, 0.40, 0.50 }, { 2.9, 0.45, 0.35 }, { 3.7, 0.35, 0.40 },
+                                           { 4.9, 0.30, 0.35 }, { 6.1, 0.30, 0.25 }, { 7.7, 0.25, 0.25 }, { 9.7, 0.20, 0.22 } } },
+                                       0.75 };
+    switch (m)
+    {
+        case ReverbModel::hall: return hall;
+        case ReverbModel::room: return room;
+        case ReverbModel::plate: break;
+    }
+    return plate;
 }
 
 class FdnReverb final : public Processor
 {
 public:
     static constexpr int kLines = 8;
-    static constexpr double kDiffusion = 0.6;
     static constexpr double kGlideSeconds = 0.050;
     static constexpr double kInputGain = 0.5;
     static constexpr double kOutputGain = 0.35;
@@ -178,9 +198,9 @@ public:
             for (int k = 0; k < 4; ++k)
             {
                 const double delayed = diffusers[(size_t) k].read (diffDelay[(size_t) k]);
-                const double w = v + kDiffusion * delayed;
+                const double w = v + voicing.diffusion * delayed;
                 diffusers[(size_t) k].push (static_cast<float> (w));
-                v = delayed - kDiffusion * w;
+                v = delayed - voicing.diffusion * w;
             }
 
             // Late reverb: read, damp, attenuate, mix (Hadamard), inject, write.
