@@ -2658,6 +2658,46 @@
         "No hardware available"
       ],
       "issue": 72
+    },
+    {
+      "id": "NOC-INFRA-005",
+      "milestone": "M9 — Installable macOS Release",
+      "title": "Build produces AU and Standalone bundles that pass codesign --verify --strict",
+      "agent": "devops-release",
+      "priority": "priority:p1",
+      "labels": [
+        "area:release",
+        "type:bug"
+      ],
+      "deps": [
+        "NOC-INFRA-002"
+      ],
+      "status": "in_progress",
+      "background": "Found in PR #92: the JUCE build's AU and Standalone bundles carry only the linker's signature and fail `codesign --verify --deep --strict` (\"code has no resources but signature indicates they must be present\"); install.sh works around it by ad-hoc signing the staged copy.",
+      "goal": "Every built bundle (VST3, AU, Standalone) is ad-hoc signed by the build and verifies strictly, so CI artefacts and pluginval test the same signed bundle a user installs.",
+      "refs": [
+        "scripts/install.sh",
+        "docs/MASTER_PLAN.md §16"
+      ],
+      "impl": [
+        "Post-build ad-hoc codesign of each bundle in CMake (no Developer ID, no notarization)."
+      ],
+      "files": [
+        "CMakeLists.txt",
+        ".github/workflows/ci.yml"
+      ],
+      "tests": [
+        "CI: codesign --verify --deep --strict on all three bundles after the build",
+        "install.sh no longer needs to re-sign the real build (test_install output)"
+      ],
+      "acceptance": [
+        "all three release bundles verify strictly straight from the build",
+        "no Developer ID/notarization claims"
+      ],
+      "risks": [
+        "JUCE may sign some formats itself in future versions (double signing is harmless with --force)"
+      ],
+      "issue": 94
     }
   ]
 }

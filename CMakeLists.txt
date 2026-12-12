@@ -47,6 +47,19 @@ if(NOCTURNE_BUILD_PLUGIN)
         AU_MAIN_TYPE kAudioUnitType_MusicDevice
         COPY_PLUGIN_AFTER_BUILD FALSE)
 
+    # NOC-INFRA-005: ad-hoc sign every bundle after it is built, so it passes
+    # `codesign --verify --deep --strict` (JUCE leaves the AU and Standalone with only
+    # the linker's signature). Local signature only: no Developer ID, no notarization.
+    if(APPLE)
+        foreach(fmt VST3 AU Standalone)
+            add_custom_command(TARGET Nocturne_${fmt} POST_BUILD
+                COMMAND codesign --force --deep --sign - "$<TARGET_BUNDLE_DIR:Nocturne_${fmt}>"
+                COMMAND codesign --verify --deep --strict "$<TARGET_BUNDLE_DIR:Nocturne_${fmt}>"
+                COMMENT "Ad-hoc signing Nocturne ${fmt} bundle"
+                VERBATIM)
+        endforeach()
+    endif()
+
     target_sources(Nocturne PRIVATE
         src/plugin/PluginProcessor.cpp
         src/plugin/Parameters.cpp)

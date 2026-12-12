@@ -54,6 +54,8 @@ userdata() { [ "$(cat "$H/Library/Audio/Presets/Nocturne/My Patch.nocturne")" = 
 # 1. Fresh install.
 ok 'inst "$V1"' "fresh install succeeds"
 ok 'same "$V1"' "installed bundles match the sources and verify"
+# The real build signs its own bundles (NOC-INFRA-005): install must not need to.
+[ "$REAL" = 1 ] && ok 'grep -q "kept their own signature" "$WORK/out"' "real build bundles already verify strictly (no re-signing)"
 ok '[ "$(sets)" = 0 ]' "no backup on a fresh install"
 ok 'nostaging' "no staging left"
 
