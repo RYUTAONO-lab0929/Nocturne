@@ -15,6 +15,7 @@ void NocturneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, samplesPerBlock);
     engine.setParams (snapshot.read (pitchBendSemis));
+    clock.prepare (sampleRate);
 }
 
 bool NocturneProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -50,6 +51,26 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     const int numCh = buffer.getNumChannels();
     if (numCh == 0)
         return;
+
+    // Host transport -> musical clock (NOC-CLOCK-001). Missing fields keep the
+    // clock free-running at the last tempo, like the hardware's internal clock.
+    dsp::HostClock::Transport transport;
+    if (auto* head = getPlayHead())
+        if (const auto pos = head->getPosition())
+        {
+            if (const auto bpm = pos->getBpm())
+            {
+                transport.hasTempo = true;
+                transport.bpm = *bpm;
+            }
+            if (const auto ppq = pos->getPpqPosition())
+            {
+                transport.hasPosition = true;
+                transport.ppq = *ppq;
+            }
+            transport.playing = pos->getIsPlaying();
+        }
+    clock.beginBlock (transport, numSamples);
 
     engine.setParams (snapshot.read (pitchBendSemis));
 

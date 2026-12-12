@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "Parameters.h"
+#include "dsp/sequencing/HostClock.h"
 #include "dsp/voices/SynthEngine.h"
 
 namespace nocturne
@@ -38,6 +39,8 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     juce::AudioProcessorValueTreeState& getState() noexcept { return apvts; }
+    /** Musical clock following the host transport (read on the audio thread). */
+    const dsp::HostClock& getClock() const noexcept { return clock; }
 
 
 private:
@@ -46,6 +49,7 @@ private:
     juce::AudioProcessorValueTreeState apvts;
     ParameterSnapshot snapshot;
     dsp::SynthEngine engine;
+    dsp::HostClock clock;
     float pitchBendSemis = 0.0f;
     float pitchBendRange = 2.0f;
 
