@@ -36,7 +36,7 @@ private:
     std::atomic<float> *lfoFreq, *lfoShape, *lfoAmt, *lfoF1, *lfoF2, *lfoPw, *lfoAmp, *lfoLpf, *lfoHpf, *o2Low, *o2Key, *lfoSync;
     struct FxSlot { std::atomic<float>* type; std::atomic<float>* mix; std::atomic<float>* param1; std::atomic<float>* param2; std::atomic<float>* sync; };
     std::atomic<float>* fxOn;
-    std::atomic<float> *ampAmt, *ampVel, *lpfVel;
     FxSlot fxA, fxB;
+    std::atomic<float> *ampAmt, *ampVel, *lpfVel;
 };
 } // namespace nocturne
