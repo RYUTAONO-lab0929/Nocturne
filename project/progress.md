@@ -79,3 +79,11 @@ Resume: open the repo in Claude Code and run
 - Found while working: moving the factory test had silently dropped two digital-delay tests — a surviving mutant exposed it; restored before the PR.
 - Review round 1: in-loop saturation and reset jump untested (two surviving mutants), gain claim too broad, non-portable M_PI — fixed. Round 2 APPROVE. CI 48935288157 green.
 - Next: NOC-FX-CHO (#39) or NOC-DSP-LPF-002 (#22).
+
+## Iteration 15 — 2026-12-12
+- PR #106 merged (NOC-FX-CHO, closes #39): chorus — modulated delay per channel around 7 ms, swing up to ±5 ms (Param 2, 20 ms smoothing), triangle LFO 0.1–10 Hz exponential (Param 1), right channel a quarter cycle behind; no feedback; Clock Sync ignored. Values INFERRED.
+- Test method: a slow ramp through a linear-interpolated line returns exactly x − slope·delay, so the delay is read back sample by sample (right channel gets the inverted ramp so channels can't be swapped unnoticed).
+- Distinct from the delays: a steady 1 kHz tone keeps < 0.01 % non-sine energy through a fixed delay, > 10 % through the chorus.
+- Own slip: the stereo-offset test first had the lag direction backwards (code was right).
+- Review round 1: four surviving mutants (R reads L line, R off by one, reset keeps depth, smoothing time untested) — tests added. Round 2 APPROVE; its leftover note (lineR reset unchecked) also closed. CI 48937676209 green.
+- Next: NOC-FX-PH (#40) or NOC-DSP-LPF-002 (#22).
