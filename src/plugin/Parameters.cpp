@@ -75,7 +75,10 @@ ParameterSnapshot::ParameterSnapshot (juce::AudioProcessorValueTreeState& s)
       lfoFreq (raw (s, pid::lfoFreq)), lfoShape (raw (s, pid::lfoShape)), lfoAmt (raw (s, pid::lfoInitialAmt)),
       lfoF1 (raw (s, pid::lfoDestFreq1)), lfoF2 (raw (s, pid::lfoDestFreq2)), lfoPw (raw (s, pid::lfoDestPw12)),
       lfoAmp (raw (s, pid::lfoDestAmp)), lfoLpf (raw (s, pid::lfoDestLpf)), lfoHpf (raw (s, pid::lfoDestHpf)),
-      o2Low (raw (s, pid::osc2LowFreq)), o2Key (raw (s, pid::osc2Keyboard)), lfoSync (raw (s, pid::lfoSync))
+      o2Low (raw (s, pid::osc2LowFreq)), o2Key (raw (s, pid::osc2Keyboard)), lfoSync (raw (s, pid::lfoSync)),
+      fxOn (raw (s, pid::fxOn)),
+      fxA { raw (s, pid::fxAType), raw (s, pid::fxAMix), raw (s, pid::fxAParam1), raw (s, pid::fxAParam2), raw (s, pid::fxASync) },
+      fxB { raw (s, pid::fxBType), raw (s, pid::fxBMix), raw (s, pid::fxBParam1), raw (s, pid::fxBParam2), raw (s, pid::fxBSync) }
 {
 }
 
@@ -122,5 +125,15 @@ dsp::SynthParams ParameterSnapshot::read (float pitchBendSemis) const noexcept
     h.lfoHpf = on (lfoHpf);
     h.lfoSync = on (lfoSync);
     return hw::toSynthParams (h, pitchBendSemis);
+}
+
+void ParameterSnapshot::applyEffects (dsp::fx::EffectsChain& chain) const noexcept
+{
+    auto slot = [] (const FxSlot& f) {
+        return hw::toFxSlot ({ f.type->load(), f.mix->load(), f.param1->load(), f.param2->load(), f.sync->load() >= 0.5f });
+    };
+    chain.setSlot (0, slot (fxA));
+    chain.setSlot (1, slot (fxB));
+    chain.setEnabled (fxOn->load() >= 0.5f);
 }
 } // namespace nocturne

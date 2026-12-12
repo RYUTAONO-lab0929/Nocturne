@@ -11,6 +11,7 @@
 #include <iterator>
 
 #include "../core/DspMath.h"
+#include "../effects/EffectsChain.h"
 #include "../voices/SynthParams.h"
 
 namespace nocturne::dsp::hw
@@ -98,7 +99,32 @@ struct HardwareValues
     float lfoFreq = 102.0f, lfoShape = 0.0f, lfoInitialAmount = 0.0f;
     bool lfoSync = false;
     bool lfoFreq1 = false, lfoFreq2 = false, lfoPw12 = false, lfoAmp = false, lfoLpf = false, lfoHpf = false;
+
+    /** One effects slot in panel units (NRPN ranges, OM p.80). Defaults INFERRED. */
+    struct FxSlot
+    {
+        float type = 0.0f;    // index into fx::Type (0 = Off)
+        float mix = 64.0f;    // 0..127
+        float param1 = 128.0f; // 0..255
+        float param2 = 64.0f; // 0..127
+        bool sync = false;
+    };
+    bool fxOn = false;
+    FxSlot fxA, fxB;
 };
+
+/** Panel units -> one effects slot (types outside the slot's list become Off in the chain). */
+inline fx::SlotParams toFxSlot (const HardwareValues::FxSlot& s) noexcept
+{
+    fx::SlotParams p;
+    const float t = std::isfinite (s.type) ? std::round (s.type) : 0.0f;
+    p.type = t >= 0.0f && t < static_cast<float> (fx::kTypeCount) ? static_cast<fx::Type> (static_cast<int> (t)) : fx::Type::off;
+    p.mix = unit (s.mix, 127.0f);
+    p.param1 = unit (s.param1, 255.0f);
+    p.param2 = unit (s.param2, 127.0f);
+    p.sync = s.sync;
+    return p;
+}
 
 /** Hardware units -> engine parameters. */
 inline SynthParams toSynthParams (const HardwareValues& h, float pitchBendSemis = 0.0f) noexcept

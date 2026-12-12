@@ -427,3 +427,14 @@ TEST_CASE ("prepare() again without a factory keeps the effects", "[fx]")
     c.process (l.data(), r.data(), 10);
     CHECK (l.back() == 0.5f);
 }
+
+TEST_CASE ("Before prepare() the chain leaves the buffers alone, even when On", "[fx]")
+{
+    EffectsChain c;
+    c.setEnabled (true);
+    c.setSlot (0, slot (Type::chorus, 1.0f));
+    std::vector<float> l (256, 0.25f), r (256, -0.5f);
+    c.process (l.data(), r.data(), 256);
+    CHECK (l.back() == 0.25f);
+    CHECK (r.back() == -0.5f);
+}

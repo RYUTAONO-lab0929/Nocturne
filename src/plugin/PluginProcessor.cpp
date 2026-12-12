@@ -16,6 +16,9 @@ void NocturneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     engine.prepare (sampleRate, samplesPerBlock);
     engine.setParams (snapshot.read (pitchBendSemis));
     clock.prepare (sampleRate);
+    const int fxBlock = std::max (1, samplesPerBlock);
+    effects.prepare (sampleRate, fxBlock, fxFactory);
+    fxMonoScratch.assign ((size_t) fxBlock, 0.0f);
 }
 
 bool NocturneProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -73,6 +76,7 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     clock.beginBlock (transport, numSamples);
 
     engine.setParams (snapshot.read (pitchBendSemis));
+    snapshot.applyEffects (effects); // chain setters run here, on the audio thread
 
     float* left = buffer.getWritePointer (0);
     float* right = numCh > 1 ? buffer.getWritePointer (1) : left;
@@ -95,6 +99,24 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     {
         engine.setTransport (clock.ppqAt (pos), clock.ppqPerSample());
         engine.render (left + pos, right + pos, numSamples - pos);
+    }
+
+    // Effects after the voices. Off (and faded out) leaves the buffer untouched.
+    const dsp::fx::Clock fxClock { clock.getBpm() };
+    if (right != left)
+        effects.process (left, right, numSamples, fxClock);
+    else if (! effects.isBypassed() && ! fxMonoScratch.empty()) // nothing to do before prepareToPlay()
+    {
+        // Mono bus: run the stereo chain on a copy and fold back to mono.
+        const int chunk = static_cast<int> (fxMonoScratch.size());
+        for (int start = 0; start < numSamples; start += chunk)
+        {
+            const int n = std::min (chunk, numSamples - start);
+            std::copy (left + start, left + start + n, fxMonoScratch.begin());
+            effects.process (left + start, fxMonoScratch.data(), n, fxClock);
+            for (int i = 0; i < n; ++i)
+                left[start + i] = 0.5f * (left[start + i] + fxMonoScratch[(size_t) i]);
+        }
     }
 
     for (int ch = 2; ch < numCh; ++ch)

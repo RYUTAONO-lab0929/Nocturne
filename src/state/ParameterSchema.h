@@ -70,6 +70,18 @@ inline constexpr const char* lfoDestHpf = "lfo_dest_hpf";
 inline constexpr const char* osc2LowFreq = "osc2_low_freq";
 inline constexpr const char* osc2Keyboard = "osc2_keyboard";
 inline constexpr const char* lfoSync = "lfo_sync"; // NOC-MOD-LFO-001 sync (OM p.35, NRPN 91)
+// NOC-FX-001 effects (OM p.28-33, NRPN 119-135), appended
+inline constexpr const char* fxOn = "fx_on";
+inline constexpr const char* fxAType = "fx_a_type";
+inline constexpr const char* fxAMix = "fx_a_mix";
+inline constexpr const char* fxAParam1 = "fx_a_param1";
+inline constexpr const char* fxAParam2 = "fx_a_param2";
+inline constexpr const char* fxASync = "fx_a_sync";
+inline constexpr const char* fxBType = "fx_b_type";
+inline constexpr const char* fxBMix = "fx_b_mix";
+inline constexpr const char* fxBParam1 = "fx_b_param1";
+inline constexpr const char* fxBParam2 = "fx_b_param2";
+inline constexpr const char* fxBSync = "fx_b_sync";
 } // namespace pid
 
 namespace state
@@ -99,6 +111,10 @@ namespace detail
 {
 inline constexpr const char* kKeyAmount[] = { "Off", "Half", "Full" };
 inline constexpr const char* kLfoShapes[] = { "Triangle", "Sawtooth", "Reverse Sawtooth", "Square", "Random" };
+// Effect type names in fx::Type order (manual order, OM p.29-30); slot A uses the first 10.
+inline constexpr const char* kFxTypes[] = { "Off", "BBD Delay", "Digital Delay", "Chorus", "Phaser 1", "Phaser 2",
+                                            "Phaser 3", "Ring Mod", "Flanger 1", "Flanger 2", "Hall", "Room",
+                                            "Plate", "Spring" };
 inline void store (float& dst, float v) noexcept { dst = v; }
 inline void store (bool& dst, float v) noexcept { dst = v >= 0.5f; }
 } // namespace detail
@@ -160,6 +176,17 @@ inline constexpr ParamSpec kParams[] = {
     { pid::osc2LowFreq, "Osc 2 Low Freq", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (osc2LowFreq) },
     { pid::osc2Keyboard, "Osc 2 Keyboard", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (osc2Keyboard) },
     { pid::lfoSync, "LFO Sync", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (lfoSync) },
+    { pid::fxOn, "Effects On", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (fxOn) },
+    { pid::fxAType, "Effect A Type", 0, dsp::fx::kSlotATypeCount - 1, Kind::choice, detail::kFxTypes, NOCTURNE_FIELD (fxA.type) },
+    { pid::fxAMix, "Effect A Mix", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (fxA.mix) },
+    { pid::fxAParam1, "Effect A Param 1", 0, 255, Kind::continuous, nullptr, NOCTURNE_FIELD (fxA.param1) },
+    { pid::fxAParam2, "Effect A Param 2", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (fxA.param2) },
+    { pid::fxASync, "Effect A Clock Sync", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (fxA.sync) },
+    { pid::fxBType, "Effect B Type", 0, dsp::fx::kSlotBTypeCount - 1, Kind::choice, detail::kFxTypes, NOCTURNE_FIELD (fxB.type) },
+    { pid::fxBMix, "Effect B Mix", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (fxB.mix) },
+    { pid::fxBParam1, "Effect B Param 1", 0, 255, Kind::continuous, nullptr, NOCTURNE_FIELD (fxB.param1) },
+    { pid::fxBParam2, "Effect B Param 2", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (fxB.param2) },
+    { pid::fxBSync, "Effect B Clock Sync", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (fxB.sync) },
 };
 #undef NOCTURNE_FIELD
 
