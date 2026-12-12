@@ -24,6 +24,8 @@ void NocturneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     setLatencySamples (dsp::NewtonLowpass::latencySamplesAt (sampleRate));
     clock.prepare (sampleRate);
     const int fxBlock = std::max (1, samplesPerBlock);
+    distortion.setAmount (snapshot.distortionAmount());
+    distortion.prepare (sampleRate); // starts at the current amount, no fade
     effects.prepare (sampleRate, fxBlock, fxFactory);
     fxMonoScratch.assign ((size_t) fxBlock, 0.0f);
 }
@@ -116,6 +118,11 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         engine.setTransport (clock.ppqAt (pos), clock.ppqPerSample());
         engine.render (left + pos, right + pos, numSamples - pos);
     }
+
+    // Distortion on the summed voices, before the effects (NOC-DSP-DIST-001;
+    // the order is a hypothesis, U-OUT-3). Amount 0 leaves the buffer untouched.
+    distortion.setAmount (snapshot.distortionAmount());
+    distortion.process (left, right, numSamples);
 
     // Effects after the voices. Off (and faded out) leaves the buffer untouched.
     const dsp::fx::Clock fxClock { clock.getBpm(), blockLowest };

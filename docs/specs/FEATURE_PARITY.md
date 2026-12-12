@@ -42,7 +42,7 @@ Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFER
 | Vintage mode (per-voice variation) | D (ADD p.5) | P1 | NOT_STARTED | Model M3/M4 (I) |
 | Pan spread per voice | D (OM p.59) | P1 | NOT_STARTED | |
 | Program volume | D (OM p.47) | P0 | NOT_STARTED | |
-| Stereo analog distortion | D (OM p.48) | P1 | NOT_STARTED | Curve U |
+| Stereo analog distortion | D (OM p.48) | P1 | DONE_BASELINE | Baseline design in `docs/architecture/DISTORTION.md`: tanh curve at 4x with ADAA, bit-exact at 0. Curve, drive range and tone INFERRED (U-DIST-1) |
 | FX A/B series, 13 types, mix, 2 params | D (OM p.28-33) | P1 | PARTIAL | Framework and plug-in parameters done (docs/specs/EFFECTS.md); algorithms: 13 of 13 (BBD, digital delay, chorus, phasers 1/2/3, ring mod with low-note tracking, flangers 1/2; hall, room, plate and spring reverbs) — behaviour and ranges INFERRED (U-FX-1..5); FL1/FL2 params U |
 | FX true bypass | D (OM p.28) | P1 | DONE_BASELINE | Effects Off: plug-in output bit-identical to the dry path with a test effect loaded and selected, stereo and mono (test_plugin_fx.cpp); DSP chain tests incl. −0.0/NaN |
 | Delay clock sync (1 s max, halving rule) | D (OM p.31) | P1 | PARTIAL | Both delays use it (tests [ddl], [bbd]); triplet entries typo (I) |

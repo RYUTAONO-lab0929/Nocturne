@@ -91,6 +91,8 @@ inline constexpr const char* oscQuality = "osc_quality";
 inline constexpr const char* hpfEnvAmt = "hpf_env_amount";
 inline constexpr const char* hpfKeyTrack = "hpf_key_track";
 inline constexpr const char* hpfVelocity = "hpf_velocity";
+// NOC-DSP-DIST-001 (#26): the distortion amount (OM p.48), appended
+inline constexpr const char* distortion = "distortion";
 } // namespace pid
 
 namespace state
@@ -205,6 +207,7 @@ inline constexpr ParamSpec kParams[] = {
     { pid::hpfEnvAmt, "HPF Env Amount", 0, 254, Kind::continuous, nullptr, NOCTURNE_FIELD (hpfEnvAmount) },
     { pid::hpfKeyTrack, "HPF Key Amount", 0, 2, Kind::choice, detail::kKeyAmount, NOCTURNE_FIELD (hpfKeyAmount) },
     { pid::hpfVelocity, "HPF Velocity", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (hpfVelocity) },
+    { pid::distortion, "Distortion", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (distortion) },
 };
 #undef NOCTURNE_FIELD
 
