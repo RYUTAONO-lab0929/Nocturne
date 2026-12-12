@@ -187,6 +187,13 @@ public:
                 delta[(size_t) i] = ca[(size_t) i] + cb[(size_t) i] * delta3;
                 maxStep = std::max (maxStep, std::abs (delta[(size_t) i]));
             }
+            if (maxStep < kTolerance) // converged: take the full step, no line search
+            {
+                for (int i = 0; i < 4; ++i)
+                    v[(size_t) i] += delta[(size_t) i];
+                converged = true;
+                break;
+            }
             // Backtracking: deep in saturation a full step can overshoot into
             // a 2-cycle, so halve it (at most kMaxHalvings times) until the
             // largest residual shrinks. The accepted point's F and dd are reused.
@@ -206,11 +213,6 @@ public:
             F = Ft;
             dd = ddt;
             norm = normT;
-            if (lambda * maxStep < kTolerance)
-            {
-                converged = true;
-                break;
-            }
         }
         lastIterations = it;
         double out;

@@ -76,9 +76,11 @@ Swept cutoff, res 0.7, one filter, time per sample:
 
 | baseline | TptNl | Newton | Ode |
 |---|---|---|---|
-| 32 ns | 60 ns | 210 ns | 250 ns |
+| 32–40 ns | 60–65 ns | 200 ns | 250 ns |
 
-Timings vary between runs: an independent run measured 53 / 66 / 247 / 370 ns. The order has been the same every time.
+Timings vary between runs, but the order has been the same every time. An independent run of an earlier version measured 53 / 66 / 247 / 370 ns.
+
+Newton's worst case is about 85 residual evaluations (about 340 tanh) in one sample: 12 iterations of 1 + 6 halvings, plus the start. A typical sample takes 4–5 iterations, and a step already at the tolerance skips the line search.
 
 ### Newton iterations
 
@@ -98,7 +100,7 @@ Without backtracking, plain Newton gets stuck in a 2-cycle on the saw case: 74�
 
 **Newton is the recommended model.** This is INFERRED, judged on stability, character and cost:
 
-- It is the exact solution of the trapezoidal model, and its cost is bounded. It stops after at most 12 iterations, then falls back; the fallback is counted and tested. In the tested cases it never needed the fallback.
+- It is the exact solution of the trapezoidal model, and its cost is bounded. It stops after at most 12 iterations, then falls back; the fallback is counted and tested. In the cases above it never needed the fallback. A review sweep of 405 cases found one exception, at the ±100 input limit: 96 kHz, a 220 Hz saw, fc 0.44·fs, res 1. It fell back 7 times in 24k samples.
 - The tests check that it stays finite at extreme inputs, cutoffs and resonances. One NaN input sample does not stop a self-oscillating filter, and a decay reaches exact zero.
 - Its self-oscillation tracks the cutoff at a fixed ratio: up to about 6 kHz at 48 kHz, and to at least 10 kHz at 96 kHz. Keyboard tracking of a self-oscillating filter needs exactly that.
 - It costs a little less than Ode.
