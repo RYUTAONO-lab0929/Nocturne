@@ -177,3 +177,26 @@ Resume: open the repo in Claude Code and run
 - Review: APPROVE; follow-up made Eco bit-identical to main with noise (FMA rounding) and added a noise-hold test. Local ASan 273/273; CI green.
 - Orca: both workers still blocked by macOS privacy (git cannot read ~/Desktop/Nocturne/.git).
 - Next: per-voice mixer spread (#19), HPF Velocity, then the next MASTER_PLAN milestone items.
+
+## Iteration 31 — 2026-12-13
+- PR #140 merged (NOC-DSP-OSC-005, closes #18): the Shape morph. Four candidates were compared in docs/architecture/OSC_MORPH.md (with plots; INFERRED, U-OSC-1 open): linear, equal-power, linear with the pulse in phase, and a skewed triangle. The adopted model: over 0..0.5 the triangle's peak slides to the end of the cycle (a saw at 0.5); over 0.5..1 the saw fades into a pulse in phase with it, high for the last Pulse Width of the cycle (the width keeps its meaning).
+- Results:
+  - The old crossfade lost 14.5 dB, and its fundamental fell to 0.013; the level now holds exactly over 0..0.5.
+  - Static aliasing at Shape 0.1–0.4: −53..−41 → −78..−70 dB.
+  - A Shape sweep over 0..0.5: −37.9 → −61.5 dB.
+  - CPU: +3–10 ns per oscillator sample.
+- Band-limiting:
+  - PolyBLAMP at the moving peak and at the wrap.
+  - The falling side is latched until the wrap.
+  - Corners and edges are corrected before sync resets.
+  - Pitch-change bend on the fall.
+  - Per-sample weights.
+- OSC_ALIASING.md re-run. The PWM and sync-pulse rows now measure a mirrored pulse, and a few oversampled PWM cells are worse. Checked: with an ideal modulator, the old and the new oscillator measure the same (the band-limited osc 2 modulator meets the mirrored edge).
+- Bugs found and fixed:
+  - Fuzz found two blow-ups: a sync reset during a pitch jump (up to 1e7), and a sharp pitch drop on a short fall.
+  - Review round 1 (REQUEST CHANGES) found NaN at syncReset 1.0, a spike after 0 Hz, and a latch test that could not fail.
+  - Round 2 (REQUEST CHANGES) found a reset of 1.0 still off its limit (now clamped to 0.999999, as getWrapFraction reports).
+  - Round 3: APPROVE.
+- Tests: 14 new. Two near-equivalent mutants survive (≤ 0.4 dB), as documented. Local ASan 282/282, plug-in 305/305; CI green.
+- Orca: both workers still blocked by macOS privacy (git cannot read ~/Desktop/Nocturne/.git).
+- Next: per-voice mixer spread (#19 part 3), HPF Velocity, then the next MASTER_PLAN items.

@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-13",
   "level": "pre-A",
-  "iteration": 30,
+  "iteration": 31,
   "toolchain": {
     "os": "macOS 26.6 arm64",
     "clang": "Apple clang 21.0.0",
@@ -16,8 +16,8 @@
     "standalone": "ok (local + CI build)"
   },
   "tests": {
-    "dsp_unit": "274/274 pass",
-    "asan_ubsan": "273/273 pass (PR #138 head before follow-up test)",
+    "dsp_unit": "288/288 pass",
+    "asan_ubsan": "282/282 pass (PR #140 first commit; CI ASan/UBSan green on the final head)",
     "plugin_integration": "22 cases / 661 assertions pass (CI)",
     "pluginval_vst3_strict10": "SUCCESS (local + CI); local 44.1–192 kHz run SUCCESS",
     "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI"
@@ -68,10 +68,12 @@
     "NOC-FX-ROOM",
     "NOC-FX-PLATE",
     "NOC-FX-SPRING",
-    "NOC-DSP-LPF-002"
+    "NOC-DSP-LPF-002",
+    "NOC-DSP-OSC-005"
   ],
   "licence": "AGPL-3.0-only",
   "done": [
-    "NOC-DSP-OSC-006 (#24): aliasing vs CPU measured, quality modes Eco/Normal/High (#132, #134, #138)"
+    "NOC-DSP-OSC-006 (#24): aliasing vs CPU measured, quality modes Eco/Normal/High (#132, #134, #138)",
+    "NOC-DSP-OSC-005 (#18): Shape morph = skewed triangle -> saw -> in-phase pulse, compared against 3 crossfades (#140)"
   ]
 }
