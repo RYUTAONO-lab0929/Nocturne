@@ -1,5 +1,12 @@
 cmake_minimum_required(VERSION 3.25)
 
+# Must come before project(): project() creates an empty CMAKE_OSX_DEPLOYMENT_TARGET
+# cache entry, after which a plain set(... CACHE ...) is ignored and the binaries get
+# the SDK's version as their minimum (macOS 26 with Xcode 26). An explicit -D wins.
+if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version" FORCE)
+endif()
+
 project(Nocturne VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -9,7 +16,6 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 if(APPLE AND NOT CMAKE_OSX_ARCHITECTURES)
     set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "" FORCE)
 endif()
-set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
 option(NOCTURNE_BUILD_PLUGIN "Build the JUCE plugin targets" ON)
 option(NOCTURNE_BUILD_TESTS "Build unit tests" ON)
