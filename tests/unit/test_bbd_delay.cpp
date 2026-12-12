@@ -277,3 +277,64 @@ TEST_CASE ("BBD: reset right after input leaves nothing in the input filter", "[
     }
     CHECK (rest == 0.0f);
 }
+
+TEST_CASE ("BBD: the saturation sits in the loop, so loud repeats shrink faster than the feedback", "[fx][bbd]")
+{
+    // Loud DC into a 10 ms delay at maximum feedback, then silence. With tanh
+    // in the loop every pass compresses again; with tanh only at the output
+    // the line would hold ~1/(1-0.98) = 50x the input and stay pinned at 1.
+    BbdDelay d;
+    d.prepare (kSr, 480);
+    std::vector<float> l (480), r (480);
+    const auto p = params (Type::bbd, 0.0f, 1.0f);
+    for (int b = 0; b < 100; ++b) // 1 s of DC 2.0
+    {
+        std::fill (l.begin(), l.end(), 2.0f);
+        std::fill (r.begin(), r.end(), 2.0f);
+        d.process (l.data(), r.data(), 480, p, {});
+    }
+    CHECK (l.back() <= 1.0f);
+    CHECK (l.back() > 0.9f);
+    for (int b = 0; b < 20; ++b) // 20 repeats of silence
+    {
+        std::fill (l.begin(), l.end(), 0.0f);
+        std::fill (r.begin(), r.end(), 0.0f);
+        d.process (l.data(), r.data(), 480, p, {});
+    }
+    CHECK (l.back() < 0.6f); // measured ~0.22 (0.98^20 alone would leave ~0.67)
+    CHECK (l.back() > 0.0f);
+}
+
+TEST_CASE ("BBD: after a reset the new time applies at once (no glide from the old one)", "[fx][bbd]")
+{
+    BbdDelay d;
+    d.prepare (kSr, 512);
+    std::vector<float> l (512, 0.0f), r (512, 0.0f);
+    for (int b = 0; b < 50; ++b)
+        d.process (l.data(), r.data(), 512, params (Type::bbd, 0.9f, 0.0f), {});
+    d.reset();
+    d.process (l.data(), r.data(), 1, params (Type::bbd, 0.1f, 0.0f), {});
+    CHECK (d.currentDelaySamples() == Catch::Approx (BbdDelay::freeSeconds (0.1f) * kSr));
+}
+
+TEST_CASE ("BBD: a full-scale input is compressed (saturation), a quiet one is not", "[fx][bbd]")
+{
+    for (float level : { 0.001f, 1.0f })
+    {
+        BbdDelay d;
+        d.prepare (kSr, 480);
+        std::vector<float> l (480, level), r (480, level);
+        for (int b = 0; b < 20; ++b) // steady input, no feedback
+        {
+            std::fill (l.begin(), l.end(), level);
+            std::fill (r.begin(), r.end(), level);
+            d.process (l.data(), r.data(), 480, params (Type::bbd, 0.0f, 0.0f), {});
+        }
+        const float gain = l.back() / level;
+        INFO ("level " << level);
+        if (level < 0.01f)
+            CHECK (gain == Catch::Approx (1.0).epsilon (0.001));
+        else
+            CHECK (gain == Catch::Approx (std::tanh (1.0)).epsilon (0.001)); // ~ -2.4 dB
+    }
+}

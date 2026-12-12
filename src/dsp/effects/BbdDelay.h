@@ -8,14 +8,19 @@
 // 10 ms .. 500 ms (exponential knob curve); the treble loss follows the delay
 // time like a BBD's clock: cutoff = 6 kHz * sqrt(20 ms / time), limited to
 // 1 .. 9 kHz, applied by a one-pole filter before the line (anti-alias) and one
-// after it (reconstruction), so every repeat gets darker; the loop saturates
-// softly (tanh), so feedback up to 0.98 stays below full scale; 50 ms time
-// glide as in the digital delay. Not modelled: clock noise, companding hiss.
+// after it (reconstruction), so every repeat gets darker (the exp-mapped
+// one-pole is a little brighter near Nyquist at 44.1 kHz than at 192 kHz);
+// the line input (signal + feedback) saturates softly (tanh) like an
+// overdriven BBD chip, so feedback up to 0.98 stays below full scale — unity
+// gain holds for small signals only (a full-scale input comes back ~-2.4 dB
+// and compressed); 50 ms time glide as in the digital delay. Not modelled:
+// clock noise, companding hiss.
 #pragma once
 
 #include <algorithm>
 #include <cmath>
 
+#include "../core/DspMath.h"
 #include "DelayLine.h"
 #include "EffectsChain.h"
 
@@ -73,7 +78,7 @@ public:
             return;
         const double seconds = std::clamp (timeSeconds (p, c), kMinSeconds, kMaxSeconds);
         glide.setTarget (seconds * sr);
-        const float a = static_cast<float> (1.0 - std::exp (-2.0 * M_PI * cutoffHz (seconds) / sr));
+        const float a = static_cast<float> (1.0 - std::exp (-kTwoPi * cutoffHz (seconds) / sr));
         const float fb = feedback (p.param2);
         for (int i = 0; i < n; ++i)
         {
