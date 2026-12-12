@@ -22,6 +22,8 @@ cmake --preset dsp-only && cmake --build --preset dsp-only && ctest --preset dsp
 ```
 The previous version is kept in `~/Library/Application Support/Nocturne/backups/` (newest 3), and a failed install restores it. Local builds are ad-hoc signed, not notarized: they run on the Mac that built them. `scripts/update.sh` (download a release) is still to come (M9).
 
+Release zips (arm64 VST3/AU/Standalone, SHA256SUMS, build report, SBOM; ad-hoc signed, not notarized): `./scripts/package.sh`, see [docs/release/PACKAGING.md](docs/release/PACKAGING.md).
+
 ## Layout
 `src/dsp` JUCE-free engine · `src/plugin` JUCE wrapper · `tests/` Catch2 tests · `tools/` render & analysis · `docs/research` Prophet-6 study · `docs/specs` parity/parameter matrices · `project/` live status.
 
