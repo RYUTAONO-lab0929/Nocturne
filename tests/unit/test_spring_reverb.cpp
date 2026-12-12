@@ -71,6 +71,8 @@ double onePoleDelay (double c, double w)
     return (p * std::cos (w) - p * p) / (1.0 - 2.0 * p * std::cos (w) + p * p);
 }
 
+/** Low-band RT60 from the Schroeder curve between -5 and -45 dB: wide, because
+    the spring decays in steps (one echo every ~35 ms). */
 double measureRt60 (const std::vector<float>& h, double sr)
 {
     const size_t n = h.size();
@@ -90,14 +92,14 @@ double measureRt60 (const std::vector<float>& h, double sr)
         const double db = 10.0 * std::log10 (e[i] / e[0]);
         if (i5 == 0 && db <= -5.0)
             i5 = i;
-        if (db <= -25.0)
+        if (db <= -45.0)
         {
             i25 = i;
             break;
         }
     }
     REQUIRE (i25 > i5);
-    return 3.0 * (double) (i25 - i5) / sr;
+    return 1.5 * (double) (i25 - i5) / sr; // 40 dB -> 60 dB
 }
 } // namespace
 
@@ -176,9 +178,26 @@ TEST_CASE ("Spring is distinct from hall, room and plate: chirped echoes, per-si
         CHECK (firstNonZero (o.l) == firstNonZero (o.r));
         CHECK (firstNonZero (o.l) != firstNonZero (sp.l));
     }
-    // dispersion: within one echo the spring's low band lags its treble by > 1.4 ms
+    // dispersion: within one echo the spring's low band lags its treble by > 1.4 ms,
+    // and the lag grows with every pass: smearing accumulates in the loop. (The FDN reverbs have no echo to window: overlapping paths give
+    // erratic values, measured -100..+194 samples, so they are not compared this way.)
     const double springLag = groupDelay (sp.l, 1589, 3178, 250.0, 48000.0) - groupDelay (sp.l, 1589, 3178, 4000.0, 48000.0);
     CHECK (springLag > 1.4 * 48.0);
+    // second echo [2D, 3D): two passes through the loop, the tone filter once
+    SpringReverb s2;
+    const auto longIr = impulse (s2, params (0.8f, 1.0f), 6000);
+    const double dampC = 1.0 - std::exp (-2.0 * kPi * SpringReverb::kLoopDampHz / 48000.0);
+    const double toneC = 1.0 - std::exp (-2.0 * kPi * 8000.0 / 48000.0);
+    for (const double hz : { 250.0, 4000.0 })
+    {
+        const double w = 2.0 * kPi * hz / 48000.0;
+        const double pass = 1589.0 + SpringReverb::kStages * SpringReverb::stageDelay (s2.coefficient(), w) + onePoleDelay (dampC, w);
+        const double got = groupDelay (longIr.l, 3178, 4767, hz, 48000.0);
+        CAPTURE (hz, got, 2.0 * pass + onePoleDelay (toneC, w));
+        CHECK (got == Catch::Approx (2.0 * pass + onePoleDelay (toneC, w)).margin (1.0));
+    }
+    const double lag2 = groupDelay (longIr.l, 3178, 4767, 250.0, 48000.0) - groupDelay (longIr.l, 3178, 4767, 4000.0, 48000.0);
+    CHECK (lag2 > 2.0 * 1.4 * 48.0); // the smear doubles on the second pass
 }
 
 TEST_CASE ("Spring decay: measured low-band RT60 follows Param 1", "[fx][spring]")
@@ -187,13 +206,13 @@ TEST_CASE ("Spring decay: measured low-band RT60 follows Param 1", "[fx][spring]
     {
         SpringReverb s;
         const double target = SpringReverb::rt60 (p1);
-        const auto ir = impulse (s, params (p1, 0.5f), (int) (target * 48000.0 * 0.8));
+        const auto ir = impulse (s, params (p1, 0.5f), (int) (target * 48000.0 * 1.2));
         std::vector<float> mono (ir.l.size());
         for (size_t i = 0; i < mono.size(); ++i)
             mono[i] = 0.5f * (ir.l[i] + ir.r[i]);
         const double rt = measureRt60 (mono, 48000.0);
         CAPTURE (p1, target, rt);
-        CHECK (rt == Catch::Approx (target).epsilon (0.10));
+        CHECK (rt == Catch::Approx (target).epsilon (0.05)); // measured within 1.3 %
     }
 }
 
