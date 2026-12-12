@@ -105,7 +105,7 @@ TEST_CASE ("Effects parameters reach the chain at the start of each block", "[pl
     CHECK_FALSE (p.getEffects().isEnabled());
 }
 
-TEST_CASE ("Effects Off is bit-exact to the dry voices; unimplemented types (and slot Off) pass through", "[plugin][fx]")
+TEST_CASE ("Effects Off is bit-exact to the dry voices; On with both slots Off passes through", "[plugin][fx]")
 {
     juce::ScopedJuceInitialiser_GUI init;
     for (int channels : { 2, 1 })
@@ -119,10 +119,10 @@ TEST_CASE ("Effects Off is bit-exact to the dry voices; unimplemented types (and
         {
             setParam (*p, pid::fxAType, 0.0f); // slot A Off (every slot-A type is implemented now)
             setParam (*p, pid::fxAMix, 127.0f);
-            setParam (*p, pid::fxBType, 13.0f); // Spring: not implemented yet
+            setParam (*p, pid::fxBType, 0.0f); // slot B Off (every type is implemented now)
             setParam (*p, pid::fxBMix, 127.0f);
         }
-        setParam (wet, pid::fxOn, 1.0f); // On, but no algorithm implemented yet: pass-through
+        setParam (wet, pid::fxOn, 1.0f); // On, but both slots Off: pass-through
         const auto a = render (dry, channels, 8);
         const auto b = render (wet, channels, 8);
         CHECK (a.getMagnitude (0, 0, 256) > 0.001f); // the voices really play
@@ -305,10 +305,10 @@ TEST_CASE ("Shipped effects (all slot-A types): audible when On, bit-exact dry w
     }
 }
 
-TEST_CASE ("Hall, room and plate reverbs in slot B: audible when On, bit-exact dry when Off, tail reported", "[plugin][fx][reverb]")
+TEST_CASE ("Hall, room, plate and spring reverbs in slot B: audible when On, bit-exact dry when Off, tail reported", "[plugin][fx][reverb]")
 {
     juce::ScopedJuceInitialiser_GUI init;
-    for (float type : { 10.0f, 11.0f, 12.0f }) // Hall, Room, Plate
+    for (float type : { 10.0f, 11.0f, 12.0f, 13.0f }) // Hall, Room, Plate, Spring
     {
         INFO ("type " << type);
         NocturneProcessor dry, on, off;

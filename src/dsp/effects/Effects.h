@@ -8,6 +8,7 @@
 #include "Flanger.h"
 #include "Phaser.h"
 #include "Reverb.h"
+#include "SpringReverb.h"
 #include "RingModulator.h"
 #include "DigitalDelay.h"
 #include "EffectsChain.h"
@@ -31,6 +32,7 @@ inline std::unique_ptr<Processor> makeEffect (Type t)
         case Type::hall: return std::make_unique<FdnReverb> (ReverbModel::hall);
         case Type::room: return std::make_unique<FdnReverb> (ReverbModel::room);
         case Type::plate: return std::make_unique<FdnReverb> (ReverbModel::plate);
+        case Type::spring: return std::make_unique<SpringReverb>();
         default: return nullptr;
     }
 }
