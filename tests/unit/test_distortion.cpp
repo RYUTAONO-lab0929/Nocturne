@@ -35,7 +35,10 @@ std::vector<double> harmonics (const std::vector<double>& x, int m, int count)
     fft (a);
     std::vector<double> h ((size_t) count + 1, 0.0);
     for (int k = 1; k <= count; ++k)
+    {
+        REQUIRE ((long long) k * m < kFftSize / 2); // a harmonic above Nyquist has no bin
         h[(size_t) k] = 2.0 * std::abs (a[(size_t) (k * m)]) / wsum;
+    }
     return h;
 }
 
@@ -385,11 +388,12 @@ TEST_CASE ("Distortion: harmonics follow the static curve up to high frequencies
     {
         const int m = fundamentalBins (c.sr, c.hz);
         const double g = c.amount * Distortion::kMaxDrive;
-        const auto h = harmonics (renderSine (c.sr, c.amount, c.amp, m), m, 3);
+        const bool withH3 = 3.0 * c.hz < 20000.0;
+        const auto h = harmonics (renderSine (c.sr, c.amount, c.amp, m), m, withH3 ? 3 : 1);
         const double h1Db = 20.0 * std::log10 (h[1] / staticHarmonic (g, c.amp, 1));
         CAPTURE (c.sr, c.hz, c.amp, h1Db);
         CHECK (std::abs (h1Db) < 0.3);
-        if (3.0 * c.hz < 20000.0)
+        if (withH3)
         {
             const double h3Db = 20.0 * std::log10 (h[3] / staticHarmonic (g, c.amp, 3));
             CAPTURE (h3Db);
