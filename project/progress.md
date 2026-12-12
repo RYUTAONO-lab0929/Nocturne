@@ -66,3 +66,9 @@ Resume: open the repo in Claude Code and run
 - PR #99 merged (NOC-FX-001 part 1): JUCE-free `EffectsChain` — slots A→B (reverbs B only), per-slot linear mix crossfade (INFERRED), true bypass (buffers untouched once faded out), 10 ms exact-ending ramps, resets, delay sync table with 1 s halving (two printed lengths read as typos, INFERRED). Review round 1: a type chosen while Off played the old type for 10 ms; re-prepare without a factory dropped all effects; four surviving mutants — all fixed with tests.
 - PR #100 merged (part 2, closes #36): 11 parameters appended (`fx_on`, `fx_a_*`, `fx_b_*`, hint 1); setters run at the start of each block; chain after the voices with host-clock BPM; mono fold-back. Review round 1: processBlock before prepareToPlay crashed (stereo) or hung (mono), and the bit-exact tests could not fail without an algorithm — fixed with guards and `setEffectFactory` stand-in tests. CI 48930748870 green.
 - NOC-FX-001 done. Next: the first effect algorithm (NOC-FX-DDL) or NOC-DSP-LPF-002 (#22).
+
+## Iteration 13 — 2026-12-12
+- PR #102 merged (NOC-FX-DDL, closes #38): first effect algorithm. Full-bandwidth stereo delay; Param 1 time (free 5 ms·200^p, INFERRED; synced note lengths with 1 s halving, DOCUMENTED), Param 2 feedback 0..0.95 (INFERRED); 50 ms time glide; `fx::makeEffect` is the processor's default factory; tail 2 s.
+- Review round 1: denormals stayed in the lines forever after the sound stopped (now flushed below −300 dB), feedback-channel swap and fixed-tempo mutants survived, impulse test too tight — all fixed with tests. Round 2 APPROVE; right-channel silence check added. CI 48932894311 green.
+- Acceptance "distinct from siblings" needs a sibling: the DDL-vs-BBD comparison test moves to #37.
+- Next: NOC-FX-BBD (#37) or NOC-DSP-LPF-002 (#22).
