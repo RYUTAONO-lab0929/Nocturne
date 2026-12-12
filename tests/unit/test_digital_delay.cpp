@@ -67,16 +67,24 @@ TEST_CASE ("DDL impulse response: clean echoes at T, 2T, 3T scaled by feedback (
 {
     const int T = 4800; // 100 ms
     const auto ir = impulse (params (p1ForSamples (T), 0.5f), 3 * T + 10);
+    // The float knob value puts T a fraction of a sample off, so each echo may
+    // share its energy with one neighbour (linear interpolation): sum T-1..T+1.
+    auto echo = [&] (int at) { return ir[(size_t) at - 1] + ir[(size_t) at] + ir[(size_t) at + 1]; };
     CHECK (ir[0] == 0.0f); // fully wet: no direct sound
-    CHECK (ir[(size_t) T] == Catch::Approx (1.0).margin (1e-3));
-    CHECK (ir[(size_t) (2 * T)] == Catch::Approx (0.475).margin (1e-3));
-    CHECK (ir[(size_t) (3 * T)] == Catch::Approx (0.475 * 0.475).margin (1e-3));
-    // Full bandwidth: each echo is a single sample spike, nothing smeared around it.
+    CHECK (ir[(size_t) T] == Catch::Approx (1.0).margin (0.01));
+    CHECK (echo (T) == Catch::Approx (1.0).margin (1e-4));
+    CHECK (echo (2 * T) == Catch::Approx (0.475).margin (1e-4));
+    CHECK (echo (3 * T) == Catch::Approx (0.475 * 0.475).margin (1e-4));
+    // Full bandwidth: nothing smeared beyond the neighbouring sample.
     double off = 0.0;
     for (size_t i = 0; i < ir.size(); ++i)
-        if (i != (size_t) T && i != (size_t) (2 * T) && i != (size_t) (3 * T))
+    {
+        const auto k = static_cast<int> (i);
+        const bool nearEcho = std::abs (k - T) <= 1 || std::abs (k - 2 * T) <= 1 || std::abs (k - 3 * T) <= 1;
+        if (! nearEcho)
             off += std::abs (ir[i]);
-    CHECK (off < 0.01);
+    }
+    CHECK (off < 1e-4);
 }
 
 TEST_CASE ("DDL: no feedback gives exactly one echo; both channels delayed alike", "[fx][ddl]")
@@ -103,6 +111,10 @@ TEST_CASE ("DDL sync: note length from the clock, at most 1 s (OM p.31)", "[fx][
     c.bpm = 120.0;
     auto ir = impulse (params (quarter, 0.0f, true), 30000, c);
     CHECK (ir[24000] == Catch::Approx (1.0).margin (1e-3));
+    // The tempo is really read: quarter at 100 BPM = 0.6 s.
+    c.bpm = 100.0;
+    ir = impulse (params (quarter, 0.0f, true), 30000, c);
+    CHECK (ir[28800] == Catch::Approx (1.0).margin (1e-3));
     // Whole note (4 beats) at 60 BPM = 4 s -> halved twice -> 1 s.
     c.bpm = 60.0;
     ir = impulse (params (0.0f, 0.0f, true), 50000, c);
@@ -200,4 +212,42 @@ TEST_CASE ("Shipped effects: the factory makes the digital delay only (others pa
     for (int t = 0; t < kTypeCount; ++t)
         if (static_cast<Type> (t) != Type::ddl)
             CHECK (makeEffect (static_cast<Type> (t)) == nullptr);
+}
+
+TEST_CASE ("DDL: feedback stays in its own channel", "[fx][ddl]")
+{
+    DigitalDelay d;
+    d.prepare (kSr, 1024);
+    std::vector<float> l (5000, 0.0f), r (5000, 0.0f);
+    l[0] = 1.0f; // left only
+    d.process (l.data(), r.data(), 5000, params (p1ForSamples (1000), 1.0f), {});
+    float rightPeak = 0.0f;
+    for (float x : r)
+        rightPeak = std::max (rightPeak, std::abs (x));
+    CHECK (rightPeak == 0.0f);
+    CHECK (std::abs (l[2000] + l[1999] + l[2001]) > 0.9f); // second echo still on the left
+}
+
+TEST_CASE ("DDL: repeats end in exact silence, no denormals left in the lines", "[fx][ddl]")
+{
+    DigitalDelay d;
+    d.prepare (kSr, 512);
+    std::vector<float> l (512, 0.0f), r (512, 0.0f);
+    l[0] = r[0] = 1.0f;
+    const auto p = params (0.0f, 1.0f); // shortest time, maximum feedback: most repeats per second
+    bool subnormal = false;
+    for (int b = 0; b < 1000; ++b) // ~10.7 s
+    {
+        d.process (l.data(), r.data(), 512, p, {});
+        for (float x : l)
+            subnormal = subnormal || std::fpclassify (x) == FP_SUBNORMAL;
+        std::fill (l.begin(), l.end(), 0.0f);
+        std::fill (r.begin(), r.end(), 0.0f);
+    }
+    d.process (l.data(), r.data(), 512, p, {});
+    CHECK_FALSE (subnormal);
+    bool silent = true;
+    for (float x : l)
+        silent = silent && x == 0.0f;
+    CHECK (silent);
 }

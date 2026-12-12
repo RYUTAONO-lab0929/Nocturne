@@ -5,9 +5,12 @@
 // are halved until they fit in 1 s; maximum delay 1 s.
 // INFERRED (no hardware measurement): full bandwidth (no filter in the loop,
 // unlike the BBD); free time 5 ms .. 1 s on an exponential knob curve; feedback
-// 0 .. 0.95 linear, kept below 1 so the repeats always die away; stereo in,
-// independent left/right lines with the same time; time changes glide over
-// ~50 ms (pitch bends like a tape delay, no clicks).
+// 0 .. 0.95 linear, kept below 1 so the repeats always die away (and are
+// flushed to 0 below -300 dB); stereo in, independent left/right lines with the
+// same time; time changes glide over ~50 ms (pitch bends like a tape delay, no
+// clicks; a large jump reads the line fast, even backwards, and may alias —
+// accepted, like sweeping a delay knob). The hardware's ranges are UNVERIFIED
+// (EFFECTS_MODEL.md §4); these values are Nocturne's choice.
 #pragma once
 
 #include <algorithm>
@@ -77,8 +80,8 @@ public:
         {
             current += glideCoeff * (target - current);
             const float dl = read (lineL, current), dr = read (lineR, current);
-            lineL[write] = l[i] + fb * dl;
-            lineR[write] = r[i] + fb * dr;
+            lineL[write] = flushTiny (l[i] + fb * dl);
+            lineR[write] = flushTiny (r[i] + fb * dr);
             write = (write + 1) & mask;
             l[i] = dl;
             r[i] = dr;
@@ -88,6 +91,10 @@ public:
     double currentDelaySamples() const noexcept { return current; }
 
 private:
+    /** Values below -300 dB become exactly 0: the repeats really end, and no
+        denormals linger in the lines (src/dsp must not rely on the host's FTZ). */
+    static float flushTiny (float x) noexcept { return std::abs (x) < 1.0e-15f ? 0.0f : x; }
+
     /** Linear interpolation `delay` samples behind the next write position. */
     float read (const std::vector<float>& line, double delay) const noexcept
     {

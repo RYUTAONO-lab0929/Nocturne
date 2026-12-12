@@ -30,9 +30,10 @@ Shipped algorithms come from `fx::makeEffect` (`src/dsp/effects/DigitalDelay.h` 
 
 ### Digital delay (`ddl`, NOC-FX-DDL)
 - DOCUMENTED (OM p.29, p.31-32): Param 1 = time, Param 2 = feedback, Clock Sync picks a note length; synced times above 1 s are halved; maximum 1 s.
-- INFERRED: full bandwidth (no filter in the feedback loop — that is what sets it apart from the BBD); free time 5 ms · 200^p1 (5 ms … 1 s); feedback = 0.95 · p2 (always dies away; peak at most 1/(1 − 0.95) = 20× the input); stereo in, left and right lines independent with the same time; time changes glide over ~50 ms (pitch bends, no clicks); the first block after a reset starts at the target time.
+- INFERRED: full bandwidth (no filter in the feedback loop — that is what sets it apart from the BBD); free time 5 ms · 200^p1 (5 ms … 1 s); feedback = 0.95 · p2 (always dies away, flushed to exact 0 below −300 dB so no denormals linger; peak at most 1/(1 − 0.95) = 20× the input); hardware ranges UNVERIFIED (EFFECTS_MODEL.md §4), these are Nocturne's choices; stereo in, left and right lines independent with the same time; time changes glide over ~50 ms (pitch bends, no clicks; a big jump reads the line up to ~20× fast or backwards and can alias, accepted); the first block after a reset starts at the target time.
 - Tests (`tests/unit/test_digital_delay.cpp`): time/feedback curves; impulse response = single-sample echoes at T, 2T, 3T with gains 1, fb, fb²; channel independence; sync at 120 and 60 BPM incl. halving; full-scale noise at max feedback for 10 s stays finite and ≤ 20; NaN/inf settings; glide without clicks; reset silences repeats; factory types.
-- `getTailLengthSeconds()` = 2 s (INFERRED; repeats at high feedback last longer).
+- `getTailLengthSeconds()` = 2 s (INFERRED compromise; at 1 s and maximum feedback the repeats need ~135 s to fall 60 dB).
+- Acceptance "distinct from siblings": the IR is single-sample echoes; the comparison test against the BBD comes with NOC-FX-BBD, the first sibling.
 
 ## Not yet
 The other algorithms (NOC-FX-BBD, CHO, PH, FL, RING, HALL, ROOM, PLATE, SPRING).
