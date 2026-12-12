@@ -51,12 +51,17 @@ public:
         return v;
     }
 
-    /** Synced: value at a phase given by the clock (0..1). A new random value is
-        drawn whenever the phase wraps (each cycle, and on a jump backwards). */
-    float processSynced (Shape shape, double clockPhase) noexcept
+    /** Synced: value at a phase (0..1) of clock cycle number `cycle`. A new random
+        value is drawn only when the cycle number changes (a new cycle, or a seek/loop
+        into another one); small backward corrections inside a cycle, as hosts
+        produce during tempo ramps, keep the held value. */
+    float processSynced (Shape shape, double clockPhase, double cycle) noexcept
     {
-        if (clockPhase < phase)
+        if (cycle != syncedCycle)
+        {
             held = static_cast<float> (rng.nextBipolar());
+            syncedCycle = cycle;
+        }
         phase = clockPhase;
         return valueAt (shape, phase);
     }
@@ -80,6 +85,7 @@ private:
 
     double sampleRate = 48000.0;
     double phase = 0.0;
+    double syncedCycle = -1.0e300; // no cycle yet
     float held = 0.0f;
     Random rng;
 };

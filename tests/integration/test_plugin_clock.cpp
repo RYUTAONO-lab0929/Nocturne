@@ -106,6 +106,16 @@ TEST_CASE ("LFO Sync locks the LFO phase to the host position", "[plugin][clock]
         const double last = start + 255 * rate;
         CHECK (p.getEngine().getLfoPhase() == Catch::Approx (last - std::floor (last)).margin (1e-9));
     }
+    // Another division through the real parameter: 1/16 (period 0.25 quarter notes).
+    setHw (p, "lfo_freq", 190.0f);
+    head.ppq = 3.3;
+    processOneBlock (p, 256);
+    {
+        const double cycles = (3.3 + 255 * rate) / 0.25;
+        CHECK (p.getEngine().getLfoPhase() == Catch::Approx (cycles - std::floor (cycles)).margin (1e-9));
+    }
+    setHw (p, "lfo_freq", 108.0f);
+
     // Sync off: the LFO no longer follows the host position.
     setHw (p, "lfo_sync", 0.0f);
     head.ppq = 3.25;

@@ -148,6 +148,29 @@ TEST_CASE ("Synced random shape: one value per clock cycle, not redrawn by key p
             CHECK (v != perSample[(size_t) ((cyc - 1) * 6000)]); // fresh value each cycle
     }
 
+    // A small backward correction inside the cycle (host tempo ramp) keeps the value;
+    // a jump into another cycle (loop) draws a new one.
+    SynthEngine g;
+    g.prepare (kSr, 512);
+    g.setParams (syncedParams (4.0, 4));
+    std::vector<float> gl (512), gr (512);
+    g.setTransport (1.0, kRate);
+    g.render (gl.data(), gr.data(), 512);
+    const float inCycle = g.getLfoValue();
+    g.setTransport (1.0 + 507 * kRate, kRate); // 5 samples behind the prediction
+    g.render (gl.data(), gr.data(), 512);
+    CHECK (g.getLfoValue() == inCycle);
+    g.setTransport (1.0 + 0.5 * kRate, kRate); // still cycle 0, further back
+    g.render (gl.data(), gr.data(), 1);
+    CHECK (g.getLfoValue() == inCycle);
+    g.setTransport (5.0, kRate); // next cycle
+    g.render (gl.data(), gr.data(), 1);
+    const float next = g.getLfoValue();
+    CHECK (next != inCycle);
+    g.setTransport (1.0, kRate); // loop back into cycle 0: new value, not the old one
+    g.render (gl.data(), gr.data(), 1);
+    CHECK (g.getLfoValue() != next);
+
     // Free-running (not synced): the same key press redraws immediately (key reset).
     SynthEngine f;
     f.prepare (kSr, 64);

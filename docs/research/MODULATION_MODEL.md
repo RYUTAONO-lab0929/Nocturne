@@ -23,7 +23,7 @@ Ranges [OM p.79]: LFO Freq 0-254 (NRPN 88), Initial Amt 0-255 (89), Shape 0-4 (9
 ### 1.1 Sync (Nocturne implementation, issue #27)
 - DOCUMENTED [OM p.35, p.40]: with LFO Sync on, the LFO rate follows the clock BPM.
 - INFERRED (not from the manual, UNVERIFIED on hardware): the Freq knob (0-254) selects one of 19 divisions in equal ranges, slow to fast, strictly decreasing period: 8 bars 0-13, 4 bars 14-26, 2 bars 27-40, 1 bar 41-53, dotted 1/2 54-67, 1/2 68-80, dotted 1/4 81-93, 1/2 triplet 94-107, 1/4 108-120, dotted 1/8 121-134, 1/4 triplet 135-147, 1/8 148-161, dotted 1/16 162-174, 1/8 triplet 175-187, 1/16 188-201, 1/16 triplet 202-214, 1/32 215-228, 1/32 triplet 229-241, 1/64 242-254.
-- INFERRED: the phase is the musical position (quarter notes) divided by the division, so the cycle starts on the host grid (bar lines) and follows loops and seeks immediately; key reset is off while synced; Random draws a new value each time the phase wraps.
+- INFERRED: the phase is the musical position (quarter notes) divided by the division, so the cycle starts on the host grid (bar lines) and follows loops and seeks immediately; key reset is off while synced; Random draws a new value when the cycle number changes (new cycle, or a seek/loop into another cycle); small backward host corrections inside a cycle (tempo ramps) keep the value.
 - Without a host position (stopped host, plain standalone) the LFO runs on the clock's free-running position (120 BPM default, see CLOCK.md).
 
 Unverified / inferred:

@@ -153,8 +153,9 @@ public:
             if (! synced)
                 return lastLfo = lfo.process (shape, params.lfo.rateHz);
             const double cycles = transportPpq / params.lfo.syncPeriodPpq;
+            const double cycle = std::floor (cycles);
             transportPpq += transportRate;
-            return lastLfo = lfo.processSynced (shape, cycles - std::floor (cycles));
+            return lastLfo = lfo.processSynced (shape, cycles - cycle, cycle);
         };
         if (lfoDepth.getTarget() <= kDepthOff && lfoDepth.value() <= kDepthOff)
         {
