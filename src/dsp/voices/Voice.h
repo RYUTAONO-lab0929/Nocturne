@@ -53,8 +53,9 @@ public:
     void prepare (double sr, uint32_t seed) noexcept
     {
         sampleRate = sr;
-        osc1.prepare (sr);
-        osc2.prepare (sr);
+        oscFactor = oscFactorFor (requestedQuality, sr);
+        osc1.prepare (sr * oscFactor);
+        osc2.prepare (sr * oscFactor);
         sub.reset();
         lpf.prepare (sr);
         // Control delays follow the LPF's latency at this rate (47 at 2x, 0 at 1x).
@@ -97,11 +98,14 @@ public:
     {
         if (! isActive())
         {
+            applyQuality(); // a quality change reaches a voice only while it is idle
             // An idle voice still holds the LPF resampler's history of its
             // last note (the amp envelope comes after the filter): clear it so
             // the new note does not start with ~1 ms of the old one. A steal of
             // an active voice keeps it: that audio is continuous.
             lpf.reset();
+            band4.reset();
+            stepTail.fill (0.0f);
             controlsPrimed = false;
         }
         note = midiNote;
@@ -133,8 +137,10 @@ public:
     void render (const SynthParams& p, float* out, int n, const LfoBlock& lfo = {}) noexcept
     {
         setSmootherTargets (p);
+        requestedQuality = p.oscQuality;
         if (! isActive())
         {
+            applyQuality();
             for (auto& s : smooth)
                 s.snap (s.getTarget());
             return;
@@ -219,38 +225,58 @@ public:
                 }
             }
 
-            // Master first: its output is a Poly Mod source and its wrap can
-            // reset the slave on the next sample.
-            const float o2 = osc2.process (f2, sh2, pw2L);
+            // Oscillator section: oscFactor steps per sample at the oscillator
+            // rate (NOC-DSP-OSC-006 part 3). Controls stay at the base rate;
+            // noise is drawn once per sample and held (same values in every mode).
+            const float nzRaw = noiseLvl > 0.0f ? noise.nextBipolar() : 0.0f; // scaled in the sum, as before (same rounding)
+            const double oscRate = sampleRate * oscFactor;
+            std::array<float, kMaxOscFactor> mixHi {};
+            float pmSum = 0.0f;
+            for (int q = 0; q < oscFactor; ++q)
+            {
+                // Master first: its output is a Poly Mod source and its wrap can
+                // reset the slave on the next step.
+                const float o2 = osc2.process (f2, sh2, pw2L);
 
-            // Poly Mod: per-voice, per-sample (audio-rate). Oversampling of the
-            // audio-rate path is tracked in NOC-DSP-OSC-006.
-            const float pm = pmEnv * fe + pmOsc2 * o2;
+                // Poly Mod: per-voice, per oscillator step (audio-rate).
+                const float pm = pmEnv * fe + pmOsc2 * o2;
+                const auto& route = p.polyMod;
+                const double f1Mod = route.toFreq1 ? f1 * std::exp2 (kPolyModFreqOctaves * pm) : f1;
+                const float sh1Mod = route.toShape1 ? clamp (sh1 + kPolyModShapeUnits * pm, 0.0f, 1.0f) : sh1;
+                const float pw1Mod = route.toPw1 ? clamp (pw1L + kPolyModPwUnits * pm, 0.02f, 0.98f) : pw1L;
+
+                const float o1 = osc1.process (f1Mod, sh1Mod, pw1Mod, pendingSync);
+                pendingSync = p.osc1Sync ? osc2.getWrapFraction() : -1.0;
+
+                const double dt1 = clamp (f1Mod / oscRate, 0.0, 0.49);
+                double ph1 = osc1.getPhase() - dt1; // phase used for this sample
+                ph1 -= std::floor (ph1);
+                const float s = sub.process (ph1, dt1, osc1.getWrapFraction(), osc1.getLastSyncFraction(),
+                                             osc1.getLastSyncPhaseBefore());
+
+                float m = lvl1 * o1 + lvl2 * o2 + subLvl * s;
+                if (noiseLvl > 0.0f)
+                    m += noiseLvl * nzRaw;
+                mixHi[(size_t) q] = m * 0.5f; // mixer gain (see below)
+                pmSum += pm;
+            }
+            // The oscillators' output is one step late (two-sided BLEP); at N steps
+            // per sample that is 1/N sample. Delay by N - 1 more steps, so every
+            // mode is exactly one base sample late, as in Eco.
+            if (oscFactor > 1)
+                alignSteps (mixHi);
+            // Poly Mod to the filters at the base rate: the mean over the steps
+            // (exactly the one value in Eco).
+            const float pmBase = oscFactor == 1 ? pmSum : pmSum / (float) oscFactor;
             const auto& route = p.polyMod;
-            const double f1Mod = route.toFreq1 ? f1 * std::exp2 (kPolyModFreqOctaves * pm) : f1;
-            const float sh1Mod = route.toShape1 ? clamp (sh1 + kPolyModShapeUnits * pm, 0.0f, 1.0f) : sh1;
-            const float pw1Mod = route.toPw1 ? clamp (pw1L + kPolyModPwUnits * pm, 0.02f, 0.98f) : pw1L;
-            const double lpfPm = route.toLpf ? kPolyModFilterOctaves * pm : 0.0;
-            const double hpfPm = route.toHpf ? kPolyModFilterOctaves * pm : 0.0;
-
-            const float o1 = osc1.process (f1Mod, sh1Mod, pw1Mod, pendingSync);
-            pendingSync = p.osc1Sync ? osc2.getWrapFraction() : -1.0;
-
-            const double dt1 = clamp (f1Mod / sampleRate, 0.0, 0.49);
-            double ph1 = osc1.getPhase() - dt1; // phase used for this sample
-            ph1 -= std::floor (ph1);
-            const float s = sub.process (ph1, dt1, osc1.getWrapFraction(), osc1.getLastSyncFraction(),
-                                         osc1.getLastSyncPhaseBefore());
-
-            float mix = lvl1 * o1 + lvl2 * o2 + subLvl * s;
-            if (noiseLvl > 0.0f)
-                mix += noiseLvl * noise.nextBipolar();
+            const double lpfPm = route.toLpf ? kPolyModFilterOctaves * pmBase : 0.0;
+            const double hpfPm = route.toHpf ? kPolyModFilterOctaves * pmBase : 0.0;
 
             // Mixer gain: 0.5 keeps one source at full level (peak 0.5) below the
             // summing stage's knee; the stage itself (mixer::shape, applied in the
             // LPF's oversampled path) overdrives when several sources are up
-            // (NOC-DSP-MIX-001, docs/architecture/MIXER_MODEL.md).
-            mix *= 0.5f;
+            // (NOC-DSP-MIX-001, docs/architecture/MIXER_MODEL.md). Applied per step above.
+            const float mix = mixHi[0];
 
             const double cutOct = keyOct + envAmt * lpfVel * kEnvOctaves * fe + lpfPm
                                   + (vSlop > 0.0f ? vintageSpread.cutoffOctaves (vSlop) : 0.0)
@@ -296,13 +322,83 @@ public:
             const HpControl hpNow = hpCtl.push ({ hpLog2Mod, hpRes });
             const float gainNow = gainCtl.push (gain);
 
-            float y = lpf.process (mix, std::exp2 (lpNow.log2Hz), lpNow.res, [] (double v) noexcept { return mixer::shape (v); });
+            const auto stage = [] (double v) noexcept { return mixer::shape (v); };
+            const double lpHz = std::exp2 (lpNow.log2Hz);
+            float y;
+            if (oscFactor == 1)
+                y = lpf.process (mix, lpHz, lpNow.res, stage);
+            else if (oscFactor == 2) // oscillators at the LPF core's 2x rate: no upsampler
+                y = lpf.processAtCoreRate (mixHi[0], mixHi[1], lpHz, lpNow.res, stage);
+            else // 4x: band-limited and decimated to 2x here, with the same latency
+            {
+                const auto two = band4.process (mixHi[0], mixHi[1], mixHi[2], mixHi[3]);
+                y = lpf.processAtCoreRate<false> (two[0], two[1], lpHz, lpNow.res, stage);
+            }
             y = hpf.process (y, std::exp2 (hpNow.log2Hz), hpNow.res);
             out[i] += sanitize (y * gainNow);
         }
     }
 
+    /** Oscillator steps per base sample for a quality (SynthParams::oscQuality) at
+        a host rate. Normal keeps the oscillators at about 96 kHz, High at about
+        192 kHz; from 176.4 kHz (LPF core at 1x) every mode is 1x. Only rates
+        where the result matches the LPF core's rate (or 1x) are used. */
+    static int oscFactorFor (int quality, double sr) noexcept
+    {
+        if (sr >= NewtonLowpass::kOneXRate || quality <= 0)
+            return 1;
+        if (quality == 1)
+            return sr < 88000.0 ? 2 : 1;
+        return sr < 88000.0 ? 4 : 2;
+    }
+    int getOscFactor() const noexcept { return oscFactor; }
+
+    /** Oscillator quality for the next note (render() also takes it from the
+        params). It reaches the oscillators only while the voice is idle. */
+    void setQuality (int q) noexcept
+    {
+        requestedQuality = q;
+        if (! isActive())
+            applyQuality();
+    }
+
 private:
+    static constexpr int kMaxOscFactor = 4;
+
+    /** Adopts requestedQuality (idle voices only: a running note keeps its mode). */
+    void applyQuality() noexcept
+    {
+        const int f = oscFactorFor (requestedQuality, sampleRate);
+        if (f == oscFactor)
+            return;
+        oscFactor = f;
+        const double p1 = osc1.getPhase(), p2 = osc2.getPhase();
+        osc1.prepare (sampleRate * f);
+        osc2.prepare (sampleRate * f);
+        osc1.setPhase (p1);
+        osc2.setPhase (p2);
+        sub.reset();
+        stepTail.fill (0.0f);
+        lpf.reset();
+        band4.reset();
+        controlsPrimed = false;
+    }
+
+    /** Delays the oscFactor steps of one sample by oscFactor - 1 steps. */
+    void alignSteps (std::array<float, kMaxOscFactor>& x) noexcept
+    {
+        const int n = oscFactor, lag = n - 1;
+        std::array<float, 2 * kMaxOscFactor> all {};
+        for (int q = 0; q < lag; ++q)
+            all[(size_t) q] = stepTail[(size_t) q];
+        for (int q = 0; q < n; ++q)
+            all[(size_t) (lag + q)] = x[(size_t) q];
+        for (int q = 0; q < n; ++q)
+            x[(size_t) q] = all[(size_t) q];
+        for (int q = 0; q < lag; ++q)
+            stepTail[(size_t) q] = all[(size_t) (n + q)];
+    }
+
     enum SmoothIndex { kLevel1, kLevel2, kShape1, kShape2, kPw1, kPw2, kSub, kNoise, kCutoffLog2, kRes, kHpfLog2, kHpfRes, kEnvAmt, kPmEnv, kPmOsc2, kSlop, kAmpAmt, kAmpVel, kLpfVel, kNumSmooth };
 
     void setSmootherTargets (const SynthParams& p) noexcept
@@ -361,6 +457,10 @@ private:
     int lpfDelay = kLpfDelay;                                              // at the prepared rate: 47 or 0
 
     double sampleRate = 48000.0;
+    int requestedQuality = 0;
+    int oscFactor = 1; // oscillator steps per base sample (1, 2 or 4)
+    std::array<float, kMaxOscFactor> stepTail {}; // alignSteps history
+    BandLimit4to2 band4;                            // High at 44.1-48 kHz
     VcoOscillator osc1, osc2;
     SubOscillator sub;
     NewtonLowpass lpf; // NOC-DSP-LPF-002: Newton OTA cascade, 2x below 176.4 kHz, 1x above (LPF_MODELS.md)

@@ -63,6 +63,22 @@ public:
         return acc;
     }
 
+    /** filter() split in two, for decimation: push every high-rate sample,
+        compute the output only for the samples that are kept. */
+    void push (double x) noexcept
+    {
+        pos = pos == 0 ? kTaps - 1 : pos - 1;
+        buf[(size_t) pos] = x;
+        buf[(size_t) (pos + kTaps)] = x;
+    }
+    double output() const noexcept
+    {
+        double acc = taps[kCentre] * buf[(size_t) (pos + kCentre)];
+        for (int n = 0; n < kTaps; n += 2)
+            acc += taps[(size_t) n] * buf[(size_t) (pos + n)];
+        return acc;
+    }
+
     void reset() noexcept
     {
         buf.fill (0.0);
@@ -117,9 +133,17 @@ public:
         for (int j = 0; j < kPhase; ++j)
             upEven += even[(size_t) j] * xs[(size_t) (xPos + j)];
         const double upOdd = centre * xs[(size_t) (xPos + kHalfCentre)];
+        return processDown (upEven, upOdd, inner);
+    }
 
-        const double a = inner (upEven);
-        const double b = inner (upOdd);
+    /** Down half only: `inner` on two samples that are already at the high
+        rate (even, then odd), decimated to one base-rate sample. Latency:
+        HalfBand::kCentre high-rate samples (half of process()'s). */
+    template <typename Inner>
+    double processDown (double hiEven, double hiOdd, Inner&& inner) noexcept
+    {
+        const double a = inner (hiEven);
+        const double b = inner (hiOdd);
 
         push (as, aPos, kPhase, a);
         double r = centre * bs[(size_t) (bPos + kHalfCentre)]; // b from 2n - kCentre
@@ -149,5 +173,93 @@ private:
     std::array<double, 2 * kPhase> xs {}, as {};
     std::array<double, 2 * kBHist> bs {};
     int xPos = 0, aPos = 0, bPos = 0;
+};
+/** 4x -> 2x with the band limited to the base-rate Nyquist (NOC-DSP-OSC-006
+    part 3, quality High): a Kaiser-windowed sinc at 4x with its cutoff at an
+    eighth of the 4x rate, the same beta and transition width (about 5 kHz at
+    48 kHz) as HalfBand at 2x. Every fourth tap from the centre is zero.
+    Latency kCentre = 94 samples at 4x = 47 at 2x: the same as HalfBand at 2x,
+    so the LPF core sees the same band and timing as through its upsampler.
+    Only the kept (even) outputs are computed. */
+class BandLimit4to2
+{
+public:
+    static constexpr int kTaps = 189;
+    static constexpr int kCentre = (kTaps - 1) / 2; // 94
+
+    BandLimit4to2() noexcept
+    {
+        auto bessel0 = [] (double x) {
+            double sum = 1.0, term = 1.0;
+            for (int k = 1; k < 50; ++k)
+            {
+                term *= (x / (2.0 * k)) * (x / (2.0 * k));
+                sum += term;
+            }
+            return sum;
+        };
+        const double norm = bessel0 (HalfBand::kBeta);
+        double dc = 0.0;
+        for (int n = 0; n < kTaps; ++n)
+        {
+            const int m = n - kCentre;
+            double h = 0.25; // sinc(m/4)/4 at m = 0
+            if (m != 0)
+                h = std::sin (kPi * m / 4.0) / (kPi * m);
+            const double r = (double) m / kCentre;
+            h *= bessel0 (HalfBand::kBeta * std::sqrt (std::max (0.0, 1.0 - r * r))) / norm;
+            taps[(size_t) n] = h;
+            dc += h;
+        }
+        nz = 0;
+        for (int n = 0; n < kTaps; ++n)
+            if ((n - kCentre) % 4 != 0 || n == kCentre)
+            {
+                nzTap[(size_t) nz] = taps[(size_t) n] / dc;
+                nzIdx[(size_t) nz] = n;
+                ++nz;
+            }
+    }
+
+    /** Four samples at 4x in, two at 2x out (from the first and third). */
+    std::array<double, 2> process (double x0, double x1, double x2, double x3) noexcept
+    {
+        push (x0);
+        const double a = output();
+        push (x1);
+        push (x2);
+        const double b = output();
+        push (x3);
+        return { a, b };
+    }
+
+    void reset() noexcept
+    {
+        buf.fill (0.0);
+        pos = 0;
+    }
+
+private:
+    static constexpr double kPi = 3.141592653589793;
+    void push (double x) noexcept
+    {
+        pos = pos == 0 ? kTaps - 1 : pos - 1;
+        buf[(size_t) pos] = x;
+        buf[(size_t) (pos + kTaps)] = x;
+    }
+    double output() const noexcept
+    {
+        const double* b = buf.data() + pos;
+        double acc = 0.0;
+        for (int j = 0; j < nz; ++j)
+            acc += nzTap[(size_t) j] * b[nzIdx[(size_t) j]];
+        return acc;
+    }
+    std::array<double, kTaps> taps {};
+    std::array<double, kTaps> nzTap {}; // the non-zero taps (every 4th from the centre is 0)
+    std::array<int, kTaps> nzIdx {};
+    int nz = 0;
+    std::array<double, 2 * kTaps> buf {};
+    int pos = 0;
 };
 } // namespace nocturne::dsp

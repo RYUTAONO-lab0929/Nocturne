@@ -115,6 +115,9 @@ struct HardwareValues
     // parameters existed: full amp env depth, velocity on the VCA, not on the LPF.
     float ampEnvAmount = 127.0f;
     bool ampVelocity = true, lpfVelocity = false;
+    // NOC-DSP-OSC-006 part 3: 0 Eco, 1 Normal, 2 High. Default Normal: states
+    // saved before it existed load as Normal (less aliasing, slightly more CPU).
+    float oscQuality = 1.0f;
 };
 
 /** Panel units -> one effects slot (types outside the slot's list become Off in the chain). */
@@ -185,6 +188,10 @@ inline SynthParams toSynthParams (const HardwareValues& h, float pitchBendSemis 
     p.ampEnvAmount = unit (h.ampEnvAmount, 127.0f);
     p.ampVelocity = h.ampVelocity;
     p.lpfVelocity = h.lpfVelocity;
+    {
+        const float q = std::isfinite (h.oscQuality) ? std::round (h.oscQuality) : 1.0f;
+        p.oscQuality = q <= 0.0f ? 0 : (q >= 2.0f ? 2 : 1);
+    }
     p.pitchBendSemis = pitchBendSemis;
     return p;
 }

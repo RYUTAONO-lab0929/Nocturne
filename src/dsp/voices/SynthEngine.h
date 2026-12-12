@@ -45,6 +45,8 @@ public:
     void setParams (const SynthParams& p) noexcept
     {
         params = p;
+        for (auto& voice : voices) // idle voices adopt it now; a note started next uses it
+            voice.setQuality (p.oscQuality);
         volume.setTarget (p.masterVolume);
         lfoDepth.setTarget (lfoDepthTarget());
         if (! depthPrimed) // first parameters after prepare(): start at the target, no 5 ms fade-in

@@ -182,3 +182,19 @@ TEST_CASE ("Plug-in passes Amp Env Amount, Amp Velocity and LPF Velocity to the 
     CHECK (! changed.ampVelocity);
     CHECK (changed.lpfVelocity);
 }
+
+TEST_CASE ("Plug-in passes Oscillator Quality to the engine (default Normal)", "[plugin][state][quality]")
+{
+    // NOC-DSP-OSC-006 part 3: osc_quality -> ParameterSnapshot -> SynthParams::oscQuality.
+    JuceSession session;
+    NocturneProcessor p;
+    ParameterSnapshot snap (p.getState());
+    auto* param = p.getState().getParameter (pid::oscQuality);
+    REQUIRE (param != nullptr);
+    CHECK (snap.read (0.0f).oscQuality == 1);
+    for (const int q : { 0, 2, 1 })
+    {
+        param->setValueNotifyingHost (param->convertTo0to1 ((float) q));
+        CHECK (snap.read (0.0f).oscQuality == q);
+    }
+}
