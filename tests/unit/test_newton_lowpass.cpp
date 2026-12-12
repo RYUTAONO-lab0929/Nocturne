@@ -1,0 +1,262 @@
+// NOC-DSP-LPF-002 part 2: half-band 2x resampling and the selected NewtonLowpass.
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+#include <complex>
+#include <vector>
+
+#include "dsp/filters/LpfModels.h"
+
+using namespace nocturne::dsp;
+
+namespace
+{
+constexpr double kPiD = 3.141592653589793;
+
+double magnitudeAt (const std::vector<double>& x, size_t from, double hz, double sr)
+{
+    std::complex<double> acc;
+    for (size_t i = from; i < x.size(); ++i)
+        acc += x[i] * std::polar (1.0, -2.0 * kPiD * hz * (double) i / sr);
+    return 2.0 * std::abs (acc) / (double) (x.size() - from);
+}
+
+double halfBandDb (double hz)
+{
+    HalfBand h;
+    std::vector<double> y (19200);
+    for (size_t i = 0; i < y.size(); ++i)
+        y[i] = h.filter (std::sin (2.0 * kPiD * hz * (double) i / 96000.0));
+    return 20.0 * std::log10 (magnitudeAt (y, 4800, hz, 96000.0) + 1e-300);
+}
+
+double selfOscRatio (double sr, double fc)
+{
+    NewtonLowpass f;
+    f.prepare (sr);
+    const int n = (int) (2 * sr);
+    std::vector<double> y ((size_t) n);
+    for (int i = 0; i < n; ++i)
+        y[(size_t) i] = f.process (i == 0 ? 0.01f : 0.0f, fc, 1.0f);
+    double first = -1.0, last = -1.0;
+    int count = 0;
+    for (int i = (int) sr + 1; i < n; ++i)
+        if (y[(size_t) i - 1] < 0.0 && y[(size_t) i] >= 0.0)
+        {
+            const double t = i - 1 + y[(size_t) i - 1] / (y[(size_t) i - 1] - y[(size_t) i]);
+            if (first < 0.0)
+                first = t;
+            last = t;
+            ++count;
+        }
+    return (count - 1) * sr / (last - first) / fc;
+}
+} // namespace
+
+TEST_CASE ("Half-band: flat to 20 kHz, -6 dB at the base Nyquist, >= 80 dB down from 28 kHz (96 kHz rate)", "[lpf][halfband]")
+{
+    HalfBand h;
+    double dc = 0.0;
+    for (int n = 0; n < HalfBand::kTaps; ++n)
+    {
+        dc += h.tap (n);
+        if (n != HalfBand::kCentre && (n - HalfBand::kCentre) % 2 == 0)
+            CHECK (h.tap (n) == 0.0); // half-band structure
+        CHECK (h.tap (n) == h.tap (HalfBand::kTaps - 1 - n)); // linear phase
+    }
+    CHECK (dc == Catch::Approx (1.0).epsilon (1e-12));
+    // simulated: 0.00 dB to 21 kHz, -0.08 at 22k, -6.02 at 24k, -84.8 at 28k, -92.8 at 30k
+    for (const double f : { 1000.0, 10000.0, 20000.0 })
+        CHECK (std::abs (halfBandDb (f)) < 0.01);
+    CHECK (halfBandDb (24000.0) == Catch::Approx (-6.02).margin (0.1));
+    for (const double f : { 28000.0, 30000.0, 40000.0 })
+        CHECK (halfBandDb (f) < -80.0);
+}
+
+TEST_CASE ("Oversampler2x: unity pass-band gain and exactly kCentre samples of latency", "[lpf][halfband]")
+{
+    Oversampler2x os;
+    std::vector<double> y (400);
+    for (size_t i = 0; i < y.size(); ++i)
+        y[i] = os.process (i == 0 ? 1.0 : 0.0, [] (double v) { return v; });
+    size_t peak = 0;
+    for (size_t i = 0; i < y.size(); ++i)
+        if (std::abs (y[i]) > std::abs (y[peak]))
+            peak = i;
+    CHECK ((int) peak == Oversampler2x::latencySamples());
+    CHECK (Oversampler2x::latencySamples() == 47);
+    CHECK (y[peak] > 0.95); // a whole-sample delay: the impulse is not split
+
+    for (const double f : { 1000.0, 15000.0, 20000.0 })
+    {
+        Oversampler2x o;
+        std::vector<double> z (24000);
+        for (size_t i = 0; i < z.size(); ++i)
+            z[i] = o.process (std::sin (2.0 * kPiD * f * (double) i / 48000.0), [] (double v) { return v; });
+        CAPTURE (f);
+        CHECK (std::abs (20.0 * std::log10 (magnitudeAt (z, 4800, f, 48000.0))) < 0.01);
+    }
+}
+
+TEST_CASE ("NewtonLowpass: harmonics above the base Nyquist no longer alias", "[lpf][newton-lpf]")
+{
+    // 3 x 7 kHz into a wide-open filter. The tanh stages make odd harmonics;
+    // 35 kHz folds to 13 kHz and 49 kHz to 1 kHz at 48 kHz.
+    // Simulated, relative to the fundamental: 1x -67.0 / -83.4 dB, 2x -136.1 / -120.6 dB.
+    auto aliases = [] (auto& f) {
+        f.prepare (48000.0);
+        std::vector<double> y (48000);
+        for (size_t i = 0; i < y.size(); ++i)
+            y[i] = f.process ((float) (3.0 * std::sin (2.0 * kPiD * 7000.0 * (double) i / 48000.0)), 15000.0, 0.3f);
+        const double fund = magnitudeAt (y, 4800, 7000.0, 48000.0);
+        return std::array<double, 2> { 20.0 * std::log10 (magnitudeAt (y, 4800, 13000.0, 48000.0) / fund),
+                                        20.0 * std::log10 (magnitudeAt (y, 4800, 1000.0, 48000.0) / fund) };
+    };
+    lpf::Newton plain;
+    NewtonLowpass over;
+    const auto a1 = aliases (plain), a2 = aliases (over);
+    CAPTURE (a1[0], a1[1], a2[0], a2[1]);
+    CHECK (a1[0] > -75.0); // the 1x model really does alias here
+    CHECK (a2[0] < -110.0);
+    CHECK (a2[1] < -110.0);
+}
+
+TEST_CASE ("NewtonLowpass: self-oscillation tracks the cutoff to 15 kHz at 48 kHz", "[lpf][newton-lpf]")
+{
+    // The 1x model mode-locks above ~6 kHz (10 kHz -> exactly 8 kHz). At 2x,
+    // simulated 0.8514 / 0.8522 / 0.8519 / 0.8429 at 1 / 6 / 10 / 15 kHz.
+    for (const double fc : { 1000.0, 6000.0, 10000.0 })
+    {
+        const double r = selfOscRatio (48000.0, fc);
+        CAPTURE (fc, r);
+        CHECK (r > 0.846);
+        CHECK (r < 0.856);
+    }
+    const double r15 = selfOscRatio (48000.0, 15000.0);
+    CAPTURE (r15);
+    CHECK (r15 > 0.838);
+    CHECK (r15 < 0.848);
+    const double r441 = selfOscRatio (44100.0, 10000.0);
+    CAPTURE (r441);
+    CHECK (r441 > 0.846);
+    CHECK (r441 < 0.856);
+}
+
+TEST_CASE ("NewtonLowpass: small-signal response is the 4-pole low-pass, delayed by the latency", "[lpf][newton-lpf]")
+{
+    // fc = 1 kHz, res 0: -12.04 dB (1/4) at fc, about -48 dB two octaves up.
+    auto gainDb = [] (double f) {
+        NewtonLowpass lp;
+        lp.prepare (48000.0);
+        std::vector<double> y (24000);
+        for (size_t i = 0; i < y.size(); ++i)
+            y[i] = lp.process ((float) (1e-3 * std::sin (2.0 * kPiD * f * (double) i / 48000.0)), 1000.0, 0.0f);
+        return 20.0 * std::log10 (magnitudeAt (y, 12000, f, 48000.0) / 1e-3);
+    };
+    CHECK (gainDb (100.0) > -0.5);
+    CHECK (gainDb (1000.0) == Catch::Approx (-12.04).margin (0.1));
+    CHECK (gainDb (4000.0) < -45.0);
+}
+
+TEST_CASE ("NewtonLowpass: cutoff is clamped to [10 Hz, 0.45 fs] of the base rate", "[lpf][newton-lpf]")
+{
+    auto run = [] (double fc) {
+        NewtonLowpass f;
+        f.prepare (48000.0);
+        std::vector<float> y (2000);
+        for (size_t i = 0; i < y.size(); ++i)
+            y[i] = f.process ((float) std::sin ((double) i * 0.9), fc, 0.5f);
+        return y;
+    };
+    CHECK (run (1e9) == run (0.45 * 48000.0));
+    CHECK (run (0.0) == run (10.0));
+    CHECK (run (NAN) == run (10.0));
+}
+
+TEST_CASE ("NewtonLowpass: extremes stay finite, reset clears, a decay reaches zero", "[lpf][newton-lpf]")
+{
+    NewtonLowpass f;
+    f.prepare (48000.0);
+    bool finite = true;
+    for (const float x : { 1e6f, -1e6f, NAN, INFINITY, 0.0f })
+        for (const float r : { 0.0f, 1.0f, NAN, 7.0f })
+            for (int i = 0; i < 64; ++i)
+                finite = finite && std::isfinite (f.process (x, 3000.0, r));
+    CHECK (finite);
+    CHECK (f.getFallbacks() == 0);
+    for (int i = 0; i < 64; ++i) // fill the resampler buffers with signal
+        f.process ((float) std::sin (i * 0.3), 3000.0, 0.5f);
+    f.reset();
+    bool silent = true;
+    for (int i = 0; i < 256; ++i)
+        silent = silent && f.process (0.0f, 1000.0, 1.0f) == 0.0f;
+    CHECK (silent);
+
+    f.process (1.0f, 1000.0, 0.5f);
+    float y = 1.0f;
+    for (int i = 0; i < 48000; ++i)
+        y = f.process (0.0f, 1000.0, 0.5f);
+    CHECK (y == 0.0f);
+}
+
+TEST_CASE ("NewtonLowpass: 96 kHz host keeps the self-oscillation ratio", "[lpf][newton-lpf]")
+{
+    // simulated 0.851-0.852 at 1 / 10 / 20 kHz
+    for (const double fc : { 1000.0, 10000.0, 20000.0 })
+    {
+        const double r = selfOscRatio (96000.0, fc);
+        CAPTURE (fc, r);
+        CHECK (r > 0.846);
+        CHECK (r < 0.856);
+    }
+}
+
+TEST_CASE ("NewtonLowpass: a NaN input sample acts exactly like a zero", "[lpf][newton-lpf]")
+{
+    NewtonLowpass a, b;
+    a.prepare (48000.0);
+    b.prepare (48000.0);
+    bool same = true;
+    for (int i = 0; i < 2000; ++i)
+    {
+        const float x = (float) (0.5 * std::sin (i * 0.05));
+        const float xa = i == 500 ? NAN : x;
+        const float xb = i == 500 ? 0.0f : x;
+        same = same && a.process (xa, 2000.0, 0.7f) == b.process (xb, 2000.0, 0.7f);
+    }
+    CHECK (same);
+}
+
+TEST_CASE ("NewtonLowpass: prepare clears the resampler and the core", "[lpf][newton-lpf]")
+{
+    NewtonLowpass f;
+    f.prepare (48000.0);
+    for (int i = 0; i < 64; ++i)
+        f.process ((float) std::sin (i * 0.3), 3000.0, 0.5f);
+    f.prepare (44100.0);
+    bool silent = true;
+    for (int i = 0; i < 256; ++i)
+        silent = silent && f.process (0.0f, 3000.0, 0.5f) == 0.0f;
+    CHECK (silent);
+}
+
+TEST_CASE ("NewtonLowpass: audio-rate cutoff modulation stays finite with no fallback", "[lpf][newton-lpf]")
+{
+    for (const double sr : { 44100.0, 48000.0, 96000.0 })
+    {
+        NewtonLowpass f;
+        f.prepare (sr);
+        bool finite = true;
+        for (int i = 0; i < (int) sr; ++i)
+        {
+            const double t = i / sr;
+            const double fc = 200.0 * std::pow (100.0, 0.5 + 0.5 * std::sin (2.0 * kPiD * 3000.0 * t)); // 200 Hz - 20 kHz at 3 kHz
+            const float x = std::sin (2.0 * kPiD * 110.0 * t) > 0.0 ? 5.0f : -5.0f;
+            finite = finite && std::isfinite (f.process (x, fc, 1.0f));
+        }
+        CAPTURE (sr, f.getFallbacks());
+        CHECK (finite);
+        CHECK (f.getFallbacks() == 0);
+    }
+}

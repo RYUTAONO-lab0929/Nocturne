@@ -1,6 +1,10 @@
 # LPF model comparison (NOC-DSP-LPF-002)
 
-Status: **part 1 — candidates and comparison.** Part 2 will put the chosen model into the voice, replacing `LadderLowpass`, and will decide on oversampling together with NOC-DSP-OSC-006.
+Status:
+
+- **Part 1 (merged, #119):** the three candidates and the comparison.
+- **Part 2a:** `NewtonLowpass`, the selected model at 2× oversampling (see "Part 2a" at the end of this doc).
+- **Part 2b:** puts it into the voice, replacing `LadderLowpass`.
 
 None of the candidates is claimed to be the Prophet-6 filter. All three are the same generic textbook structure. It was chosen because [docs/research/FILTER_MODEL.md](../research/FILTER_MODEL.md) records the topology as a 4-pole cascade with global negative feedback, in the Prophet-5 lineage (INFERRED, not a circuit trace). Calibration against hardware is NOC-CAL-*.
 
@@ -115,3 +119,68 @@ Part 2 still has to decide:
 - **Oversampling**: at least 2×, per FILTER_MODEL.md, decided with NOC-DSP-OSC-006 (#24). At 48 kHz, Newton's mode-locking above about 6 kHz is audible as stepped pitch, and 2× removes it in the tested range.
 - **Pitch compensation**: scale the cutoff by 1/0.851 so the self-oscillation lands on the knob value, or leave the knob as the small-signal cutoff. This is a voicing choice, because the Prophet-6 calibration is UNVERIFIED.
 - **Headroom**: the self-oscillation level is 0.69, against the baseline's 0.28, so the VCA and mixer need headroom (NOC-DSP-MIX-001).
+
+## Part 2a: `NewtonLowpass`, 2× oversampling, and the pitch decision
+
+`NewtonLowpass` (in `src/dsp/filters/LpfModels.h`) runs the Newton model at twice the host rate. The resampler is `Oversampler2x` in `src/dsp/filters/HalfBand.h`. All numbers below come from simulation, not MEASURED. `lpf_compare` prints every one of them, and `tests/unit/test_newton_lowpass.cpp` asserts bounds around them.
+
+**The resampler.**
+
+- It is a linear-phase FIR half-band with 95 taps: a Kaiser-windowed sinc with β = 8. The coefficients are computed when the object is constructed, so there is no allocation.
+- It uses the polyphase form, so it never multiplies by the stuffed zeros and never computes the output it discards. That costs about 98 multiply-adds per base-rate sample. Its output is the same, to rounding, as running the half-band filter in full.
+
+At a 96 kHz high rate:
+
+| Frequency | Level |
+|---|---|
+| up to 21 kHz | 0.00 dB |
+| 22 kHz | −0.08 dB |
+| 24 kHz (the base Nyquist) | −6.02 dB |
+| 26 kHz | −40.7 dB |
+| 28 kHz | −84.8 dB |
+| 30 kHz | −92.8 dB |
+| 40 kHz | −106.7 dB |
+
+The latency is exactly 47 base-rate samples: 1.07 ms at 44.1 kHz, 0.98 ms at 48 kHz and 0.49 ms at 96 kHz.
+
+**Why 2×.**
+
+- **Self-oscillation pitch:** at 1× and 48 kHz, the self-oscillation mode-locks to the sample period above about 6 kHz. At 2× the ratio f/fc holds:
+
+  | Host rate | Cutoff | f/fc |
+  |---|---|---|
+  | 48 kHz | 6 kHz and 10 kHz | 0.852 |
+  | 48 kHz | 15 kHz | 0.843 |
+  | 44.1 kHz | 10 kHz | 0.851 |
+  | 96 kHz | 20 kHz | 0.852 |
+
+- **Aliasing: a real gain, but only partly solved.** 2× removes aliasing from harmonics that stay below the high-rate Nyquist. For a 3 × 7 kHz sine into an open filter (dB relative to the fundamental):
+
+  | Harmonic | Where it folds | 1× | 2× |
+  |---|---|---|---|
+  | 35 kHz | 13 kHz | −67.0 dB | −136.1 dB |
+  | 49 kHz | 1 kHz | −83.4 dB | −120.6 dB |
+
+  The 21 kHz component (−50.5 dB at 1×, −29.6 dB at 2×) is the real third harmonic, which the 1× model largely loses to frequency warping.
+
+  Strong input above about 10 kHz still aliases at 2×. With 3 × 15 kHz into fc = 20 kHz:
+  - at 3 kHz: −13.7 dB at 1×, −27.8 dB at 2×;
+  - at 21 kHz: −47.6 dB at 1×, −28.3 dB at 2×. Here 2× is worse: the fifth harmonic (75 kHz) folds to 21 kHz inside the high rate, and the nonlinear feedback also intermodulates.
+
+- **The choice:** 2× for this filter is INFERRED. It fixes the self-oscillation pitch and the aliasing of mid-band material at modest cost. It is not a complete answer to aliasing. The engine-wide 1×/2×/4×/8× study, with per-quality modes, is still NOC-DSP-OSC-006 (#24), and `HalfBand` and `Oversampler2x` are written so that study can reuse them.
+
+**Cost.** About 310 ns per sample per voice: Newton runs twice, with one `tan` per base sample, plus about 98 multiply-adds for the resampling. The current baseline costs 32 ns. With 6 voices at 48 kHz that is roughly 9 % of one core. Part 2b measures this inside the engine with `nocturne_bench` (NOC-PERF-001).
+
+**Pitch compensation: not applied** (INFERRED; a voicing choice).
+
+- The cutoff value stays the small-signal cutoff. The filter's −12 dB point (four poles) and its resonance peak below self-oscillation sit at that frequency.
+- The HPF and the parameter mapping use the same meaning (`docs/specs/PARAMETER_MAPPING.md`).
+- Keyboard tracking still works, because the self-oscillation is a fixed ratio of the cutoff: 0.851, about 2.8 semitones below it.
+- Calibration against hardware (NOC-CAL-*) may revisit this.
+
+**Latency: what part 2b must handle.**
+
+- The filter's audio lags its input by 47 samples. Everything applied around it does not lag: the cutoff modulation (filter envelope, key tracking, LFO, Poly Mod) and the amp envelope, which comes after the filter. So the modulation acts about 1 ms early relative to the audio it shapes. A note's attack also meets filter output that is 1 ms late.
+- Mixing the filtered signal with any path that is not delayed would comb-filter. That includes a dry, bypass or parallel path. The HPF is in series, so it is not affected.
+- Part 2b should check the effect on fast attacks and envelope sweeps, and decide whether the plug-in reports the latency to the host.
+- The alternatives with lower latency are a minimum-phase FIR half-band or an IIR polyphase all-pass half-band. Both have a nonlinear phase response.
