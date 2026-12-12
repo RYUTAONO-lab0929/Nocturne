@@ -29,3 +29,9 @@ Resume: open the repo in Claude Code and run
 - Independent review APPROVE; nits fixed (fine span DOCUMENTED, engine cutoff clamps documented, 3 surviving mutants killed). CI 48906536790 green: 61/61, pluginval SUCCESS.
 - Note: development-build states saved before #83 load with wrong values (pre-release, hint 1).
 - Next: NOC-STATE-001 (preset format + migration), NOC-CLOCK-001, LFO sync (#27), NOC-REL-001.
+
+## Iteration 6 — 2026-12-12
+- Licence: owner chose AGPL-3.0-only; PR #85 merged (LICENSE = FSF AGPLv3 text, NOC-INFRA-004 done, #5 closed). PR #84 merged (iteration-5 records).
+- PR #86 merged (NOC-STATE-001, closes #59): `state/ParameterSchema.h` (one JUCE-free table of the 48 parameters; plug-in layout generated from it), `state/StateFormat.h` (state version 2, v1 migration, lenient session loading, strict `NOCTURNE-PRESET` text files), plug-in integration tests in CI, `docs/specs/STATE_FORMAT.md`.
+- Review caught that builds #83–#85 wrote `stateVersion=1` in hardware units; fixed by range-based detection before merge. Re-review APPROVE; CI 48912674947 green.
+- Next: NOC-CLOCK-001 (#47), LFO sync (#27), NOC-REL-001 (#66).

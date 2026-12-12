@@ -2175,7 +2175,7 @@
       "deps": [
         "NOC-INFRA-002"
       ],
-      "status": "in_progress",
+      "status": "done",
       "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
       "goal": "Robust preset/state format.",
       "refs": [
@@ -2197,7 +2197,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "issue": 59
+      "issue": 59,
+      "verification": "Merged in PR #86. CI run 48912674947 (commit f70b6d0): dsp-only+ASan/UBSan 72/72, plug-in integration tests 5 cases/123 assertions, pluginval strictness 10 SUCCESS. Old-version state loads: engine-unit v1 sessions migrate (every converted parameter checked through toSynthParams); hardware-unit sessions labelled v1 (builds #83-#85) detected by value ranges and loaded unchanged. Malformed preset files rejected: 32 cases + line/name boundaries; seeded fuzz 20000 inputs under ASan. Mutants: 10 author (1 surviving fixed), reviewer 7+6 killed after fixes (4 survivors fixed)."
     },
     {
       "id": "NOC-PRESET-001",
