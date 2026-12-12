@@ -59,21 +59,22 @@ Same machine and scenario, build of branch `feature/22-newton-in-voice` (base c7
 
 ## After NOC-DSP-OSC-006 part 1 (LPF at 1x from 176.4 kHz, #24)
 
-Same machine and tool. The engine is unchanged below 176.4 kHz. Thread-CPU columns; % of the real-time budget:
+Same machine and tool: a software benchmark on the dev M2, not a hardware measurement. Engine built from the PR #132 branch. Raw JSON: `docs/validation/bench/2026-12-12-apple-m2-osc006/`. Thread-CPU columns; % of the real-time budget:
 
-| mode | sample rate | block | CPU p50 | CPU p99 | CPU max | p99 before (2x) |
+| mode | sample rate | block | CPU p50 | CPU p99 | CPU max | p99 before (2x, #122) |
 |---|---|---|---|---|---|---|
-| worst | 48000 | 128 | 365.5 (13.7%) | 431.7 (16.2%) | 853.2 (32.0%) | 14.4 % |
-| worst | 96000 | 128 | 357.2 (26.8%) | 417.2 (31.3%) | 772.0 (57.9%) | — |
-| worst | 176400 | 128 | 199.7 (27.5%) | 237.4 (32.7%) | 451.5 (62.2%) | — |
-| worst | 192000 | 32 | 49.1 (29.5%) | 66.5 (39.9%) | 151.2 (90.7%) | 60.2 % |
-| worst | 192000 | 128 | 194.5 (29.2%) | 233.1 (35.0%) | 465.3 (69.8%) | 55.6 % |
-| worst | 192000 | 512 | 784.2 (29.4%) | 868.8 (32.6%) | 1250.1 (46.9%) | 53.6 % |
+| worst | 48000 | 128 | 334.1 (12.5%) | 395.2 (14.8%) | 551.6 (20.7%) | 14.4 % |
+| worst | 96000 | 128 | 333.8 (25.0%) | 391.9 (29.4%) | 421.8 (31.6%) | — |
+| worst | 176400 | 128 | 185.7 (25.6%) | 222.0 (30.6%) | 455.2 (62.7%) | — |
+| worst | 192000 | 32 | 46.5 (27.9%) | 60.3 (36.2%) | 86.6 (51.9%) | 60.2 % |
+| worst | 192000 | 128 | 185.3 (27.8%) | 221.8 (33.3%) | 269.8 (40.5%) | 55.6 % |
+| worst | 192000 | 512 | 741.0 (27.8%) | 842.8 (31.6%) | 928.7 (34.8%) | 53.6 % |
 
-- At 176.4–192 kHz the voice LPF runs at 1x. The core rate is then the same as at 2x for an 88.2–96 kHz host, so the self-oscillation stays at 0.851 up to a 20 kHz cutoff (tested). Cost per second of audio halves: the 192 kHz worst-case p99 goes from about 55 % of the buffer to about 35 %.
-- 44.1–96 kHz still run at 2x. The 48 kHz row is within run-to-run noise of the earlier 14.4 % (this machine was busier: other builds were running).
-- The 192k/32 thread-CPU maximum (90.7 %) is still high. It is a single-block outlier: p99 is 39.9 %. Short blocks at 192 kHz remain the tightest case.
-- 1x at 88.2–96 kHz was rejected: the self-oscillation mode-locks at a 20 kHz cutoff (ratio 0.80 instead of 0.851). An existing test pins that, and 96 kHz already has room (p99 about 31 %).
+- At 176.4–192 kHz the voice LPF runs at 1x, so its cost per second of audio halves. The 192 kHz worst-case p99 goes from about 55 % of the buffer to about 33 %. Run to run, p99 varies by a couple of points on this busy machine; the first run for the PR gave 35.0 % at 192k/128.
+- 44.1–96 kHz still run at 2x. The 48 kHz row matches the earlier 14.4 %.
+- **Why optimise without a profile.** MASTER_PLAN asks for profiling before optimising. Here the hot spot was already shown by an A/B benchmark: adding the 2x LPF (#122) took 48k/128 worst-case p99 from 3.6 % to about 14 %. This change removes half of that work at the top rates and changes nothing else.
+- **Not free.** At the same 192 kHz host rate, 1x lets hot input (±4 or more) alias more than 2x did: up to about 25–30 dB more, simulated in the PR #132 review. It is inaudible at today's voice levels (±2 at most). At 192 kHz the aliases are exactly those of a 96 kHz host at 2x, which is what `kOneXRate` is chosen for (`LPF_MODELS.md`).
+- 1x at 88.2–96 kHz was rejected: at a 20 kHz cutoff the self-oscillation mode-locks (ratio 0.80 instead of 0.851). The 96 kHz test pins this ("NewtonLowpass: 96 kHz host keeps the self-oscillation ratio"), and 96 kHz already has room (p99 about 30 %).
 
 ## Not yet measured
 - Apple **M1** (target hardware), an idle machine, plug-in processBlock overhead inside a DAW, effects, oscillator oversampling, Slop/Vintage, GUI open.

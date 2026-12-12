@@ -215,13 +215,15 @@ For audio-rate Osc 2 → LPF Poly Mod this would be a phase offset between modul
 
 Audio-rate cutoff FM at full resonance pumps the filter harder still. A grid of extreme settings peaks at about 6.3–6.7, against 3.6–3.8 for the baseline. The extreme-Poly-Mod stress test's own patch goes from 1.54 to 4.90, so its bound was raised from 4 to 6: it is a blow-up check, not a level spec. A separate test pins the ordinary single-voice level (saw, fc 1 kHz: peak 0.35 at res 0, 0.75 at res 1) so later level changes are deliberate. Nothing after the voices limits the output yet (`sanitize` only removes non-finite values), so six voices of extreme Poly Mod can exceed +13 dBFS; this must be resolved before the first tagged release (project/blockers.md). Output level and headroom are owned by NOC-DSP-MIX-001 (#19) and NOC-DSP-VCA-001 (#20).
 
-**CPU.** At 48 kHz / 128 / 6 voices, worst-case p99 goes from 3.6 % to about 14 % of the buffer (`docs/validation/PERFORMANCE_REPORT.md`). That is still well inside the 50 % target. The cost grows linearly with the sample rate, and at 192 kHz it reaches about 55 % at p99. That has no MASTER_PLAN target, but a per-rate or per-quality factor belongs to NOC-DSP-OSC-006 (#24). For example, the filter could run at 1× from 88.2 kHz up, where the 1× model already tracks pitch to about 12 kHz.
+**CPU.** At 48 kHz / 128 / 6 voices, worst-case p99 goes from 3.6 % to about 14 % of the buffer (`docs/validation/PERFORMANCE_REPORT.md`). That is still well inside the 50 % target. The cost grows linearly with the sample rate, and at 192 kHz it reaches about 55 % at p99. That has no MASTER_PLAN target, but a per-rate or per-quality factor belongs to NOC-DSP-OSC-006 (#24). This is now done from 176.4 kHz up; 1× from 88.2 kHz was rejected. See "Per-rate factor" below.
 
 ## Per-rate factor (NOC-DSP-OSC-006 part 1, #24)
 
 `NewtonLowpass` runs at **2x below 176.4 kHz** and at **1x from 176.4 kHz up** (`kOneXRate`).
 
-- **Why that threshold.** At 1x on a 176.4–192 kHz host the core runs at 176.4–192 kHz. That is as fast as at 2x on an 88.2–96 kHz host, whose self-oscillation ratio (0.851 up to a 20 kHz cutoff) was already tested. So 1x loses nothing there, saves the half-band pair, and halves the cost. 1x at 96 kHz was tried and rejected: at a 20 kHz cutoff the self-oscillation mode-locks (ratio 0.80).
+- **Why that threshold.** At 1x on a 176.4–192 kHz host the core runs at 176.4–192 kHz. That is the core rate a 88.2–96 kHz host gets at 2x. So a 192 kHz host now behaves like a 96 kHz one: the same self-oscillation (0.851 up to a 20 kHz cutoff, tested at both rates) and the same aliasing of tanh harmonics (tested: within 0.0001 dB). It saves the half-band pair and halves the cost.
+- **What it costs.** Against 2x at the same 192 kHz rate this is a regression: with the core at 192 kHz instead of 384 kHz, the tanh harmonics of hot input (±4 or more) alias up to about 25–30 dB more in 0–20 kHz (simulated in the PR #132 review, INFERRED). At today's voice levels (±2 at most) the aliases stay far below audibility.
+- **1x at 96 kHz was tried and rejected.** At a 20 kHz cutoff the self-oscillation mode-locks (ratio 0.80). The existing test "NewtonLowpass: 96 kHz host keeps the self-oscillation ratio" fails if the threshold is lowered.
 - **Latency and controls.** At 1x there is no resampler, so the LPF has no latency. The voice's control delays (LPF core delay 23.5, HPF and VCA delays 47) shrink to 0 at that rate, and so does the release tail. The plug-in reports 47 samples below 176.4 kHz and 0 from it up (`NewtonLowpass::latencySamplesAt`). Before `prepareToPlay` it reports 47.
 - **Tests** (`[osc006]` in `tests/unit/test_newton_lowpass.cpp`, plus `tests/integration/test_plugin_latency.cpp`):
   - the mode and latency at 44.1, 48, 88.2, 96, 176.4 and 192 kHz;
@@ -229,7 +231,10 @@ Audio-rate cutoff FM at full resonance pumps the filter harder still. A grid of 
   - the self-oscillation ratio at 1, 10 and 20 kHz at 192 kHz (0.8514–0.8520);
   - a gain step and an LPF cutoff step act at once in a 192 kHz voice;
   - the 192 kHz release ends without a 47-sample tail;
-  - the plug-in reports 0 at 192 kHz and its first output comes at sample 5.
-- **Mutants.** Each of these fails: fixed 47-sample delays at 1x, a 88.2 kHz threshold, always 2x, and reporting 47 at every rate. The remaining mutant (a 23-sample LPF control delay at 1x) is equivalent, because that path is skipped at 1x.
+  - the plug-in reports 0 at 192 kHz and its first output comes at sample 5;
+  - a hot 7.3 kHz sine aliases at 192 kHz exactly as at 96 kHz (5.1 and 9.5 kHz aliases at −44.2 and −51.2 dB);
+  - preparing a voice again at another rate (192 → 48 kHz and 48 → 192 kHz) gives output identical to a fresh voice, including the release tail length;
+  - one plug-in instance prepared at 48, 192 and 48 kHz reports 47, 0 and 47, and its first output moves with it.
+- **Mutants.** Each of these fails: fixed 47-sample delays at 1x, delay lengths set only on the first prepare, a 88.2 kHz threshold, always 2x, and reporting 47 at every rate. The remaining mutant (a 23-sample LPF control delay at 1x) is equivalent, because that path is skipped at 1x.
 - **Cost:** `docs/validation/PERFORMANCE_REPORT.md`. 192k/128 worst-case p99 goes from 55.6 % to 35.0 %.
 - **Still open in #24:** the oscillator aliasing measurement (1x/2x/4x/8x for sync, PWM and audio-rate FM) and quality modes.

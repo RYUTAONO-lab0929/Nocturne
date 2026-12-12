@@ -322,7 +322,7 @@ private:
 namespace nocturne::dsp
 {
 /** The selected LPF (docs/architecture/LPF_MODELS.md): the Newton model run at
-    twice the sample rate, with half-band resampling. At 2x its
+    twice the sample rate below 176.4 kHz, with half-band resampling. At 2x its
     self-oscillation keeps the 0.851 f/fc ratio to at least 10 kHz (at 1x it
     mode-locks to the sample period above ~6 kHz), and harmonics of the tanh
     stages above the base Nyquist are filtered before decimation.
@@ -331,10 +331,12 @@ namespace nocturne::dsp
 
     Per-rate factor (NOC-DSP-OSC-006, #24): from kOneXRate (176.4 kHz) up the
     core runs at 1x, i.e. at 176.4-192 kHz, as fast as it runs at 2x for an
-    88.2-96 kHz host (whose 20 kHz self-oscillation is tested), so nothing is
-    lost: no resampling, no latency, half the cost. Below it, 2x with the
-    half-band pair (latency 47 base samples). 1x at 96 kHz was rejected: the
-    self-oscillation mode-locks at a 20 kHz cutoff (ratio 0.80, not 0.851). */
+    88.2-96 kHz host, so it sounds and aliases like a 96 kHz host (both
+    tested): no resampling, no latency, half the cost. Against 2x at the same
+    rate, hot input aliases more (inaudible at voice levels; see the doc).
+    Below it, 2x with the half-band pair (latency 47 base samples). 1x at
+    96 kHz was rejected: the self-oscillation mode-locks at a 20 kHz cutoff
+    (ratio 0.80, not 0.851). */
 class NewtonLowpass
 {
 public:

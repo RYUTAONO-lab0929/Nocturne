@@ -661,3 +661,77 @@ TEST_CASE ("Voice at 192 kHz: the voice ends when its release does (no latency t
     REQUIRE (release48 > 0);
     CHECK (std::abs (t192 - 4 * release48) <= 4); // a 47-sample tail would add 47
 }
+
+TEST_CASE ("NewtonLowpass: at 192 kHz (1x) a hot input aliases like a 96 kHz host (2x), not like 192 kHz at 2x", "[lpf][newton-lpf][osc006]")
+{
+    // The threshold argument: 1x at 192 kHz runs the core at the same rate as
+    // 2x at 96 kHz, so its aliases are the same. A 10x-hot 7.3 kHz sine (far
+    // above today's voice levels, which stay within about +-2) makes tanh
+    // harmonics up to the core rate; the 25th (182.5 kHz) and 27th (197.1 kHz)
+    // fold to 9.5 and 5.1 kHz at a 192 kHz core rate. Relative to the
+    // fundamental, in dB. Against 2x at 192 kHz (core 384 kHz) this is a real
+    // regression, inaudible at current levels (docs/architecture/LPF_MODELS.md).
+    const double f0 = 7300.0;
+    auto aliasDb = [&] (double sr, double aliasHz) {
+        NewtonLowpass f;
+        f.prepare (sr);
+        const int n = (int) sr;
+        std::vector<double> y ((size_t) n);
+        for (int i = 0; i < n; ++i)
+            y[(size_t) i] = f.process ((float) (10.0 * std::sin (2.0 * kPiD * f0 * i / sr)), 20000.0, 0.0f);
+        const double fund = magnitudeAt (y, (size_t) (sr / 10), f0, sr);
+        return 20.0 * std::log10 (magnitudeAt (y, (size_t) (sr / 10), aliasHz, sr) / fund + 1e-300);
+    };
+    for (const double aliasHz : { 192000.0 - 25.0 * f0, 27.0 * f0 - 192000.0 })
+    {
+        const double at192 = aliasDb (192000.0, aliasHz), at96 = aliasDb (96000.0, aliasHz);
+        CAPTURE (aliasHz, at192, at96);
+        CHECK (std::abs (at192 - at96) < 3.0); // same core rate, same aliases
+        CHECK (at192 > -120.0);                // and they are really there (the measure works)
+    }
+}
+
+TEST_CASE ("Voice: preparing again at another rate behaves like a fresh voice", "[lpf][newton-lpf][voice][osc006]")
+{
+    // A host that changes rate calls prepare again on the same voices. The
+    // control delays, the release tail and the LPF mode must follow.
+    auto render = [] (Voice& v, double sr) {
+        SynthParams p;
+        p.osc1.level = 1.0f;
+        p.lpfCutoffHz = 2000.0f;
+        p.lpfResonance = 0.5f;
+        p.lfo.toAmp = true;
+        p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.0005f };
+        std::vector<float> gain (4000), value (4000, 0.0f);
+        for (int i = 0; i < 4000; ++i)
+            gain[(size_t) i] = i < 2000 ? 1.0f : 0.25f;
+        LfoBlock lfo { value.data(), gain.data() };
+        v.start (57, 1.0f, 1);
+        std::vector<float> y (4000, 0.0f);
+        v.render (p, y.data(), 4000, lfo);
+        v.release();
+        for (int n = 0; n < 2000 && v.isActive(); ++n)
+        {
+            float s = 0.0f;
+            v.render (p, &s, 1);
+            y.push_back (s);
+        }
+        (void) sr;
+        return y;
+    };
+    for (const auto& [first, second] : { std::pair { 192000.0, 48000.0 }, std::pair { 48000.0, 192000.0 } })
+    {
+        CAPTURE (first, second);
+        Voice reused, fresh;
+        reused.prepare (first, 0x1234u);
+        render (reused, first); // leave state from the first rate behind
+        reused.prepare (second, 0x1234u);
+        fresh.prepare (second, 0x1234u);
+        const auto a = render (reused, second), b = render (fresh, second);
+        REQUIRE (a.size() == b.size()); // same release tail length
+        double diff = 0.0;
+        for (size_t i = 0; i < a.size(); ++i)
+            diff = std::max (diff, (double) std::abs (a[i] - b[i]));
+        CHECK (diff == 0.0);
+    }
+}

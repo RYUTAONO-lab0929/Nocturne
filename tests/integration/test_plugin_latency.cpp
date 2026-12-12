@@ -61,3 +61,35 @@ TEST_CASE ("The processor reports the voice LPF latency to the host, and its aud
         p.releaseResources();
     }
 }
+
+TEST_CASE ("The processor reports the new latency when the host changes the sample rate", "[plugin][latency]")
+{
+    // One instance, prepared again at another rate (NOC-DSP-OSC-006): 47 at
+    // 48 kHz, 0 at 192 kHz, and back. The first output moves with it.
+    NocturneProcessor p;
+    setParam (p, pid::aenvA, 0.0f);
+    setParam (p, pid::lpfCutoff, 164.0f);
+    for (const double sr : { 48000.0, 192000.0, 48000.0 })
+    {
+        const int latency = sr < 176400.0 ? 47 : 0;
+        p.prepareToPlay (sr, 256);
+        CHECK (p.getLatencySamples() == latency);
+        juce::AudioBuffer<float> buf (2, 256);
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::noteOn (1, 69, 1.0f), 0);
+        buf.clear();
+        p.processBlock (buf, midi);
+        int first = -1;
+        for (int i = 0; i < 256 && first < 0; ++i)
+            if (std::abs (buf.getSample (0, i)) > 1e-2f * dsp::SynthEngine::kVoiceBusGain)
+                first = i;
+        CAPTURE (sr, first);
+        CHECK (first >= latency - 4);
+        CHECK (first <= latency + 8);
+        juce::MidiBuffer off;
+        off.addEvent (juce::MidiMessage::allNotesOff (1), 0);
+        buf.clear();
+        p.processBlock (buf, off);
+        p.releaseResources();
+    }
+}
