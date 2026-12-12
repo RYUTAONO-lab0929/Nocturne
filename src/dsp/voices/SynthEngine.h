@@ -15,6 +15,13 @@ class SynthEngine
 public:
     static constexpr int kNumVoices = 6;
 
+    /** Gain of the 6-voice sum before Master Volume (NOC-DSP-MIX-001 part 1,
+        docs/architecture/HEADROOM.md): -11 dB, chosen so that the loudest
+        non-resonant patch (all four sources at full level, filter open) played
+        as a 6-note chord peaks at about full scale with Master Volume at 1.
+        INFERRED gain staging, not a hardware measurement. */
+    static constexpr float kVoiceBusGain = 0.2818f;
+
     void prepare (double sr, int maxBlockSize) noexcept
     {
         sampleRate = sr;
@@ -204,7 +211,7 @@ public:
         }
         for (int i = 0; i < n; ++i)
         {
-            const float s = sanitize (left[i] * volume.next());
+            const float s = sanitize (left[i] * kVoiceBusGain * volume.next());
             left[i] = s;
             right[i] = s;
         }
@@ -257,6 +264,7 @@ private:
     std::array<bool, kNumVoices> sustained {};
     SynthParams params;
     Smoother volume;
+
     uint64_t clock = 0;
     bool sustainDown = false;
 };

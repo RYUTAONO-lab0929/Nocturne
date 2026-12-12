@@ -1409,7 +1409,7 @@ TEST_CASE ("LFO: a note held only by the sustain pedal blocks the key reset", "[
 TEST_CASE ("Engine with LFO depth 0 renders exactly like the voices without an LFO", "[lfo][voice]")
 {
     // Reference: voice 0 rendered directly in the same block sizes, times the
-    // (constant, default) master volume. The note ends mid-block, so a chunked
+    // voice-bus gain and the (constant, default) master volume. The note ends mid-block, so a chunked
     // render would stop the free-running oscillators at a different point; the
     // second note on the same voice makes that phase difference audible.
     SynthParams p;
@@ -1440,7 +1440,7 @@ TEST_CASE ("Engine with LFO depth 0 renders exactly like the voices without an L
         std::fill (y.begin(), y.end(), 0.0f);
         ref.render (p, y.data(), 480);
         for (int i = 0; i < 480; ++i)
-            same = same && l[(size_t) i] == sanitize (y[(size_t) i] * p.masterVolume);
+            same = same && l[(size_t) i] == sanitize (y[(size_t) i] * SynthEngine::kVoiceBusGain * p.masterVolume);
     }
     CHECK (same);
 }
