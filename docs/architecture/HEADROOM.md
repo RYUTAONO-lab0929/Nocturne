@@ -31,13 +31,13 @@ Engine output before this change (Master Volume 1, no bus gain):
 
 | Case (Master Volume 1) | Peak | Test |
 |---|---|---|
-| reference chord: all sources, saw, filter open | 1.06 | within ±1 dB of 1.0 |
+| reference chord: all sources, saw, filter open | 0.92 (1.06 before the mixer model) | within ±1 dB of 1.0 |
 | init patch, 6 voices | 0.37 (−8.6 dBFS) | < 0.5 |
 | init patch, 1 voice | 0.087 (−21 dBFS) | > 0.05 |
-| **above full scale:** both oscillators pulse PW 0.2, Osc 2 +7 st, sub + noise, low voicing 24…55 | 1.71 (+4.6 dBFS) | pinned in (1.4, 2.0) |
-| **above full scale:** HPF 100 Hz at resonance 1, pulse, all sources, cluster 40–45 | 5.12 (+14.2 dBFS) | pinned in (4.0, 6.5) |
+| **above full scale:** both oscillators pulse PW 0.2, Osc 2 +7 st, sub + noise, low voicing 24…55 | 1.15 (+1.2 dBFS; 1.71 before the mixer model) | pinned in (1.0, 1.3) |
+| **above full scale:** HPF 100 Hz at resonance 1, pulse, all sources, cluster 40–45 | 4.28 (+12.6 dBFS; 5.12 before the mixer model) | pinned in (3.8, 4.8) |
 
-The last two rows record a known problem; they are not acceptance criteria. A fix must update this table and the test together.
+The last two rows record a known problem; they are not acceptance criteria. A fix must update this table and the test together. The mixer's summing stage (NOC-DSP-MIX-001 part 2, `MIXER_MODEL.md`) changed the three rows above; the other figures in this document were simulated before it and are not re-measured.
 
 **Also above full scale.** These are simulated in the PR #124 review and are not tests:
 - **LPF resonance 1 with Osc 2 → LPF Poly Mod** (pulse, amount −1, fc 1 kHz, cluster 40–45): 1.89 (+5.5 dBFS). The Poly Mod grid in `LPF_MODELS.md` (6.3–6.7 before the bus gain) agrees.
@@ -100,4 +100,4 @@ The last two rows record a known problem; they are not acceptance criteria. A fi
 ## Still open
 
 - **Levels that the stage now clips hard.** The HPF-resonance cluster (+14 dBFS into the stage), LPF resonance with Poly Mod (+5.5 dBFS), pulse voicings (+4.6 dBFS) and effects with feedback (up to +9 dB) are audibly saturated at Master 1. Whether those levels are right is a question for the mixer and filter models (NOC-DSP-MIX-001 part 2, #19) and for calibration (NOC-CAL-*), not for the output stage.
-- **Mixer model** (NOC-DSP-MIX-001 part 2): the fixed `0.5` mixer gain inside `Voice`, level-dependent harmonics into the filter, per-voice gain spread, and a THD-vs-level curve.
+- **Mixer model** (NOC-DSP-MIX-001 part 2): done for the summing stage and its THD-vs-level curve (`MIXER_MODEL.md`). Still open: a per-voice spread of the mixer gain, and the levels of the resonant cases above, which belong to the filter models.
