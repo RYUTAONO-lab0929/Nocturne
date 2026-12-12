@@ -220,7 +220,7 @@ TEST_CASE ("Smooth tempo ramps: every step exactly once, in order", "[clock]")
     }
 }
 
-TEST_CASE ("A consumer that skips blocks or changes step size restarts cleanly", "[clock]")
+TEST_CASE ("A consumer that skips a block restarts cleanly", "[clock]")
 {
     HostClock c;
     c.prepare (48000);
@@ -242,6 +242,36 @@ TEST_CASE ("A consumer that skips blocks or changes step size restarts cleanly",
     block (36000, true);     // must not replay k 1 late: the tracker missed a block
     block (48000, true);     // k 2
     CHECK (ks == std::vector<std::int64_t> { 0, 2 });
+}
+
+TEST_CASE ("Changing step size during playback: no burst, no stall", "[clock]")
+{
+    // 120 BPM, 48 kHz, blocks of 512. Switch the step at sample 24576 (PPQ 1.024).
+    const double sr = 48000;
+    const std::int64_t at = 512 * 48;
+    for (auto [from, to] : { std::pair { 0.25, 1.0 / 16 }, std::pair { 1.0 / 16, 0.25 }, std::pair { 1.0, 1.0 / 3 } })
+    {
+        INFO ("step " << from << " -> " << to);
+        HostClock c;
+        c.prepare (sr);
+        HostClock::StepTracker tr;
+        Steps got;
+        for (std::int64_t n = 0; n < sr * 4; n += 512)
+        {
+            c.beginBlock (steadyHost (sr, 120, 0) (n), 512);
+            tr.stepPpq = n < at ? from : to;
+            c.forEachStep (tr, [&] (int off, std::int64_t k) { got.emplace_back (n + off, k); });
+        }
+        // After the switch: exactly the boundaries of the new step, as if it had always been used.
+        Steps after, expected;
+        for (const auto& st : got)
+            if (st.first >= at)
+                after.push_back (st);
+        for (const auto& st : reference (sr, 120, 0, (std::int64_t) (sr * 4), to))
+            if (st.first >= at)
+                expected.push_back (st);
+        CHECK (after == expected);
+    }
 }
 
 TEST_CASE ("Stopped host: internal clock free-runs from the last position, then re-follows", "[clock]")

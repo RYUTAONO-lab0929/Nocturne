@@ -65,6 +65,7 @@ public:
     {
         double stepPpq = 1.0;
         std::int64_t lastK = 0;     // last step index reported or passed
+        double lastStepPpq = 0.0;   // step size lastK refers to
         std::uint64_t lastSerial = 0;
         bool valid = false;
     };
@@ -118,7 +119,10 @@ public:
             return;
         }
         const double spq = samplesPerQuarter();
-        const bool resume = tracker.valid && continuous && tracker.lastSerial + 1 == serial;
+        // Resume only if lastK counts in the same step size (an arp rate change
+        // restarts from the position rule instead of bursting or stalling).
+        const bool resume = tracker.valid && continuous && tracker.lastSerial + 1 == serial
+                            && tracker.lastStepPpq == step;
         // A boundary belongs to the block containing sample ceil(position): it
         // can lie up to one sample before the block start (between the previous
         // block's last sample and this block's first), so start one sample early.
@@ -140,6 +144,7 @@ public:
             f (static_cast<int> (offset), k);
         }
         tracker.lastK = k - 1;
+        tracker.lastStepPpq = step;
         tracker.lastSerial = serial;
         tracker.valid = true;
     }
