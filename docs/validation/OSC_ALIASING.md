@@ -33,6 +33,15 @@ cmake --build --preset dsp-only --target osc_alias
 
 ## Results, 48 kHz (dB)
 
+Re-run after the waveshape change (NOC-DSP-OSC-005, `docs/architecture/OSC_MORPH.md`). Three of its changes show here:
+- **The pulse is turned over.** It is now high for the last Pulse Width of the cycle, so its mid-cycle edge sits at 1 − width. The PWM and sync-pulse rows therefore measure a mirrored signal; that is why they moved.
+- **Sync resets.** Edges and corners that fall between the previous sample and a sync reset are now corrected at their own place (before: skipped for that sample). This shows in the 30 % sync pulse, where this test's ratio (2.71) resets the phase at 0.71, right after the mirrored edge at 0.7: about 2–4 dB better or worse per cell, depending on the cell.
+- **The saw** is now the skewed triangle at its end position (two corners that merge into the step). Its rows are unchanged to 0.1 dB.
+
+Audio-rate and deep PWM at 1.8 and 3.6 kHz now read much worse in some oversampled cells (for example audio-rate PWM at 1818.6 Hz, 4x: −71.5 → −47.5; deep PWM at 1818.6 Hz, 2x: −43.1 → −31.4), and better in others.
+- **It is the modulator, as in "Reading the tables" below.** Fed the same (mirrored) width signal, the old oscillator gives the same figures (checked). With an ideal (analytic) triangle as the modulator, the new and the old oscillator measure exactly the same, in both cases, and fall steadily as N grows (audio-rate PWM at 1818.6 Hz: −31.8, −49.5, −68.1, −82.7 dB at 1x, 2x, 4x, 8x). The band-limited triangle of osc 2 is what meets the mirrored edge at a worse moment.
+- **So not a regression of the edge correction.**
+
 | case | f0 (Hz) | 1x | 2x | 4x | 8x |
 |---|---|---|---|---|---|
 | saw | 115.0 | -46.6 | -67.7 | -86.9 | -105.3 |
@@ -47,22 +56,22 @@ cmake --build --preset dsp-only --target osc_alias
 |  | 425.5 | -36.7 | -57.0 | -77.1 | -95.0 |
 |  | 1818.6 | -27.8 | -50.8 | -68.4 | -87.6 |
 |  | 3636.5 | -20.5 | -46.0 | -67.6 | -84.1 |
-| sync, 30% pulse | 115.0 | -43.1 | -64.0 | -83.2 | -101.8 |
-|  | 425.5 | -36.9 | -58.6 | -78.6 | -96.4 |
-|  | 1818.6 | -30.1 | -52.2 | -67.3 | -86.7 |
-|  | 3636.5 | -27.3 | -45.0 | -66.8 | -84.8 |
-| audio-rate PWM | 115.0 | -43.4 | -64.4 | -83.5 | -101.9 |
-|  | 425.5 | -37.1 | -59.4 | -78.0 | -96.7 |
-|  | 1818.6 | -31.2 | -50.1 | -71.5 | -88.8 |
-|  | 3636.5 | -24.4 | -47.1 | -68.6 | -85.5 |
-| audio-rate FM | 115.0 | -44.0 | -65.1 | -84.5 | -103.1 |
-|  | 425.5 | -37.7 | -59.1 | -78.9 | -97.5 |
-|  | 1818.6 | -29.7 | -51.8 | -69.6 | -84.8 |
-|  | 3636.5 | -24.1 | -44.8 | -62.4 | -75.5 |
-| deep PWM, osc 2 x5 | 115.0 | -39.6 | -60.6 | -80.6 | -98.6 |
-|  | 425.5 | -27.9 | -53.3 | -74.2 | -92.5 |
-|  | 1818.6 | -21.5 | -43.1 | -34.5 | -60.1 |
-|  | 3636.5 | -19.9 | -26.3 | -49.3 | -36.5 |
+| sync, 30% pulse | 115.0 | -43.6 | -61.9 | -81.4 | -101.2 |
+|  | 425.5 | -35.9 | -56.8 | -76.4 | -95.1 |
+|  | 1818.6 | -32.3 | -53.9 | -66.3 | -87.2 |
+|  | 3636.5 | -30.9 | -44.9 | -66.6 | -83.0 |
+| audio-rate PWM | 115.0 | -43.2 | -64.4 | -83.6 | -102.0 |
+|  | 425.5 | -35.8 | -58.0 | -77.6 | -96.5 |
+|  | 1818.6 | -36.0 | -44.1 | -47.5 | -88.3 |
+|  | 3636.5 | -24.0 | -41.0 | -46.7 | -49.8 |
+| audio-rate FM | 115.0 | -44.0 | -65.1 | -84.4 | -102.6 |
+|  | 425.5 | -37.8 | -59.1 | -78.3 | -96.2 |
+|  | 1818.6 | -30.3 | -52.2 | -69.1 | -84.2 |
+|  | 3636.5 | -25.5 | -46.0 | -62.5 | -75.9 |
+| deep PWM, osc 2 x5 | 115.0 | -40.2 | -60.7 | -80.3 | -98.7 |
+|  | 425.5 | -33.1 | -54.9 | -74.5 | -93.0 |
+|  | 1818.6 | -29.2 | -31.4 | -38.9 | -66.2 |
+|  | 3636.5 | -17.7 | -33.8 | -33.9 | -40.6 |
 | PWM from a square | 115.0 | -29.3 | -36.9 | -42.6 | -48.6 |
 |  | 425.5 | -23.7 | -31.1 | -36.7 | -42.5 |
 |  | 1818.6 | -18.7 | -23.3 | -27.3 | -32.0 |
@@ -84,22 +93,22 @@ cmake --build --preset dsp-only --target osc_alias
 |  | 434.0 | -33.5 | -55.6 | -74.6 | -92.5 |
 |  | 1750.2 | -25.3 | -49.5 | -68.4 | -87.7 |
 |  | 3499.8 | -21.4 | -48.8 | -64.8 | -84.1 |
-| sync, 30% pulse | 105.6 | -40.6 | -62.3 | -81.5 | -97.2 |
-|  | 434.0 | -33.6 | -56.6 | -75.8 | -93.9 |
-|  | 1750.2 | -24.6 | -48.3 | -71.2 | -87.7 |
-|  | 3499.8 | -26.4 | -48.3 | -73.9 | -84.8 |
-| audio-rate PWM | 105.6 | -41.2 | -62.4 | -81.7 | -99.1 |
-|  | 434.0 | -35.0 | -56.1 | -75.6 | -92.4 |
-|  | 1750.2 | -29.9 | -48.9 | -68.8 | -87.1 |
-|  | 3499.8 | -24.5 | -45.6 | -63.7 | -84.0 |
-| audio-rate FM | 105.6 | -41.8 | -63.2 | -82.5 | -99.5 |
-|  | 434.0 | -34.9 | -57.2 | -76.4 | -92.4 |
-|  | 1750.2 | -26.7 | -48.4 | -68.9 | -83.7 |
-|  | 3499.8 | -20.6 | -43.9 | -60.0 | -74.0 |
-| deep PWM, osc 2 x5 | 105.6 | -37.6 | -58.9 | -78.2 | -95.8 |
-|  | 434.0 | -28.3 | -49.0 | -72.0 | -86.7 |
-|  | 1750.2 | -20.2 | -40.8 | -35.4 | -60.1 |
-|  | 3499.8 | -16.5 | -25.0 | -47.9 | -37.2 |
+| sync, 30% pulse | 105.6 | -40.8 | -60.1 | -79.7 | -97.4 |
+|  | 434.0 | -32.9 | -54.7 | -73.5 | -93.7 |
+|  | 1750.2 | -24.9 | -48.3 | -67.7 | -86.1 |
+|  | 3499.8 | -28.7 | -48.2 | -69.1 | -83.0 |
+| audio-rate PWM | 105.6 | -40.9 | -62.2 | -81.6 | -98.6 |
+|  | 434.0 | -33.3 | -55.8 | -75.4 | -93.3 |
+|  | 1750.2 | -24.5 | -42.6 | -47.1 | -87.7 |
+|  | 3499.8 | -24.6 | -39.0 | -46.7 | -49.5 |
+| audio-rate FM | 105.6 | -41.8 | -63.1 | -82.4 | -99.3 |
+|  | 434.0 | -35.1 | -57.2 | -75.9 | -91.8 |
+|  | 1750.2 | -27.2 | -48.7 | -68.0 | -83.3 |
+|  | 3499.8 | -21.4 | -45.3 | -60.2 | -74.3 |
+| deep PWM, osc 2 x5 | 105.6 | -38.0 | -59.0 | -78.8 | -96.2 |
+|  | 434.0 | -29.4 | -52.3 | -71.7 | -86.7 |
+|  | 1750.2 | -25.8 | -31.1 | -37.6 | -63.8 |
+|  | 3499.8 | -17.1 | -33.1 | -33.0 | -39.3 |
 | PWM from a square | 105.6 | -28.3 | -36.6 | -42.3 | -48.2 |
 |  | 434.0 | -22.7 | -30.4 | -35.9 | -41.8 |
 |  | 1750.2 | -18.6 | -22.9 | -27.1 | -32.6 |
@@ -114,9 +123,9 @@ The measurement found that the pulse's falling edge (where the phase meets the w
 - Each crossing gets the same two-sided PolyBLEP as a sync reset, at its exact position, on the samples either side.
 - With a constant width this is the plain PolyBLEP. The output is bit-exact with the old rule from the first sample (tested).
 - A hard-synced pulse with a constant width is also unchanged (checked against main: identical figures).
-- A sync reset skips the edge check for that one sample (tested).
+- A sync reset skipped the edge check for that one sample (tested). Since NOC-DSP-OSC-005, the crossings before the reset are corrected, and only those after it are skipped.
 
-48 kHz, before (main) → after:
+48 kHz, before (main) → after (at the time, PR #134; the pulse was still high first):
 
 | case | f0 (Hz) | 1x | 2x | 4x | 8x |
 |---|---|---|---|---|---|
@@ -135,7 +144,7 @@ The measurement found that the pulse's falling edge (where the phase meets the w
 
 - **Every cell is better.** At 1x the gain is 5–18 dB.
 - **PWM from a square still gains only about 6 dB per octave of oversampling.** The width jumps between two samples, and its crossing is placed by linear interpolation of the sampled width, so its time is only known to within a sample. Only a modulator that reports where its own step falls inside the sample could do better.
-- **Deep PWM at high notes is not monotonic in N.** At 1.8 kHz it reads −43 dB at 2x and −35 dB at 4x; at 3.6 kHz, −49 dB at 4x and −37 dB at 8x. The same holds at neighbouring pitches, so it is not an artefact of the pitch choice. There are two causes:
+- **Deep PWM at high notes is not monotonic in N.** When this was written (pulse high first) it read −43 dB at 2x and −35 dB at 4x at 1.8 kHz, and −49 dB at 4x and −37 dB at 8x at 3.6 kHz. With today's mirrored pulse it is −31 and −39 dB at 2x and 4x at 1.8 kHz, and −34 dB at both 2x and 4x at 3.6 kHz. The same holds at neighbouring pitches, so it is not an artefact of the pitch choice. There are two causes:
   - **The modulator.** Osc 2 is then a band-limited triangle at 9–18 kHz, whose band-limiting differs with N. So the width signal itself is not the same from one factor to the next. With an ideal (analytic) triangle as the modulator, the figures become nearly monotonic (PR #134 review).
   - **The linear model of the width.** Between samples the width is taken as a straight line, which is coarse near the triangle's corners. Even with the ideal triangle, each doubling gains only 6–24 dB there.
   
@@ -144,18 +153,18 @@ The measurement found that the pulse's falling edge (where the phase meets the w
 
 ## CPU
 
-These figures are ns per base-rate output sample at 48 kHz and f0 = 440 Hz, best of 5 runs. They cover the oscillators the case uses plus the decimators. Machine: dev M2 with other work running. Repeated runs vary by up to about 2x at 1x and about 20 % at 4x, so read the differences between columns, not the exact values.
+These figures are ns per base-rate output sample at 48 kHz and f0 = 440 Hz, best of 5 runs (re-run after NOC-DSP-OSC-005: the skewed triangle's corner tracking adds a few ns per oscillator sample at 1x). They cover the oscillators the case uses plus the decimators. Machine: dev M2 with other work running. Repeated runs vary by up to about 2x at 1x and about 20 % at 4x, so read the differences between columns, not the exact values.
 
 | case | 1x | 2x | 4x | 8x |
 |---|---|---|---|---|
-| saw | 10.4 | 57.3 | 179.7 | 258.6 |
-| pulse 10% | 12.2 | 57.3 | 173.6 | 266.9 |
-| hard sync x2.71 | 18.6 | 57.9 | 192.6 | 321.3 |
-| sync, 30% pulse | 20.4 | 65.4 | 213.7 | 330.7 |
-| audio-rate PWM | 20.6 | 65.5 | 182.2 | 331.5 |
-| audio-rate FM | 29.1 | 88.3 | 236.0 | 410.4 |
-| deep PWM, osc 2 x5 | 21.4 | 66.6 | 211.9 | 335.3 |
-| PWM from a square | 21.9 | 68.2 | 217.3 | 343.2 |
+| saw | 13.7 | 59.4 | 193.1 | 290.1 |
+| pulse 10% | 15.2 | 59.3 | 197.4 | 296.8 |
+| hard sync x2.71 | 24.7 | 83.0 | 233.2 | 377.7 |
+| sync, 30% pulse | 26.6 | 86.3 | 242.2 | 380.4 |
+| audio-rate PWM | 26.7 | 86.2 | 228.2 | 384.2 |
+| audio-rate FM | 38.6 | 112.1 | 293.1 | 493.6 |
+| deep PWM, osc 2 x5 | 28.4 | 87.0 | 238.7 | 380.3 |
+| PWM from a square | 28.0 | 87.8 | 221.4 | 382.9 |
 
 **Per-voice estimate.** A voice costs about 435 ns per sample at 48 kHz (p50) or 515 ns (p99) in the worst-case engine benchmark. Both include the effects. Source: `docs/validation/bench/2026-12-12-apple-m2-osc006/worst_48000_128.json`.
 
