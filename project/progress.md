@@ -61,3 +61,8 @@ Resume: open the repo in Claude Code and run
 - PR #97 merged: LFO hidden white noise (Random + Freq fully clockwise, DOCUMENTED OM p.34-35; threshold/level INFERRED). Review found the full-depth path untested and a continuous 253.999 not counting as the top; both fixed with tests.
 - NOC-MOD-LFO-001 done: every item has its own [lfo] test. FEATURE_PARITY LFO rows (destinations, key reset, mod wheel) corrected from NOT_STARTED to DONE_BASELINE with the test that proves each.
 - Next: NOC-FX-001 (#36) or NOC-DSP-LPF-002 (#22).
+
+## Iteration 12 — 2026-12-12
+- PR #99 merged (NOC-FX-001 part 1): JUCE-free `EffectsChain` — slots A→B (reverbs B only), per-slot linear mix crossfade (INFERRED), true bypass (buffers untouched once faded out), 10 ms exact-ending ramps, resets, delay sync table with 1 s halving (two printed lengths read as typos, INFERRED). Review round 1: a type chosen while Off played the old type for 10 ms; re-prepare without a factory dropped all effects; four surviving mutants — all fixed with tests.
+- PR #100 merged (part 2, closes #36): 11 parameters appended (`fx_on`, `fx_a_*`, `fx_b_*`, hint 1); setters run at the start of each block; chain after the voices with host-clock BPM; mono fold-back. Review round 1: processBlock before prepareToPlay crashed (stereo) or hung (mono), and the bit-exact tests could not fail without an algorithm — fixed with guards and `setEffectFactory` stand-in tests. CI 48930748870 green.
+- NOC-FX-001 done. Next: the first effect algorithm (NOC-FX-DDL) or NOC-DSP-LPF-002 (#22).

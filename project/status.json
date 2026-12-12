@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-12",
   "level": "pre-A",
-  "iteration": 11,
+  "iteration": 12,
   "toolchain": {
     "os": "macOS 26.6 arm64",
     "clang": "Apple clang 21.0.0",
@@ -16,18 +16,17 @@
     "standalone": "ok (local + CI build)"
   },
   "tests": {
-    "dsp_unit": "91/91 pass",
-    "asan_ubsan": "91/91 pass",
-    "plugin_integration": "7 cases / 139 assertions pass (CI)",
+    "dsp_unit": "110/110 pass",
+    "asan_ubsan": "110/110 pass",
+    "plugin_integration": "14 cases / 259 assertions pass (CI)",
     "pluginval_vst3_strict10": "SUCCESS (local + CI)",
     "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI"
   },
   "in_progress": [
-    "NOC-PERF-001 (partial: engine benchmark on M2)",
-    "NOC-MOD-LFO-001 (clock sync open, #27)"
+    "NOC-PERF-001 (partial: engine benchmark on M2)"
   ],
   "next": [
-    "NOC-FX-001 (#36)",
+    "first effect algorithm (e.g. NOC-FX-DDL) via NocturneProcessor::setEffectFactory",
     "NOC-DSP-LPF-002 (#22)"
   ],
   "ableton_verified": false,
@@ -49,7 +48,12 @@
     "NOC-DSP-SMOOTH-001",
     "NOC-MOD-POLY-001",
     "NOC-VINT-001",
-    "NOC-VINT-002"
+    "NOC-VINT-002",
+    "NOC-CLOCK-001",
+    "NOC-REL-001",
+    "NOC-INFRA-005",
+    "NOC-MOD-LFO-001",
+    "NOC-FX-001"
   ],
   "licence": "AGPL-3.0-only"
 }
