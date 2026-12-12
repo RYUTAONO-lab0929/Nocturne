@@ -677,7 +677,13 @@ TEST_CASE ("Extreme Poly Mod stays finite and bounded", "[polymod][stress]")
     for (float v : y)
     {
         REQUIRE (std::isfinite (v));
-        REQUIRE (std::abs (v) < 4.0f);
+        // A blow-up check, not a level spec. The Newton OTA cascade
+        // (NOC-DSP-LPF-002) has no summing-node clipper, so audio-rate cutoff FM
+        // at full resonance pumps it harder than the old baseline: this patch
+        // peaks at 4.90 (baseline 1.54). Headroom is NOC-DSP-MIX-001 / VCA-001
+        // (project/blockers.md); ordinary levels are pinned in
+        // test_newton_lowpass.cpp.
+        REQUIRE (std::abs (v) < 6.0f);
     }
 }
 
@@ -1278,11 +1284,16 @@ TEST_CASE ("LFO reaches each destination with the right effect", "[lfo][voice]")
             p.lfo.shape = 0; p.lfo.initialAmount = 1.0f; p.lfo.toAmp = true; p.osc1.shape = 0.0f; p.osc2.level = 0.0f;
         }, 48000);
         const auto ref = renderLfo ([] (SynthParams& p) { p.osc1.shape = 0.0f; p.osc2.level = 0.0f; }, 48000);
-        const double peak = rms (slice (y, 0.23, 0.27)) / rms (slice (ref, 0.23, 0.27));
+        // A narrow window at the peak: over +-20 ms the triangle's own slope
+        // averages the gain down to ~0.98, so the old window passed the 0.02
+        // margin by 0.0004 and any small change tipped it (the 2x LPF did,
+        // NOC-DSP-LPF-002 part 2b). +-5 ms measures the peak itself (~0.995),
+        // so the margin is tightened to 0.01.
+        const double peak = rms (slice (y, 0.245, 0.255)) / rms (slice (ref, 0.245, 0.255));
         const double trough = rms (slice (y, 0.73, 0.77)) / rms (slice (ref, 0.73, 0.77));
         const double mid = rms (slice (y, 0.48, 0.52)) / rms (slice (ref, 0.48, 0.52));
         INFO ("gain peak=" << peak << " mid=" << mid << " trough=" << trough);
-        CHECK (peak == Catch::Approx (1.0).margin (0.02));
+        CHECK (peak == Catch::Approx (1.0).margin (0.01));
         CHECK (mid == Catch::Approx (0.5).margin (0.03));
         CHECK (trough < 0.03);
     }
@@ -1532,7 +1543,10 @@ TEST_CASE ("Low Freq Osc 2 as a Poly Mod source gives slow vibrato on Osc 1", "[
     double lo = 1e9, hi = 0;
     for (int w = 0; w < 40; ++w) // 50 ms windows over 2 s
     {
-        const std::vector<float> seg (y.begin() + w * 2400, y.begin() + (w + 1) * 2400);
+        // The first window starts 64 samples in: before that the 2x LPF's
+        // linear-phase half-band pre-rings (< 1e-3, near the Nyquist; pinned in
+        // test_newton_lowpass.cpp) and the zero-crossing counter reads it as pitch.
+        const std::vector<float> seg (y.begin() + (w == 0 ? 64 : w * 2400), y.begin() + (w + 1) * 2400);
         const double f = estimateFrequency (seg, 48000.0);
         lo = std::min (lo, f);
         hi = std::max (hi, f);

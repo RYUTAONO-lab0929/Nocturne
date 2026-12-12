@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "dsp/filters/LpfModels.h"
+#include "dsp/voices/Voice.h"
 
 using namespace nocturne::dsp;
 
@@ -259,4 +260,258 @@ TEST_CASE ("NewtonLowpass: audio-rate cutoff modulation stays finite with no fal
         CHECK (finite);
         CHECK (f.getFallbacks() == 0);
     }
+}
+
+TEST_CASE ("NewtonLowpass: linear-phase pre-ringing before an onset stays below 1e-3", "[lpf][newton-lpf]")
+{
+    // A step (a saw starting) rings ahead of itself by up to the latency.
+    // simulated: 5.6e-4 of a raw step here; 7.2e-4 absolute for a voice saw onset.
+    NewtonLowpass f;
+    f.prepare (48000.0);
+    std::vector<float> y (200);
+    for (size_t i = 0; i < y.size(); ++i)
+        y[i] = f.process (i >= 100 ? 0.5f : 0.0f, 20000.0, 0.0f);
+    double pre = 0.0;
+    for (size_t i = 0; i < 100 + (size_t) NewtonLowpass::latencySamples() - 4; ++i)
+        pre = std::max (pre, (double) std::abs (y[i]));
+    CAPTURE (pre);
+    CHECK (pre / 0.5 < 1e-3); // relative to the step
+}
+
+TEST_CASE ("Voice: the LPF self-oscillates at 0.851 x the cutoff (Newton model in the voice)", "[lpf][newton-lpf][voice]")
+{
+    // A near-silent oscillator kicks the filter; at res 1 the output is the
+    // self-oscillation. The baseline LadderLowpass oscillated at fc (1.000).
+    Voice voice;
+    voice.prepare (48000.0, 0x1234u);
+    SynthParams p;
+    p.osc1.level = 0.001f;
+    p.osc2.level = 0.0f;
+    p.lpfCutoffHz = 2000.0f;
+    p.lpfResonance = 1.0f;
+    p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.1f };
+    voice.start (45, 1.0f, 1); // 110 Hz, far from the oscillation
+    std::vector<float> y (96000, 0.0f);
+    voice.render (p, y.data(), 96000);
+    std::vector<double> tail (y.begin() + 48000, y.end());
+    double first = -1.0, last = -1.0;
+    int count = 0;
+    for (size_t i = 1; i < tail.size(); ++i)
+        if (tail[i - 1] < 0.0 && tail[i] >= 0.0)
+        {
+            const double t = (double) (i - 1) + tail[i - 1] / (tail[i - 1] - tail[i]);
+            if (first < 0.0)
+                first = t;
+            last = t;
+            ++count;
+        }
+    const double ratio = (count - 1) * 48000.0 / (last - first) / 2000.0;
+    CAPTURE (ratio);
+    CHECK (ratio > 0.84);
+    CHECK (ratio < 0.86);
+}
+
+TEST_CASE ("NewtonLowpass: the core sees its input (latency - 1) / 2 + 0.5 samples late", "[lpf][newton-lpf]")
+{
+    // An impulse at sample 100 passes only while the cutoff is open; opening
+    // it for 2 samples, the output is largest when the window sits on the
+    // core's view of the impulse: 100 + 23.5. Voice delays the LPF controls by
+    // exactly this (kLpfCoreDelay + a half-sample average).
+    auto energyWithWindowAt = [] (int s0) {
+        NewtonLowpass f;
+        f.prepare (48000.0);
+        double e = 0.0;
+        for (int i = 0; i < 400; ++i)
+        {
+            const double fc = (i >= s0 && i < s0 + 2) ? 20000.0 : 10.0;
+            const double y = f.process (i == 100 ? 1.0f : 0.0f, fc, 0.0f);
+            e += y * y;
+        }
+        return e;
+    };
+    int best = 0;
+    double bestE = -1.0;
+    for (int s0 = 90; s0 < 140; ++s0)
+    {
+        const double e = energyWithWindowAt (s0);
+        if (e > bestE)
+        {
+            bestE = e;
+            best = s0;
+        }
+    }
+    CAPTURE (best);
+    CHECK ((best == 122 || best == 123)); // a 2-sample window covering 123.5
+    CHECK ((NewtonLowpass::latencySamples() - 1) / 2 == 23);
+}
+
+TEST_CASE ("Voice: a reused idle voice does not replay the end of its previous note", "[lpf][newton-lpf][voice]")
+{
+    Voice voice;
+    voice.prepare (48000.0, 0x1234u);
+    SynthParams p;
+    p.osc1.level = 1.0f;
+    p.lpfCutoffHz = 20000.0f;
+    p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.005f };
+    voice.start (93, 1.0f, 1);
+    std::vector<float> y (24000, 0.0f);
+    voice.render (p, y.data(), 4800);
+    voice.release();
+    voice.render (p, y.data(), 24000);
+    REQUIRE (! voice.isActive());
+
+    voice.start (33, 1.0f, 2);
+    std::fill (y.begin(), y.end(), 0.0f);
+    voice.render (p, y.data(), 256);
+    double pre = 0.0;
+    for (int i = 0; i < NewtonLowpass::latencySamples() - 4; ++i)
+        pre = std::max (pre, (double) std::abs (y[(size_t) i]));
+    CAPTURE (pre); // was 0.454 (the old note) before the reset on start
+    CHECK (pre < 1e-3);
+}
+
+TEST_CASE ("Voice: the VCA gain is delayed with the LPF audio", "[lpf][newton-lpf][voice]")
+{
+    // The amp gain (here an LFO amp step 1 -> 0 at sample 2000) must act on the
+    // audio computed at that time, which leaves the LPF 47 samples later.
+    Voice voice;
+    voice.prepare (48000.0, 0x1234u);
+    SynthParams p;
+    p.osc1.level = 1.0f;
+    p.lpfCutoffHz = 20000.0f;
+    p.lfo.toAmp = true;
+    p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.1f };
+    std::vector<float> gain (4000), value (4000, 0.0f);
+    for (int i = 0; i < 4000; ++i)
+        gain[(size_t) i] = i < 2000 ? 1.0f : 0.0f;
+    LfoBlock lfo { value.data(), gain.data() };
+    voice.start (57, 1.0f, 1);
+    std::vector<float> y (4000, 0.0f);
+    voice.render (p, y.data(), 4000, lfo);
+    const int d = NewtonLowpass::latencySamples();
+    double before = 0.0, after = 0.0;
+    for (int i = 2000; i < 2000 + d; ++i)
+        before = std::max (before, (double) std::abs (y[(size_t) i]));
+    for (int i = 2000 + d; i < 4000; ++i)
+        after = std::max (after, (double) std::abs (y[(size_t) i]));
+    CAPTURE (before, after);
+    CHECK (before > 0.05); // the audio from before the step still plays
+    CHECK (after == 0.0);  // and stops exactly when its gain does
+}
+
+namespace
+{
+/** Voice output when an LFO step (value -1 -> +1 or +1 -> -1) at sample 2000
+    moves one filter's cutoff by 8 octaves; the gain path is left at 1. */
+std::vector<float> renderFilterStep (bool lpfRoute, double baseHz)
+{
+    Voice voice;
+    voice.prepare (48000.0, 0x1234u);
+    SynthParams p;
+    p.osc1.level = 1.0f;
+    p.lpfCutoffHz = lpfRoute ? (float) baseHz : 20000.0f;
+    p.hpfCutoffHz = lpfRoute ? 10.0f : (float) baseHz;
+    p.lfo.toLpf = lpfRoute;
+    p.lfo.toHpf = ! lpfRoute;
+    p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.1f };
+    std::vector<float> value (4000), gain (4000, 1.0f);
+    for (int i = 0; i < 4000; ++i) // LPF: closed then open; HPF: closed (high) then open (low)
+        value[(size_t) i] = (i < 2000) == lpfRoute ? -1.0f : 1.0f;
+    LfoBlock lfo { value.data(), gain.data() };
+    voice.start (57, 1.0f, 1);
+    std::vector<float> y (4000, 0.0f);
+    voice.render (p, y.data(), 4000, lfo);
+    return y;
+}
+
+double maxAbs (const std::vector<float>& y, int from, int to)
+{
+    double m = 0.0;
+    for (int i = from; i < to; ++i)
+        m = std::max (m, (double) std::abs (y[(size_t) i]));
+    return m;
+}
+} // namespace
+
+TEST_CASE ("Voice: LPF and HPF cutoff modulation act on the audio they were computed for", "[lpf][newton-lpf][voice]")
+{
+    // Opening a filter at sample 2000 must change the output only when the
+    // audio computed at 2000 leaves the LPF: 47 samples later. Without the
+    // control delays the change shows at ~2023 (LPF) or 2000 (HPF).
+    const int d = NewtonLowpass::latencySamples();
+    SECTION ("LPF: 18.75 Hz -> 4.8 kHz")
+    {
+        const auto y = renderFilterStep (true, 300.0);
+        const double closed = maxAbs (y, 2000, 2000 + d - 4), open = maxAbs (y, 2000 + d + 8, 2000 + d + 200);
+        CAPTURE (closed, open);
+        CHECK (closed < 0.1 * open);
+        CHECK (maxAbs (y, 2000 + d - 20, 2000 + d - 4) < 0.1 * open); // still closed just before
+    }
+    SECTION ("HPF: 20 kHz -> 78 Hz")
+    {
+        const auto y = renderFilterStep (false, 1250.0);
+        const double closed = maxAbs (y, 2000, 2000 + d - 4), open = maxAbs (y, 2000 + d + 8, 2000 + d + 200);
+        CAPTURE (closed, open);
+        CHECK (closed < 0.1 * open);
+    }
+}
+
+TEST_CASE ("Voice: output level at full resonance (baseline for the headroom work)", "[lpf][newton-lpf][voice]")
+{
+    // Simulated single-voice peak (velocity 1, osc 1 saw only): fc 1 kHz,
+    // res 0 -> 0.35, res 1 -> 0.75. Pinned so later level changes are
+    // deliberate; headroom is NOC-DSP-MIX-001 / VCA-001.
+    auto peakAt = [] (float res) {
+        Voice voice;
+        voice.prepare (48000.0, 0x1234u);
+        SynthParams p;
+        p.osc1.level = 1.0f;
+        p.lpfCutoffHz = 1000.0f;
+        p.lpfResonance = res;
+        p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.1f };
+        voice.start (57, 1.0f, 1);
+        std::vector<float> y (48000, 0.0f);
+        voice.render (p, y.data(), 48000);
+        return maxAbs (y, 4800, 48000);
+    };
+    const double p0 = peakAt (0.0f), p1 = peakAt (1.0f);
+    CAPTURE (p0, p1);
+    CHECK (p0 > 0.2);
+    CHECK (p0 < 0.4);
+    CHECK (p1 > 0.7);
+    CHECK (p1 < 1.0);
+}
+
+TEST_CASE ("Voice: the shortest release plays out to silence (delayed VCA gain)", "[lpf][newton-lpf][voice]")
+{
+    // The VCA gain is delayed 47 samples with the LPF audio, so the voice must
+    // keep rendering that long after the envelope ends; cutting it there left
+    // a step from 0.126 to 0 (a click) at the 0.5 ms release floor.
+    Voice voice;
+    voice.prepare (48000.0, 0x1234u);
+    SynthParams p;
+    p.osc1.level = 1.0f;
+    p.lpfCutoffHz = 20000.0f;
+    p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.0005f };
+    voice.start (57, 1.0f, 1);
+    std::vector<float> y (4800, 0.0f);
+    voice.render (p, y.data(), 4800);
+    voice.release();
+    std::vector<float> tail;
+    for (int b = 0; b < 100 && voice.isActive(); ++b)
+    {
+        float s = 0.0f;
+        voice.render (p, &s, 1);
+        tail.push_back (s);
+    }
+    REQUIRE (! voice.isActive());
+    REQUIRE (tail.size() > 8);
+    const double last = std::abs (tail.back());
+    double maxStep = 0.0;
+    for (size_t i = tail.size() - 8; i < tail.size(); ++i)
+        maxStep = std::max (maxStep, (double) std::abs (tail[i] - tail[i - 1]));
+    CAPTURE (tail.size(), last, maxStep);
+    CHECK (tail.size() >= (size_t) NewtonLowpass::latencySamples());
+    CHECK (last < 1e-3);
+    CHECK (maxStep < 1e-3);
 }

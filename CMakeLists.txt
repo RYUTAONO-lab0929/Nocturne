@@ -100,6 +100,7 @@ if(NOCTURNE_BUILD_TESTS)
         juce_add_console_app(nocturne_plugin_tests PRODUCT_NAME "nocturne_plugin_tests")
         target_sources(nocturne_plugin_tests PRIVATE
             tests/integration/test_plugin_state.cpp
+            tests/integration/test_plugin_latency.cpp
             tests/integration/test_plugin_clock.cpp
             tests/integration/test_plugin_fx.cpp
             src/plugin/PluginProcessor.cpp

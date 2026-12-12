@@ -17,7 +17,7 @@ Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFER
 | Sub octave (triangle, -1 oct Osc1) | D (OM p.21) | P0 | NOT_STARTED | |
 | White noise | D (OM p.21) | P0 | NOT_STARTED | |
 | Mixer (4 levels), overdrivable | D (OM p.21) | P0 | NOT_STARTED | Saturation curve U |
-| 4-pole resonant LPF, self-oscillating | D (OM p.22) | P0 | NOT_STARTED | |
+| 4-pole resonant LPF, self-oscillating | D (OM p.22) | P0 | DONE_BASELINE | Generic OTA 4-pole cascade, Newton-solved at 2x (NOC-DSP-LPF-002, docs/architecture/LPF_MODELS.md); topology and levels INFERRED, not calibrated (NOC-CAL-*) |
 | 2-pole resonant HPF | D (OM p.22) | P0 | NOT_STARTED | Self-osc U |
 | Filter order | U | P0 | NOT_STARTED | Default H1 HPF→LPF (SIGNAL_FLOW) |
 | Bipolar filter env amount per filter | D (OM p.23) | P0 | NOT_STARTED | |

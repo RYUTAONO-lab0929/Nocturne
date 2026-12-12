@@ -3,9 +3,12 @@
 // generator and parameter smoothers; nothing is shared between voices.
 #pragma once
 
+#include <array>
+
 #include "../core/DspMath.h"
 #include "../envelopes/AdsrEnvelope.h"
-#include "../filters/LadderLowpass.h"
+#include "../filters/LadderLowpass.h" // SvfHighpass
+#include "../filters/LpfModels.h"
 #include "../oscillators/VcoOscillator.h"
 #include "../vintage/SlopDrift.h"
 #include "../vintage/VintageSpread.h"
@@ -73,6 +76,8 @@ public:
     void reset() noexcept
     {
         lpf.reset();
+        controlsPrimed = false;
+        tailSamples = 0;
         hpf.reset();
         filterEnv.reset();
         ampEnv.reset();
@@ -82,6 +87,15 @@ public:
 
     void start (int midiNote, float vel, uint64_t timestamp) noexcept
     {
+        if (! isActive())
+        {
+            // An idle voice still holds the LPF resampler's history of its
+            // last note (the amp envelope comes after the filter): clear it so
+            // the new note does not start with ~1 ms of the old one. A steal of
+            // an active voice keeps it: that audio is continuous.
+            lpf.reset();
+            controlsPrimed = false;
+        }
         note = midiNote;
         velocity = clamp (vel, 0.0f, 1.0f);
         gate = true;
@@ -97,7 +111,9 @@ public:
         ampEnv.noteOff();
     }
 
-    bool isActive() const noexcept { return ampEnv.isActive(); }
+    /** Active while the amp envelope runs and for kLpfDelay samples after it
+        ends: the delayed VCA gain still holds the end of the release. */
+    bool isActive() const noexcept { return ampEnv.isActive() || tailSamples > 0; }
     bool isGateOn() const noexcept { return gate; }
     int getNote() const noexcept { return note; }
     uint64_t getStartTime() const noexcept { return startedAt; }
@@ -151,6 +167,10 @@ public:
         {
             const float fe = filterEnv.process();
             const float ae = ampEnv.process();
+            if (ampEnv.isActive())
+                tailSamples = kLpfDelay; // play out the delayed gain after the release ends
+            else if (tailSamples > 0)
+                --tailSamples;
             const float lvl1 = smooth[kLevel1].next(), lvl2 = smooth[kLevel2].next();
             const float sh1 = smooth[kShape1].next(), sh2 = smooth[kShape2].next();
             const float pw1 = smooth[kPw1].next(), pw2 = smooth[kPw2].next();
@@ -222,13 +242,12 @@ public:
             const double cutOct = keyOct + envAmt * kEnvOctaves * fe + lpfPm
                                   + (vSlop > 0.0f ? vintageSpread.cutoffOctaves (vSlop) : 0.0)
                                   + (lfo.value != nullptr && lr.toLpf ? kLfoFilterOctaves * lfoV : 0.0);
-            const double cutoff = std::exp2 (static_cast<double> (cutLog2) + cutOct);
-            float y = lpf.process (mix, cutoff, res);
+            const double lpLog2 = static_cast<double> (cutLog2) + cutOct;
             const double hpfLfo = lfo.value != nullptr && lr.toHpf ? kLfoFilterOctaves * lfoV : 0.0;
-            y = hpf.process (y, std::exp2 (static_cast<double> (hpLog2) + hpfPm + hpfLfo), hpRes);
+            const double hpLog2Mod = static_cast<double> (hpLog2) + hpfPm + hpfLfo;
+            float gain = ae * velocityGain();
             if (lfo.ampGain != nullptr && lr.toAmp)
-                y *= lfo.ampGain[i];
-
+                gain *= lfo.ampGain[i];
             if (vSlop > 0.0f)
             {
                 if (vSlop != cachedGainSlop) // pow() only while the knob is moving
@@ -236,9 +255,32 @@ public:
                     cachedGainSlop = vSlop;
                     cachedGain = static_cast<float> (vintageSpread.ampGain (vSlop));
                 }
-                y *= cachedGain;
+                gain *= cachedGain;
             }
-            out[i] += sanitize (y * ae * velocityGain());
+
+            // The LPF's half-band delays its audio: the core sees the input
+            // kLpfCoreDelay base samples late and its output is kLpfDelay late.
+            // Delay the controls to match, so modulation, the HPF and the VCA
+            // act on the audio they were computed for (NOC-DSP-LPF-002 part 2b).
+            if (! controlsPrimed)
+            {
+                lpCtl.fill ({ lpLog2, res });
+                lpCtlPrev = { lpLog2, res };
+                hpCtl.fill ({ hpLog2Mod, hpRes });
+                gainCtl.fill (0.0f); // silence before the note
+                controlsPrimed = true;
+            }
+            const LpControl lp23 = lpCtl.push ({ lpLog2, res });
+            // 23.5 samples. Tests resolve the alignment to about a sample (half
+            // a sample is ~1.7 deg at 440 Hz), so 23 vs 23.5 is not pinned.
+            const LpControl lpNow { 0.5 * (lp23.log2Hz + lpCtlPrev.log2Hz), 0.5f * (lp23.res + lpCtlPrev.res) };
+            lpCtlPrev = lp23;
+            const HpControl hpNow = hpCtl.push ({ hpLog2Mod, hpRes });
+            const float gainNow = gainCtl.push (gain);
+
+            float y = lpf.process (mix, std::exp2 (lpNow.log2Hz), lpNow.res);
+            y = hpf.process (y, std::exp2 (hpNow.log2Hz), hpNow.res);
+            out[i] += sanitize (y * gainNow);
         }
     }
 
@@ -263,16 +305,42 @@ private:
 
     float velocityGain() const noexcept { return 0.3f + 0.7f * velocity; }
 
+    /** Fixed-length delay for control values; push returns the value from N pushes ago. */
+    template <typename T, int N>
+    struct ControlDelay
+    {
+        std::array<T, N> buf {};
+        int pos = 0;
+        T push (T v) noexcept
+        {
+            const T outV = buf[(size_t) pos];
+            buf[(size_t) pos] = v;
+            pos = pos + 1 == N ? 0 : pos + 1;
+            return outV;
+        }
+        void fill (T v) noexcept { buf.fill (v); }
+    };
+    struct LpControl { double log2Hz = 0.0; float res = 0.0f; };
+    struct HpControl { double log2Hz = 0.0; float res = 0.0f; };
+    static constexpr int kLpfDelay = NewtonLowpass::latencySamples();      // 47: audio out
+    static constexpr int kLpfCoreDelay = (kLpfDelay - 1) / 2;              // 23 (+ 0.5): core input
+
     double sampleRate = 48000.0;
     VcoOscillator osc1, osc2;
     SubOscillator sub;
-    LadderLowpass lpf;
+    NewtonLowpass lpf; // NOC-DSP-LPF-002: Newton OTA cascade at 2x (docs/architecture/LPF_MODELS.md)
     SvfHighpass hpf;
     AdsrEnvelope filterEnv, ampEnv;
     Random noise;
     SlopDrift drift1, drift2;
     VintageSpread vintageSpread;
     float cachedGainSlop = -1.0f, cachedGain = 1.0f;
+    ControlDelay<LpControl, kLpfCoreDelay> lpCtl;
+    LpControl lpCtlPrev;
+    ControlDelay<HpControl, kLpfDelay> hpCtl;
+    ControlDelay<float, kLpfDelay> gainCtl;
+    bool controlsPrimed = false;
+    int tailSamples = 0;
     Smoother smooth[kNumSmooth];
     bool smoothersPrimed = false;
     double pendingSync = -1.0;
