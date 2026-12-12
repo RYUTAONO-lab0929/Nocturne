@@ -325,9 +325,26 @@ TEST_CASE ("The effects see the lowest held note (ring mod tracking context)", "
     CHECK (p.getLastFxClock().bpm > 0.0);
     juce::MidiBuffer off;
     off.addEvent (juce::MidiMessage::noteOff (1, 45), 0);
-    CHECK (block (off) == 52);
+    CHECK (block (off) == 45); // 45 was still held when this block began
+    CHECK (block ({}) == 52);
     juce::MidiBuffer allOff;
     allOff.addEvent (juce::MidiMessage::noteOff (1, 52), 0);
     allOff.addEvent (juce::MidiMessage::noteOff (1, 64), 0);
-    CHECK (block (allOff) == -1);
+    CHECK (block (allOff) == 52);
+    CHECK (block ({}) == -1);
+    // a note that starts and ends inside one block still counts
+    juce::MidiBuffer shortNote;
+    shortNote.addEvent (juce::MidiMessage::noteOn (1, 40, 0.8f), 10);
+    shortNote.addEvent (juce::MidiMessage::noteOff (1, 40), 200);
+    CHECK (block (shortNote) == 40);
+    CHECK (block ({}) == -1);
+    // lowest at any moment: 48 held, 36 played and released in the block -> 36
+    juce::MidiBuffer hold48;
+    hold48.addEvent (juce::MidiMessage::noteOn (1, 48, 0.8f), 0);
+    CHECK (block (hold48) == 48);
+    juce::MidiBuffer blip36;
+    blip36.addEvent (juce::MidiMessage::noteOn (1, 36, 0.8f), 50);
+    blip36.addEvent (juce::MidiMessage::noteOff (1, 36), 100);
+    CHECK (block (blip36) == 36);
+    CHECK (block ({}) == 48);
 }

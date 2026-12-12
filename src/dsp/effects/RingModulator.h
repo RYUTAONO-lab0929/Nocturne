@@ -9,9 +9,12 @@
 //   * tracking off (Param 2 < 0.5): carrier 10 Hz .. 5 kHz, exponential in
 //     Param 1.
 //   * tracking on: carrier = the lowest held note's frequency (A4 = 440 Hz,
-//     equal temperament) shifted by Param 1 over +/-2 octaves (0.5 = unison).
-//     With no note held it keeps the last tracked frequency, so release tails
-//     do not jump; before any note it uses the free frequency.
+//     equal temperament) shifted by Param 1 over +/-2 octaves (0.5 = unison),
+//     capped at 5 kHz like the free range (no oversampling: higher carriers
+//     would fold many sidebands back). With no note held it keeps the last
+//     held note, remembered whether tracking is on or off, so release tails do
+//     not jump; before any note it uses the free frequency. The note arrives
+//     once per block (lowest held at any moment of it).
 //   * the carrier glides in log-frequency over ~10 ms (no clicks on knob or
 //     note changes), starts at its target after a reset; both channels share
 //     one carrier. Clock Sync does not apply (research §3).
@@ -63,17 +66,14 @@ public:
     {
         if (! prepared)
             return;
-        double target = freeHz (p.param1);
-        if (tracking (p.param2))
+        if (c.lowestNote >= 0 && c.lowestNote <= 127) // remembered even while tracking is off
         {
-            if (c.lowestNote >= 0 && c.lowestNote <= 127)
-            {
-                lastNote = c.lowestNote;
-                haveNote = true;
-            }
-            if (haveNote)
-                target = trackedHz (lastNote, p.param1);
+            lastNote = c.lowestNote;
+            haveNote = true;
         }
+        double target = freeHz (p.param1);
+        if (tracking (p.param2) && haveNote)
+            target = std::min (trackedHz (lastNote, p.param1), kMaxHz);
         target = std::min (target, 0.45 * sr);
         const double targetLog = std::log2 (target);
         if (! primed)

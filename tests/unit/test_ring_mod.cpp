@@ -123,6 +123,11 @@ TEST_CASE ("Ring mod tracking: the carrier follows the lowest held note", "[fx][
         CHECK (rm.carrierHz() == Catch::Approx (300.0).epsilon (1e-6));
     }
     {
+        RingModulator rm; // tracking is capped at 5 kHz (note 127 two octaves up would be ~50 kHz)
+        run (rm, params (1.0f, 1.0f), 1000.0, held (127));
+        CHECK (rm.carrierHz() == Catch::Approx (5000.0).epsilon (1e-6));
+    }
+    {
         RingModulator rm; // a note number outside MIDI is ignored: free frequency
         run (rm, params (p1ForHz (300.0), 1.0f), 1000.0, held (999));
         CHECK (rm.carrierHz() == Catch::Approx (300.0).epsilon (1e-6));
@@ -142,6 +147,12 @@ TEST_CASE ("Ring mod tracking: the carrier follows the lowest held note", "[fx][
         for (int b = 0; b < 20; ++b)
             rm.process (l.data(), r.data(), 480, params (0.5f, 1.0f), held (-1));
         CHECK (rm.carrierHz() == Catch::Approx (110.0).epsilon (1e-6));
+        // the held note is remembered while tracking is off too: on(45), off(60), on again -> 60
+        rm.process (l.data(), r.data(), 480, params (0.5f, 0.0f), held (60));
+        rm.process (l.data(), r.data(), 480, params (0.5f, 0.0f), held (-1));
+        for (int b = 0; b < 20; ++b)
+            rm.process (l.data(), r.data(), 480, params (0.5f, 1.0f), held (-1));
+        CHECK (rm.carrierHz() == Catch::Approx (RingModulator::noteHz (60)).epsilon (1e-6));
         // ... and a reset forgets it
         rm.reset();
         rm.process (l.data(), r.data(), 480, params (p1ForHz (300.0), 1.0f), held (-1));
@@ -237,4 +248,29 @@ TEST_CASE ("Ring mod ignores Clock Sync; extremes finite and never louder than t
     rm.process (s.data(), s2.data(), 512, params (0.7f, 0.0f), {});
     for (float x : s)
         CHECK (x == 0.0f);
+}
+
+TEST_CASE ("Ring mod output follows the gliding carrier sample by sample (DC in -> carrier out)", "[fx][ring]")
+{
+    // With DC 1.0 in, the output is the carrier itself; rebuild it independently.
+    RingModulator rm;
+    rm.prepare (kSr, 480);
+    const float pA = p1ForHz (200.0), pB = p1ForHz (2000.0);
+    std::vector<float> l (960, 1.0f), r (960, 1.0f);
+    rm.process (l.data(), r.data(), 480, params (pA, 0.0f), {});
+    rm.process (l.data() + 480, r.data() + 480, 480, params (pB, 0.0f), {});
+    const double coeff = 1.0 - std::exp (-1.0 / (0.010 * kSr));
+    const double tA = std::log2 (RingModulator::freeHz (pA)), tB = std::log2 (RingModulator::freeHz (pB));
+    double logHz = tA, phase = 0.0, maxErr = 0.0;
+    for (int i = 0; i < 960; ++i)
+    {
+        const double target = i < 480 ? tA : tB;
+        logHz += coeff * (target - logHz);
+        maxErr = std::max (maxErr, std::abs ((double) l[(size_t) i] - std::sin (2.0 * kPiD * phase)));
+        phase += std::exp2 (logHz) / kSr;
+        phase -= std::floor (phase);
+    }
+    CHECK (maxErr < 1e-5);
+    CHECK (rm.carrierPhase() >= 0.0);
+    CHECK (rm.carrierPhase() < 1.0); // wrapped
 }

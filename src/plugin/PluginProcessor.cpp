@@ -81,6 +81,14 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     float* left = buffer.getWritePointer (0);
     float* right = numCh > 1 ? buffer.getWritePointer (1) : left;
 
+    // Lowest note held at any moment of this block (ring mod tracking): a
+    // note that starts and ends inside one block still counts.
+    int blockLowest = engine.lowestHeldNote();
+    auto noteLowest = [&blockLowest] (int n) {
+        if (n >= 0 && (blockLowest < 0 || n < blockLowest))
+            blockLowest = n;
+    };
+
     // Sample-accurate MIDI: render up to each event, then apply it.
     int pos = 0;
     for (const auto metadata : midi)
@@ -93,6 +101,7 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             pos = eventPos;
         }
         handleMidi (metadata.getMessage());
+        noteLowest (engine.lowestHeldNote());
         engine.setParams (snapshot.read (pitchBendSemis));
     }
     if (pos < numSamples)
@@ -102,7 +111,7 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     }
 
     // Effects after the voices. Off (and faded out) leaves the buffer untouched.
-    const dsp::fx::Clock fxClock { clock.getBpm(), engine.lowestHeldNote() };
+    const dsp::fx::Clock fxClock { clock.getBpm(), blockLowest };
     lastFxClock = fxClock;
     if (right != left)
         effects.process (left, right, numSamples, fxClock);

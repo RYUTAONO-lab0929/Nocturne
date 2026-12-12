@@ -45,7 +45,8 @@ public:
     const dsp::HostClock& getClock() const noexcept { return clock; }
     const dsp::SynthEngine& getEngine() const noexcept { return engine; }
     const dsp::fx::EffectsChain& getEffects() const noexcept { return effects; }
-    /** The context the effects got in the last processBlock (tests, metering). */
+    /** The context the effects got in the last processBlock. Tests only: it is
+        written on the audio thread without synchronisation. */
     const dsp::fx::Clock& getLastFxClock() const noexcept { return lastFxClock; }
     /** Supplies the effect algorithms (and test stand-ins); used by the next prepareToPlay(). */
     void setEffectFactory (dsp::fx::Factory f) { fxFactory = std::move (f); }
