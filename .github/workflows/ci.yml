@@ -51,6 +51,11 @@ jobs:
             file "$b"
             lipo -archs "$b" | grep -qx arm64 || { echo "::error::$b is not arm64-only"; exit 1; }
           done
+      - name: Bundle signatures (ad-hoc, strict verify)
+        run: |
+          for b in VST3/Nocturne.vst3 AU/Nocturne.component Standalone/Nocturne.app; do
+            codesign --verify --deep --strict --verbose=2 "build/release/Nocturne_artefacts/Release/$b"
+          done
       - name: pluginval (strictness 10, headless)
         env:
           GH_TOKEN: ${{ github.token }}
