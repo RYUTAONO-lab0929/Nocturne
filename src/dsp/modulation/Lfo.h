@@ -7,7 +7,7 @@
 // INFERRED: single global LFO (fits the "unless other notes are held" rule),
 // shape order = manual order, rate range 0.05-500 Hz (UNVERIFIED on hardware).
 // Clock sync (OM p.35): processSynced() takes the phase from the musical clock.
-// Not yet: random-at-max-rate white noise.
+// Hidden noise (OM p.34-35): Random with Freq fully clockwise -> processNoise().
 #pragma once
 
 #include "../core/DspMath.h"
@@ -65,6 +65,10 @@ public:
         phase = clockPhase;
         return valueAt (shape, phase);
     }
+
+    /** Hidden noise: a fresh uniform -1..1 value every sample (white noise). The
+        phase does not move; leaving noise mode continues the cycle where it was. */
+    float processNoise() noexcept { return held = static_cast<float> (rng.nextBipolar()); }
 
     double getPhase() const noexcept { return phase; }
 
