@@ -103,7 +103,7 @@ TEST_CASE ("NewtonLowpass: harmonics above the base Nyquist no longer alias", "[
 {
     // 3 x 7 kHz into a wide-open filter. The tanh stages make odd harmonics;
     // 35 kHz folds to 13 kHz and 49 kHz to 1 kHz at 48 kHz.
-    // Simulated, relative to the fundamental: 1x -67.0 / -83.4 dB, 2x -135.4 / -120.6 dB.
+    // Simulated, relative to the fundamental: 1x -67.0 / -83.4 dB, 2x -136.1 / -120.6 dB.
     auto aliases = [] (auto& f) {
         f.prepare (48000.0);
         std::vector<double> y (48000);
