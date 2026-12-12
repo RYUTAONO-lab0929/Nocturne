@@ -21,11 +21,11 @@ Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFER
 | 2-pole resonant HPF | D (OM p.22) | P0 | NOT_STARTED | Self-osc U |
 | Filter order | U | P0 | NOT_STARTED | Default H1 HPF→LPF (SIGNAL_FLOW) |
 | Bipolar filter env amount per filter | D (OM p.23) | P0 | NOT_STARTED | |
-| Filter velocity on/off per filter | D (OM p.23) | P0 | NOT_STARTED | |
+| Filter velocity on/off per filter | D (OM p.23) | P0 | PARTIAL | LPF Velocity done (scales LPF env amount by velocity, curve INFERRED, docs/architecture/VCA.md); HPF Velocity waits for the HPF env amount |
 | Filter key tracking off/half/full | D (OM p.23) | P0 | NOT_STARTED | |
 | Filter ADSR (shared) | D (OM p.24) | P0 | NOT_STARTED | Time ranges U |
 | Filter env "response" Poly Mod trick | D procedure / U mechanism (OM p.25-26) | P2 | NOT_STARTED | Emerges from independent paths (ENVELOPE_MODEL E1) |
-| Amp ADSR + Env Amount + velocity | D (OM p.26-28) | P0 | NOT_STARTED | |
+| Amp ADSR + Env Amount + velocity | D (OM p.26-28) | P0 | DONE_BASELINE | Env Amount linear, velocity curve 0.3 + 0.7 v (INFERRED, docs/architecture/VCA.md); output-stage headroom open (#20) |
 | LFO 5 shapes + hidden noise | D (OM p.34-35) | P0 | DONE_BASELINE | Rate range U; noise only at Freq 254, uniform level (I, MODULATION_MODEL.md §1.0) |
 | LFO destinations (6) + Initial Amt | D (OM p.35) | P0 | DONE_BASELINE | test "LFO reaches each destination with the right effect" |
 | LFO sync to clock | D (OM p.35) | P1 | DONE_BASELINE | Phase locked to host PPQ (120 BPM internal clock without host); 19 divisions INFERRED (MODULATION_MODEL.md §1.1); no key reset while synced (I) |

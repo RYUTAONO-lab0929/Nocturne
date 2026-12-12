@@ -78,7 +78,8 @@ ParameterSnapshot::ParameterSnapshot (juce::AudioProcessorValueTreeState& s)
       o2Low (raw (s, pid::osc2LowFreq)), o2Key (raw (s, pid::osc2Keyboard)), lfoSync (raw (s, pid::lfoSync)),
       fxOn (raw (s, pid::fxOn)),
       fxA { raw (s, pid::fxAType), raw (s, pid::fxAMix), raw (s, pid::fxAParam1), raw (s, pid::fxAParam2), raw (s, pid::fxASync) },
-      fxB { raw (s, pid::fxBType), raw (s, pid::fxBMix), raw (s, pid::fxBParam1), raw (s, pid::fxBParam2), raw (s, pid::fxBSync) }
+      fxB { raw (s, pid::fxBType), raw (s, pid::fxBMix), raw (s, pid::fxBParam1), raw (s, pid::fxBParam2), raw (s, pid::fxBSync) },
+      ampAmt (raw (s, pid::aenvAmount)), ampVel (raw (s, pid::aenvVelocity)), lpfVel (raw (s, pid::lpfVelocity))
 {
 }
 
@@ -124,6 +125,9 @@ dsp::SynthParams ParameterSnapshot::read (float pitchBendSemis) const noexcept
     h.lfoLpf = on (lfoLpf);
     h.lfoHpf = on (lfoHpf);
     h.lfoSync = on (lfoSync);
+    h.ampEnvAmount = ampAmt->load();
+    h.ampVelocity = on (ampVel);
+    h.lpfVelocity = on (lpfVel);
     return hw::toSynthParams (h, pitchBendSemis);
 }
 

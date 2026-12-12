@@ -98,6 +98,7 @@ public:
         }
         note = midiNote;
         velocity = clamp (vel, 0.0f, 1.0f);
+        velocityChanged = true;
         gate = true;
         startedAt = timestamp;
         filterEnv.noteOn();
@@ -179,6 +180,8 @@ public:
             const float res = smooth[kRes].next();
             const float hpLog2 = smooth[kHpfLog2].next(), hpRes = smooth[kHpfRes].next();
             const float envAmt = smooth[kEnvAmt].next();
+            const float ampAmt = smooth[kAmpAmt].next(), ampVel = smooth[kAmpVel].next();
+            const float lpfVel = smooth[kLpfVel].next(); // LPF Velocity scales only the env amount (OM p.23)
             const float pmEnv = smooth[kPmEnv].next(), pmOsc2 = smooth[kPmOsc2].next();
 
             // Slop: slow per-oscillator drift. Always advanced (keeps the process
@@ -239,13 +242,13 @@ public:
             // this with a justified mixer model.
             mix *= 0.5f;
 
-            const double cutOct = keyOct + envAmt * kEnvOctaves * fe + lpfPm
+            const double cutOct = keyOct + envAmt * lpfVel * kEnvOctaves * fe + lpfPm
                                   + (vSlop > 0.0f ? vintageSpread.cutoffOctaves (vSlop) : 0.0)
                                   + (lfo.value != nullptr && lr.toLpf ? kLfoFilterOctaves * lfoV : 0.0);
             const double lpLog2 = static_cast<double> (cutLog2) + cutOct;
             const double hpfLfo = lfo.value != nullptr && lr.toHpf ? kLfoFilterOctaves * lfoV : 0.0;
             const double hpLog2Mod = static_cast<double> (hpLog2) + hpfPm + hpfLfo;
-            float gain = ae * velocityGain();
+            float gain = ae * ampAmt * ampVel; // VCA: amp env x Amp Env Amount x velocity (if on)
             if (lfo.ampGain != nullptr && lr.toAmp)
                 gain *= lfo.ampGain[i];
             if (vSlop > 0.0f)
@@ -285,7 +288,7 @@ public:
     }
 
 private:
-    enum SmoothIndex { kLevel1, kLevel2, kShape1, kShape2, kPw1, kPw2, kSub, kNoise, kCutoffLog2, kRes, kHpfLog2, kHpfRes, kEnvAmt, kPmEnv, kPmOsc2, kSlop, kNumSmooth };
+    enum SmoothIndex { kLevel1, kLevel2, kShape1, kShape2, kPw1, kPw2, kSub, kNoise, kCutoffLog2, kRes, kHpfLog2, kHpfRes, kEnvAmt, kPmEnv, kPmOsc2, kSlop, kAmpAmt, kAmpVel, kLpfVel, kNumSmooth };
 
     void setSmootherTargets (const SynthParams& p) noexcept
     {
@@ -293,12 +296,20 @@ private:
                                       p.osc2.pulseWidth, p.subLevel, p.noiseLevel,
                                       static_cast<float> (std::log2 (std::max (p.lpfCutoffHz, 1.0f))), p.lpfResonance,
                                       static_cast<float> (std::log2 (std::max (p.hpfCutoffHz, 1.0f))), p.hpfResonance,
-                                      p.lpfEnvAmount, p.polyMod.filterEnvAmount, p.polyMod.osc2Amount, p.slop };
+                                      p.lpfEnvAmount, p.polyMod.filterEnvAmount, p.polyMod.osc2Amount, p.slop,
+                                      p.ampEnvAmount, p.ampVelocity ? velocityGain() : 1.0f,
+                                      p.lpfVelocity ? velocity : 1.0f };
         for (int i = 0; i < kNumSmooth; ++i)
         {
             smooth[i].setTarget (t[i]);
             if (! smoothersPrimed)
                 smooth[i].snap (t[i]);
+        }
+        if (velocityChanged) // a new note's velocity applies at once, as before; switch changes glide
+        {
+            smooth[kAmpVel].snap (t[kAmpVel]);
+            smooth[kLpfVel].snap (t[kLpfVel]);
+            velocityChanged = false;
         }
         smoothersPrimed = true;
     }
@@ -346,6 +357,7 @@ private:
     double pendingSync = -1.0;
     int note = -1;
     float velocity = 0.0f;
+    bool velocityChanged = false;
     bool gate = false;
     uint64_t startedAt = 0;
 };

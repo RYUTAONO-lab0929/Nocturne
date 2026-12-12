@@ -158,3 +158,27 @@ TEST_CASE ("Plug-in ignores malformed session data without crashing", "[plugin][
     CHECK (value (p, pid::slop) == 0.0f);
     CHECK (value (p, pid::subLevel) == Catch::Approx (64.0f));
 }
+
+TEST_CASE ("Plug-in passes Amp Env Amount, Amp Velocity and LPF Velocity to the engine", "[plugin][state][vca]")
+{
+    // NOC-DSP-VCA-001: the parameter tree -> ParameterSnapshot -> SynthParams path.
+    JuceSession session;
+    NocturneProcessor p;
+    ParameterSnapshot snap (p.getState());
+    auto set = [&] (const char* id, float v) {
+        auto* param = p.getState().getParameter (id);
+        REQUIRE (param != nullptr);
+        param->setValueNotifyingHost (param->convertTo0to1 (v));
+    };
+    const auto defaults = snap.read (0.0f);
+    CHECK (defaults.ampEnvAmount == 1.0f);
+    CHECK (defaults.ampVelocity);
+    CHECK (! defaults.lpfVelocity);
+    set (pid::aenvAmount, 63.5f);
+    set (pid::aenvVelocity, 0.0f);
+    set (pid::lpfVelocity, 1.0f);
+    const auto changed = snap.read (0.0f);
+    CHECK (changed.ampEnvAmount == Catch::Approx (0.5f).margin (1e-3));
+    CHECK (! changed.ampVelocity);
+    CHECK (changed.lpfVelocity);
+}

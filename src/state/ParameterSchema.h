@@ -72,6 +72,9 @@ inline constexpr const char* osc2Keyboard = "osc2_keyboard";
 inline constexpr const char* lfoSync = "lfo_sync"; // NOC-MOD-LFO-001 sync (OM p.35, NRPN 91)
 // NOC-FX-001 effects (OM p.28-33, NRPN 119-135), appended
 inline constexpr const char* fxOn = "fx_on";
+inline constexpr const char* aenvAmount = "aenv_amount";     // NOC-DSP-VCA-001 (OM p.28)
+inline constexpr const char* aenvVelocity = "aenv_velocity"; // NOC-DSP-VCA-001 (OM p.28)
+inline constexpr const char* lpfVelocity = "lpf_velocity";   // NOC-DSP-VCA-001 (OM p.23)
 inline constexpr const char* fxAType = "fx_a_type";
 inline constexpr const char* fxAMix = "fx_a_mix";
 inline constexpr const char* fxAParam1 = "fx_a_param1";
@@ -187,6 +190,9 @@ inline constexpr ParamSpec kParams[] = {
     { pid::fxBParam1, "Effect B Param 1", 0, 255, Kind::continuous, nullptr, NOCTURNE_FIELD (fxB.param1) },
     { pid::fxBParam2, "Effect B Param 2", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (fxB.param2) },
     { pid::fxBSync, "Effect B Clock Sync", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (fxB.sync) },
+    { pid::aenvAmount, "Amp Env Amount", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (ampEnvAmount) },
+    { pid::aenvVelocity, "Amp Velocity", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (ampVelocity) },
+    { pid::lpfVelocity, "LPF Velocity", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (lpfVelocity) },
 };
 #undef NOCTURNE_FIELD
 
