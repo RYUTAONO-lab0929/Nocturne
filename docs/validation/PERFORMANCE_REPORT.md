@@ -33,8 +33,30 @@ CPU = thread CPU time (`CLOCK_THREAD_CPUTIME_ID`, 42 ns resolution measured by t
 - Cost ≈ 0.1 µs per voice-sample, linear in sample rate (192 kHz worst-case p99 ≈ 14 %).
 - In this run wall-clock and thread-CPU columns agree closely (no scheduling outliers). An earlier, unarchived run under heavy load (load ≈ 12, parallel build) showed wall maxima of ~1.9 ms while thread-CPU maxima stayed ≈ 0.15 ms; that observation motivated recording both clocks but is not part of the evidence here.
 
+## After NOC-DSP-LPF-002 part 2b (Newton LPF at 2x in every voice)
+Same machine and scenario, build of branch `feature/22-newton-in-voice` (base c7cbe4d, Slop merged but not in the scenario), load average ≈ 3.6. Raw results: [`bench/2026-12-12-apple-m2-newton-lpf/`](bench/2026-12-12-apple-m2-newton-lpf/).
+
+| mode | sample rate | block | budget µs | CPU p50 | CPU p99 | CPU max | wall p99 | wall max |
+|---|---|---|---|---|---|---|---|---|
+| typical | 48000 | 128 | 2667 | 325.2 (12.2%) | 363.8 (13.6%) | 442.1 (16.6%) | 363.7 (13.6%) | 483.1 (18.1%) |
+| worst | 44100 | 32 | 726 | 82.9 (11.4%) | 106.5 (14.7%) | 179.1 (24.7%) | 106.4 (14.7%) | 184.9 (25.5%) |
+| worst | 44100 | 128 | 2902 | 337.0 (11.6%) | 397.8 (13.7%) | 549.2 (18.9%) | 405.7 (14.0%) | 2117 (72.9%) |
+| worst | 44100 | 512 | 11610 | 1363 (11.7%) | 1471 (12.7%) | 1759 (15.2%) | 1473 (12.7%) | 1790 (15.4%) |
+| worst | 48000 | 32 | 667 | 83.9 (12.6%) | 107.2 (16.1%) | 129.8 (19.5%) | 107.3 (16.1%) | 154.8 (23.2%) |
+| worst | 48000 | 128 | 2667 | 337.2 (12.6%) | 382.7 (14.4%) | 430.7 (16.2%) | 382.5 (14.3%) | 433.4 (16.3%) |
+| worst | 48000 | 512 | 10667 | 1364 (12.8%) | 1483 (13.9%) | 1667 (15.6%) | 1486 (13.9%) | 1772 (16.6%) |
+| worst | 96000 | 32 | 333 | 83.8 (25.2%) | 102.9 (30.9%) | 137.7 (41.3%) | 102.9 (30.9%) | 1347 (404.0%) |
+| worst | 96000 | 128 | 1333 | 334.5 (25.1%) | 383.5 (28.8%) | 425.0 (31.9%) | 383.4 (28.8%) | 442.5 (33.2%) |
+| worst | 96000 | 512 | 5333 | 1353 (25.4%) | 1458 (27.3%) | 1639 (30.7%) | 1458 (27.3%) | 1639 (30.7%) |
+| worst | 192000 | 32 | 167 | 82.5 (49.5%) | 100.3 (60.2%) | 147.4 (88.5%) | 100.2 (60.1%) | 172.9 (103.7%) |
+| worst | 192000 | 128 | 667 | 330.6 (49.6%) | 370.8 (55.6%) | 658.8 (98.8%) | 370.9 (55.6%) | 1290 (193.5%) |
+| worst | 192000 | 512 | 2667 | 1335 (50.1%) | 1430 (53.6%) | 1627 (61.0%) | 1430 (53.6%) | 1627 (61.0%) |
+
+- 48 kHz / 128 worst-case p99 goes from 3.6 % to about 14 % of the buffer: the target (≤ 50 %) is still met. The filter is now most of the engine's cost (about 310 ns per voice-sample, `tools/analysis/lpf_compare`).
+- Cost stays linear in sample rate (the filter always runs at 2x the host rate), so 192 kHz worst-case p99 is above half the buffer; 192 kHz has no target in MASTER_PLAN, but a quality mode (NOC-DSP-OSC-006, #24) or profiling (NOC-PERF-001) should address it.
+
 ## Not yet measured
-- Apple **M1** (target hardware), an idle machine, plug-in processBlock overhead inside a DAW, effects, oversampling, Slop/Vintage, GUI open.
+- Apple **M1** (target hardware), an idle machine, plug-in processBlock overhead inside a DAW, effects, oscillator oversampling, Slop/Vintage, GUI open.
 - Profiling (hot spots) — required before any optimisation (MASTER_PLAN §7).
 
 ## Reproduce

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "dsp/filters/LpfModels.h"
+#include "dsp/voices/Voice.h"
 
 using namespace nocturne::dsp;
 
@@ -259,4 +260,53 @@ TEST_CASE ("NewtonLowpass: audio-rate cutoff modulation stays finite with no fal
         CHECK (finite);
         CHECK (f.getFallbacks() == 0);
     }
+}
+
+TEST_CASE ("NewtonLowpass: linear-phase pre-ringing before an onset stays below 1e-3", "[lpf][newton-lpf]")
+{
+    // A step (a saw starting) rings ahead of itself by up to the latency.
+    // simulated: 5.6e-4 of a raw step here; 7.2e-4 absolute for a voice saw onset.
+    NewtonLowpass f;
+    f.prepare (48000.0);
+    std::vector<float> y (200);
+    for (size_t i = 0; i < y.size(); ++i)
+        y[i] = f.process (i >= 100 ? 0.5f : 0.0f, 20000.0, 0.0f);
+    double pre = 0.0;
+    for (size_t i = 0; i < 100 + (size_t) NewtonLowpass::latencySamples() - 4; ++i)
+        pre = std::max (pre, (double) std::abs (y[i]));
+    CAPTURE (pre);
+    CHECK (pre / 0.5 < 1e-3); // relative to the step
+}
+
+TEST_CASE ("Voice: the LPF self-oscillates at 0.851 x the cutoff (Newton model in the voice)", "[lpf][newton-lpf][voice]")
+{
+    // A near-silent oscillator kicks the filter; at res 1 the output is the
+    // self-oscillation. The baseline LadderLowpass oscillated at fc (1.000).
+    Voice voice;
+    voice.prepare (48000.0, 0x1234u);
+    SynthParams p;
+    p.osc1.level = 0.001f;
+    p.osc2.level = 0.0f;
+    p.lpfCutoffHz = 2000.0f;
+    p.lpfResonance = 1.0f;
+    p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.1f };
+    voice.start (45, 1.0f, 1); // 110 Hz, far from the oscillation
+    std::vector<float> y (96000, 0.0f);
+    voice.render (p, y.data(), 96000);
+    std::vector<double> tail (y.begin() + 48000, y.end());
+    double first = -1.0, last = -1.0;
+    int count = 0;
+    for (size_t i = 1; i < tail.size(); ++i)
+        if (tail[i - 1] < 0.0 && tail[i] >= 0.0)
+        {
+            const double t = (double) (i - 1) + tail[i - 1] / (tail[i - 1] - tail[i]);
+            if (first < 0.0)
+                first = t;
+            last = t;
+            ++count;
+        }
+    const double ratio = (count - 1) * 48000.0 / (last - first) / 2000.0;
+    CAPTURE (ratio);
+    CHECK (ratio > 0.84);
+    CHECK (ratio < 0.86);
 }

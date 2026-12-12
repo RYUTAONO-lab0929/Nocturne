@@ -4,7 +4,7 @@ Status:
 
 - **Part 1 (merged, #119):** the three candidates and the comparison.
 - **Part 2a:** `NewtonLowpass`, the selected model at 2× oversampling (see "Part 2a" at the end of this doc).
-- **Part 2b:** puts it into the voice, replacing `LadderLowpass`.
+- **Part 2b:** puts it into the voice, replacing `LadderLowpass` (see "Part 2b" at the end). `LadderLowpass.h` now only provides the HPF and the baseline kept for comparison.
 
 None of the candidates is claimed to be the Prophet-6 filter. All three are the same generic textbook structure. It was chosen because [docs/research/FILTER_MODEL.md](../research/FILTER_MODEL.md) records the topology as a 4-pole cascade with global negative feedback, in the Prophet-5 lineage (INFERRED, not a circuit trace). Calibration against hardware is NOC-CAL-*.
 
@@ -184,3 +184,23 @@ The latency is exactly 47 base-rate samples: 1.07 ms at 44.1 kHz, 0.98 ms at 48 
 - Mixing the filtered signal with any path that is not delayed would comb-filter. That includes a dry, bypass or parallel path. The HPF is in series, so it is not affected.
 - Part 2b should check the effect on fast attacks and envelope sweeps, and decide whether the plug-in reports the latency to the host.
 - The alternatives with lower latency are a minimum-phase FIR half-band or an IIR polyphase all-pass half-band. Both have a nonlinear phase response.
+
+## Part 2b: in the voice
+
+`Voice` now uses `NewtonLowpass`. What changed, from simulation and the engine benchmark (none of it MEASURED):
+
+**Latency is reported to the host.** All voice audio passes through the LPF, so the whole instrument output is late by exactly 47 samples at any host rate. `prepareToPlay` reports it with `setLatencySamples`, so hosts with delay compensation line the notes up. A plug-in test checks the value at 44.1, 48 and 96 kHz, and checks that a note's first audible sample arrives at sample 48.
+
+**Modulation timing.** The filter's cutoff modulation is not delayed, and neither is the amp envelope, which comes after the filter. The envelopes, LFO and Poly Mod therefore act 47 samples (about 1 ms at 48 kHz) early relative to the audio they shape. With the fastest amp attack, the start of the envelope meets the half-band's pre-ringing rather than the note. The pre-ringing stays below 1e-3 of the step: 7.2e-4 absolute for a full-level saw onset, which is −63 dB, and its energy sits near the Nyquist (tested). Delaying the control signals to match, or a low-latency half-band, can be revisited if listening tests find this audible. Two existing voice tests had their measurement windows adjusted for these effects (see the PR).
+
+**Level.** Below full resonance the voice output is unchanged: a saw at fc 1 kHz has the same level with res 0 and 0.9. At res 1 the self-oscillation is about twice as loud as the baseline's, because the baseline's soft clip on the summing node limited it to about 0.28. Engine output, peak / rms:
+
+| Patch | Before | After |
+|---|---|---|
+| saw, fc 1 kHz, res 1 | 0.45 / 0.19 | 0.84 / 0.45 |
+| all sources, fc 500 Hz, res 1 | 0.46 / 0.17 | 1.06 / 0.44 |
+| Osc 2 → LPF at audio rate, res 1 | 0.74 / 0.27 | 1.61 / 0.70 |
+
+Audio-rate cutoff FM at full resonance pumps the filter harder still. A grid of extreme settings peaks at 6.66, against 3.63 for the baseline. The extreme-Poly-Mod stress test's bound was raised from 4 to 8 to match: the test checks that the output stays bounded, and 8 still catches blow-ups. Output level and headroom are owned by NOC-DSP-MIX-001 (#19) and NOC-DSP-VCA-001 (#20).
+
+**CPU.** At 48 kHz / 128 / 6 voices, worst-case p99 goes from 3.6 % to about 14 % of the buffer (`docs/validation/PERFORMANCE_REPORT.md`). That is still well inside the 50 % target. The cost grows linearly with the sample rate, and at 192 kHz it reaches about 55 % at p99. That has no MASTER_PLAN target, but a per-rate or per-quality factor belongs to NOC-DSP-OSC-006 (#24). For example, the filter could run at 1× from 88.2 kHz up, where the 1× model already tracks pitch to about 12 kHz.

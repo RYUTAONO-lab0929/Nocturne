@@ -5,7 +5,8 @@
 
 #include "../core/DspMath.h"
 #include "../envelopes/AdsrEnvelope.h"
-#include "../filters/LadderLowpass.h"
+#include "../filters/LadderLowpass.h" // SvfHighpass
+#include "../filters/LpfModels.h"
 #include "../oscillators/VcoOscillator.h"
 #include "../vintage/SlopDrift.h"
 #include "../vintage/VintageSpread.h"
@@ -266,7 +267,7 @@ private:
     double sampleRate = 48000.0;
     VcoOscillator osc1, osc2;
     SubOscillator sub;
-    LadderLowpass lpf;
+    NewtonLowpass lpf; // NOC-DSP-LPF-002: Newton OTA cascade at 2x (docs/architecture/LPF_MODELS.md)
     SvfHighpass hpf;
     AdsrEnvelope filterEnv, ampEnv;
     Random noise;
