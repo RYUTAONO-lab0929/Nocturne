@@ -50,6 +50,21 @@ public:
     static constexpr float kLfoPwUnits = 0.45f;      // PW 1+2: +-0.45 duty cycle
     static constexpr double kLfoFilterOctaves = 4.0; // LPF / HPF cutoff: +-4 octaves
 
+    /** Series order of the two filters (NOC-DSP-HPF-002, U-FLT-5). The
+        hardware order is UNVERIFIED; the default is hypothesis H1, HPF -> LPF
+        (docs/specs/SIGNAL_FLOW.md). An internal switch, not a panel control. */
+    enum class FilterOrder { hpfThenLpf, lpfThenHpf };
+    static constexpr FilterOrder kDefaultFilterOrder = FilterOrder::hpfThenLpf;
+
+    /** Takes effect at once; call it before prepare() or while the voice is idle
+        (it resets the HPF and re-primes the control delays). */
+    void setFilterOrder (FilterOrder o) noexcept
+    {
+        filterOrder = o;
+        configureFilterOrder();
+    }
+    FilterOrder getFilterOrder() const noexcept { return filterOrder; }
+
     void prepare (double sr, uint32_t seed) noexcept
     {
         sampleRate = sr;
@@ -61,11 +76,9 @@ public:
         // Control delays follow the LPF's latency at this rate (47 at 2x, 0 at 1x).
         lpfDelay = lpf.latency();
         lpCtl.setLength ((lpfDelay - 1) / 2 > 0 ? (lpfDelay - 1) / 2 : 0);
-        hpCtl.setLength (lpfDelay);
         gainCtl.setLength (lpfDelay);
-        controlsPrimed = false;
         tailSamples = 0;
-        hpf.prepare (sr);
+        configureFilterOrder(); // the HPF's rate and control delay
         filterEnv.prepare (sr);
         ampEnv.prepare (sr);
         noise.seed (seed);
@@ -312,6 +325,7 @@ public:
                 lpCtl.fill ({ lpLog2, res });
                 lpCtlPrev = { lpLog2, res };
                 hpCtl.fill ({ hpLog2Mod, hpRes });
+                hpCtlPrev = { hpLog2Mod, hpRes };
                 gainCtl.fill (0.0f); // silence before the note
                 controlsPrimed = true;
             }
@@ -324,22 +338,41 @@ public:
                 lpNow = { 0.5 * (lp23.log2Hz + lpCtlPrev.log2Hz), 0.5f * (lp23.res + lpCtlPrev.res) };
                 lpCtlPrev = lp23;
             }
-            const HpControl hpNow = hpCtl.push ({ hpLog2Mod, hpRes });
+            HpControl hpNow = hpCtl.push ({ hpLog2Mod, hpRes });
+            if (hpfFirst() && lpfDelay > 0)
+            {
+                // Before the LPF the HPF acts on the LPF core's input, 23.5
+                // samples late: the same alignment as the LPF's controls.
+                const HpControl hp23 = hpNow;
+                hpNow = { 0.5 * (hp23.log2Hz + hpCtlPrev.log2Hz), 0.5f * (hp23.res + hpCtlPrev.res) };
+                hpCtlPrev = hp23;
+            }
             const float gainNow = gainCtl.push (gain);
 
-            const auto stage = [] (double v) noexcept { return mixer::shape (v); };
             const double lpHz = std::exp2 (lpNow.log2Hz);
-            float y;
-            if (oscFactor == 1)
-                y = lpf.process (mix, lpHz, lpNow.res, stage);
-            else if (oscFactor == 2) // oscillators at the LPF core's 2x rate: no upsampler
-                y = lpf.processAtCoreRate (mixHi[0], mixHi[1], lpHz, lpNow.res, stage);
-            else // 4x: band-limited and decimated to 2x here, with the same latency
-            {
+            const double hpHz = std::exp2 (hpNow.log2Hz);
+            const auto runLpf = [&] (auto&& stage) noexcept {
+                if (oscFactor == 1)
+                    return lpf.process (mix, lpHz, lpNow.res, stage);
+                if (oscFactor == 2) // oscillators at the LPF core's 2x rate: no upsampler
+                    return lpf.processAtCoreRate (mixHi[0], mixHi[1], lpHz, lpNow.res, stage);
+                // 4x: band-limited and decimated to 2x here, with the same latency
                 const auto two = band4.process (mixHi[0], mixHi[1], mixHi[2], mixHi[3]);
-                y = lpf.processAtCoreRate<false> (two[0], two[1], lpHz, lpNow.res, stage);
+                return lpf.processAtCoreRate<false> (two[0], two[1], lpHz, lpNow.res, stage);
+            };
+            float y;
+            if (hpfFirst())
+            {
+                // H1: mixer summing stage -> HPF -> LPF core, all at the core rate.
+                // The cutoff clamp stays at the base rate's 0.45 fs.
+                const auto hc = hpf.coeffs (hpHz, hpNow.res, 0.45 * sampleRate);
+                y = runLpf ([&] (double v) noexcept { return hpf.step (mixer::shape (v), hc); });
             }
-            y = hpf.process (y, std::exp2 (hpNow.log2Hz), hpNow.res);
+            else
+            {
+                y = runLpf ([] (double v) noexcept { return mixer::shape (v); });
+                y = hpf.process (y, hpHz, hpNow.res);
+            }
             out[i] += sanitize (y * gainNow);
         }
     }
@@ -369,6 +402,19 @@ public:
 
 private:
     static constexpr int kMaxOscFactor = 4;
+
+    bool hpfFirst() const noexcept { return filterOrder == FilterOrder::hpfThenLpf; }
+
+    /** Before the LPF the HPF runs at the LPF core's rate with the LPF's
+        control delay (23 + 0.5); after it, at the base rate with the full
+        latency (47). */
+    void configureFilterOrder() noexcept
+    {
+        const bool first = hpfFirst();
+        hpf.prepare (first && lpf.isOversampled() ? 2.0 * sampleRate : sampleRate);
+        hpCtl.setLength (first ? ((lpfDelay - 1) / 2 > 0 ? (lpfDelay - 1) / 2 : 0) : lpfDelay);
+        controlsPrimed = false;
+    }
 
     /** Adopts requestedQuality (idle voices only: a running note keeps its mode). */
     void applyQuality() noexcept
@@ -478,6 +524,8 @@ private:
     float cachedGainSlop = -1.0f, cachedGain = 1.0f;
     ControlDelay<LpControl, kLpfCoreDelay> lpCtl;
     LpControl lpCtlPrev;
+    HpControl hpCtlPrev;
+    FilterOrder filterOrder = kDefaultFilterOrder;
     ControlDelay<HpControl, kLpfDelay> hpCtl;
     ControlDelay<float, kLpfDelay> gainCtl;
     bool controlsPrimed = false;

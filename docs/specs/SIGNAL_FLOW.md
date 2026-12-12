@@ -48,7 +48,7 @@ Evidence tags per `docs/research/REFERENCES.md`. `[D]` = DOCUMENTED, `[I]` = INF
 - **H1 (default for Nocturne): HPF → LPF in series.** [I] Basis: the manual describes combined use as a band-pass [D p.22], which any series order yields; HPF-first is common in designs where the LPF is the primary voiced filter and keeps the self-oscillating LPF last so its sine output is not attenuated by the HPF. Not documented.
 - **H2: LPF → HPF in series.** [I] Equally consistent with the band-pass statement. With H2, LPF self-oscillation below HPF cutoff would be removed.
 - **H3: parallel.** [I] Unlikely; parallel HP+LP does not yield a band-pass but a notch-like response, contradicting [D p.22].
-- Resolution requires hardware test U-FLT-5. Nocturne should keep order switchable internally (compile-time or hidden option) until verified.
+- Resolution requires hardware test U-FLT-5. Nocturne keeps the order switchable internally until verified: `Voice::setFilterOrder`, default H1; H2 is the other setting, and H3 is not implemented. See docs/architecture/FILTER_ORDER.md (NOC-DSP-HPF-002).
 
 ## 2. Per-voice modulation (control rate / audio rate)
 

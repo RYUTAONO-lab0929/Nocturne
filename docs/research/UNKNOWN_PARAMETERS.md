@@ -19,7 +19,7 @@ Nothing here can be filled from official documents. Each item lists the measurem
 | U-FLT-2 | LPF | Resonance → feedback curve; self-osc threshold; passband loss | Sweep resonance with saw input; frequency response |
 | U-FLT-3 | LPF | Input saturation curve vs mixer level | THD vs mixer level with cutoff open (model in place: docs/architecture/MIXER_MODEL.md, INFERRED; compare its THD table) |
 | U-FLT-4 | HPF | Topology, max resonance, self-osc capability | Frequency response with noise input |
-| U-FLT-5 | Filters | Series order HPF→LPF vs LPF→HPF (or parallel) | Resonance interaction test: both resonant, compare peak behaviour |
+| U-FLT-5 | Filters | Series order HPF→LPF vs LPF→HPF (or parallel) | Resonance interaction test: both resonant, compare peak behaviour. Decisive case: LPF self-oscillating well below the HPF cutoff (e.g. 300 Hz under 3 kHz). If the ring passes, the order is HPF→LPF (H1); if it is cut by about 40 dB, LPF→HPF (H2). Compare with `Voice::setFilterOrder` (docs/architecture/FILTER_ORDER.md) |
 | U-FLT-6 | Filters | Env amount max sweep; key tracking pivot; velocity depth | Self-osc pitch measurements |
 | U-ENV-1 | Env | A/D/R time range and knob curve | Record gated tones at value steps 0..127 |
 | U-ENV-2 | Env | Segment shapes (attack overshoot, exp curves) | Amp env captured with DC-ish source / high sample rate |

@@ -88,21 +88,35 @@ public:
 
     float process (float in, double cutoffHz, float resonance) noexcept
     {
-        const double fc = clamp (cutoffHz, 5.0, 0.45 * sampleRate);
+        return static_cast<float> (step (in, coeffs (cutoffHz, resonance, 0.45 * sampleRate)));
+    }
+
+    struct Coeffs { double k, a1, a2, a3; };
+
+    /** Coefficients at the prepared rate, the cutoff clamped to [5 Hz, maxHz].
+        Computed once per base sample when the filter runs at an oversampled
+        rate (HPF before the LPF, NOC-DSP-HPF-002). */
+    Coeffs coeffs (double cutoffHz, float resonance, double maxHz) const noexcept
+    {
+        const double fc = clamp (cutoffHz, 5.0, maxHz);
         const double g = std::tan (kPi * fc / sampleRate);
         // resonance 0..1 -> damping 2.0 (Q=0.5) .. 0.1 (Q=10)
         const double k = 2.0 - 1.9 * clamp (static_cast<double> (resonance), 0.0, 1.0);
         const double a1 = 1.0 / (1.0 + g * (g + k));
         const double a2 = g * a1;
-        const double a3 = g * a2;
+        return { k, a1, a2, g * a2 };
+    }
+
+    double step (double in, const Coeffs& c) noexcept
+    {
         const double v3 = in - ic2;
-        const double v1 = a1 * ic1 + a2 * v3;
-        const double v2 = ic2 + a2 * ic1 + a3 * v3;
+        const double v1 = c.a1 * ic1 + c.a2 * v3;
+        const double v2 = ic2 + c.a2 * ic1 + c.a3 * v3;
         ic1 = 2.0 * v1 - ic1;
         ic2 = 2.0 * v2 - ic2;
         if (! std::isfinite (ic1) || ! std::isfinite (ic2))
             reset();
-        return static_cast<float> (in - k * v1 - v2);
+        return in - c.k * v1 - v2;
     }
 
 private:
