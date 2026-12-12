@@ -26,4 +26,6 @@ Development runs as a Claude Code loop. To resume, open this repo in Claude Code
 ```
 
 ## Licence
-**Undecided** — see `LICENSE` and `project/blockers.md`. JUCE is used under AGPLv3 unless a commercial JUCE licence is obtained.
+Nocturne is free software under the **GNU Affero General Public License v3.0** (AGPL-3.0-only); see [`LICENSE`](LICENSE). Copyright © 2026 the Nocturne contributors.
+
+Third-party components: JUCE 9 (used under its AGPLv3 option), Catch2 (Boost Software License 1.0, tests only). Anyone who distributes Nocturne binaries must also offer the corresponding source under the same licence.
