@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-13",
   "level": "pre-A",
-  "iteration": 28,
+  "iteration": 29,
   "toolchain": {
     "os": "macOS 26.6 arm64",
     "clang": "Apple clang 21.0.0",
@@ -16,23 +16,22 @@
     "standalone": "ok (local + CI build)"
   },
   "tests": {
-    "dsp_unit": "260/260 pass",
-    "asan_ubsan": "260/260 pass",
+    "dsp_unit": "265/265 pass",
+    "asan_ubsan": "264/264 pass (PR #136 head before follow-up tests)",
     "plugin_integration": "22 cases / 661 assertions pass (CI)",
     "pluginval_vst3_strict10": "SUCCESS (local + CI); local 44.1–192 kHz run SUCCESS",
     "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI"
   },
   "in_progress": [
     "NOC-PERF-001 (partial: engine benchmark on M2)",
-    "NOC-DSP-MIX-001 (#19): part 1 done (nominal −11 dB voice-bus gain); part 2 mixer model pending",
+    "NOC-DSP-MIX-001 (#19): parts 1-2 done (bus gain; summing stage with THD vs level); per-voice mixer spread open",
     "NOC-DSP-VCA-001 (#20): parts 1-2 done (amp env amount + velocity; output stage); HPF Velocity pending (needs HPF env amount)",
     "NOC-DSP-OSC-006 (#24): parts 1-2 done (LPF 1x from 176.4 kHz; oscillator aliasing measured, PWM edge fix); quality modes pending",
     "NOC-GUI-001 (#50): Orca worker, PR #129 changes requested; blocked on macOS Desktop access (owner)",
     "NOC-REL-003 (#68): Orca worker, PR #131 changes requested; fixes local, blocked on macOS Desktop access (owner)"
   ],
   "next": [
-    "NOC-DSP-OSC-006 part 3 (#24): quality-mode parameter, oscillators at 2x into the 2x LPF",
-    "NOC-DSP-MIX-001 part 2 (#19): mixer model, THD vs level"
+    "NOC-DSP-OSC-006 part 3 (#24): quality-mode parameter, oscillators at 2x into the 2x LPF"
   ],
   "ableton_verified": false,
   "ci": "GitHub Actions macos-15-arm64 green on main",

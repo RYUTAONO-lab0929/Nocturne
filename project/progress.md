@@ -162,3 +162,10 @@ Resume: open the repo in Claude Code and run
 - Review round 1 (REQUEST CHANGES): the first fix used different edge speeds on the two sides and still missed backward/jumping edges (worse than main in some settings); the FM probe had an off-by-one; the pitch choice ignored oscillator-rate folds (my own first draft had also counted aliases as signal at 110 Hz, ~30 dB too clean). All fixed; round 2 APPROVE; two extra mutant-killing tests added. Local ASan 260/260; CI green.
 - Orca: both workers still blocked by macOS privacy (git cannot read ~/Desktop/Nocturne/.git); the owner chose Full Disk Access for Orca.
 - Next: #24 part 3 (quality-mode parameter, oscillators at 2x feeding the 2x LPF), MIX-001 part 2 (#19).
+
+## Iteration 29 — 2026-12-13
+- PR #136 merged (NOC-DSP-MIX-001 part 2, refs #19): the mixer's summing stage. Exactly linear below a knee (0.60 / −0.55, so one saw/triangle/square at full level is untouched), then a smooth C2 bend toward unequal rails (1.20 / −1.10): odd and even harmonics as more sources are up. Runs inside the LPF's oversampled path (new `NewtonLowpass::process` overload with a pre-stage), 24–30 dB less aliasing than at the base rate. THD vs level table and plot in docs/architecture/MIXER_MODEL.md (INFERRED; U-FLT-3 open): 0.7 → −53 dB, 1.0 (two sources in phase) → −29 dB (3.4 %), 2.0 → −15 dB.
+- Levels (Master 1, six voices): pulse voicing 1.71 → 1.15, HPF-resonance cluster 5.12 → 4.28, reference chord 1.06 → 0.92; HEADROOM.md, blockers.md and the headroom pins updated together.
+- Review: APPROVE; follow-up tests for the stage on the 1x LPF path and the knee values (surviving mutants), doc figures fixed. Local ASan 264/264; CI green.
+- Orca: both workers still blocked by macOS privacy (git cannot read ~/Desktop/Nocturne/.git).
+- Next: #24 part 3 (quality-mode parameter, oscillators at 2x into the 2x LPF); per-voice mixer spread later.
