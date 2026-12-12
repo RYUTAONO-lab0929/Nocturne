@@ -1,0 +1,131 @@
+// Nocturne — hardware-unit parameter values -> engine units (NOC-RES-002).
+//
+// Plug-in parameters use the Prophet-6 program ranges (OM p.79-80, DOCUMENTED),
+// so NRPN, presets and the GUI can share one value space. The conversion to
+// engine units lives here, JUCE-free and unit-tested. Every curve below is
+// INFERRED (the hardware's internal scaling is UNVERIFIED); see
+// docs/specs/PARAMETER_MAPPING.md for the table and rationale.
+#pragma once
+
+#include <cmath>
+
+#include "../core/DspMath.h"
+#include "../voices/SynthParams.h"
+
+namespace nocturne::dsp::hw
+{
+// Oscillator Frequency 0-60 semitone steps. INFERRED: 24 = the played note.
+inline constexpr float kFreqUnison = 24.0f;
+inline float freqSemitones (float v) noexcept { return std::round (clamp (v, 0.0f, 60.0f)) - kFreqUnison; }
+
+// Fine 0-254: span +-50 cents DOCUMENTED (OM p.18); centre 127 = 0 and linear INFERRED.
+inline float fineCents (float v) noexcept { return (clamp (v, 0.0f, 254.0f) - 127.0f) / 127.0f * 50.0f; }
+
+// Generic unipolar 0..max -> 0..1 (levels, shape, sustain, resonance, slop, LFO amount).
+inline float unit (float v, float max) noexcept { return clamp (v, 0.0f, max) / max; }
+
+// Bipolar 0-254, centre 127 = 0 -> -1..1 (env amounts, Poly Mod amounts).
+inline float bipolar (float v) noexcept { return (clamp (v, 0.0f, 254.0f) - 127.0f) / 127.0f; }
+
+// Pulse width 0-255: centre = square, narrow at both ends (DOCUMENTED); linear (INFERRED).
+inline float pulseWidth (float v) noexcept { return 0.05f + 0.9f * unit (v, 255.0f); }
+
+// Filter cutoff 0-164 in semitone steps (INFERRED from the key-track note, OM p.23);
+// top step = 20 kHz (INFERRED), so 0 = ~1.5 Hz.
+inline constexpr float kCutoffTopHz = 20000.0f;
+inline float cutoffHz (float v) noexcept
+{
+    return kCutoffTopHz * std::exp2 ((clamp (v, 0.0f, 164.0f) - 164.0f) / 12.0f);
+}
+
+// Key amount 0/1/2 = off / half / full (DOCUMENTED); full = 1 octave per octave.
+inline float keyTrack (float v) noexcept { return 0.5f * std::round (clamp (v, 0.0f, 2.0f)); }
+
+// Envelope times 0-127 -> 0.5 ms .. 20 s, exponential (INFERRED, range UNVERIFIED).
+inline constexpr float kEnvMinSeconds = 0.0005f, kEnvMaxSeconds = 20.0f;
+inline float envSeconds (float v) noexcept
+{
+    return kEnvMinSeconds * std::pow (kEnvMaxSeconds / kEnvMinSeconds, unit (v, 127.0f));
+}
+
+// LFO frequency 0-254 -> 0.05 .. 500 Hz, exponential (INFERRED, range UNVERIFIED).
+inline constexpr float kLfoMinHz = 0.05f, kLfoMaxHz = 500.0f;
+inline float lfoHz (float v) noexcept { return kLfoMinHz * std::pow (kLfoMaxHz / kLfoMinHz, unit (v, 254.0f)); }
+
+/** One program in hardware units. Field defaults are the plug-in parameter
+    defaults (single source: Parameters.cpp reads them from here). */
+struct HardwareValues
+{
+    struct Osc
+    {
+        float freq = 24.0f, fine = 127.0f, shape = 127.0f, pw = 127.5f, level = 0.0f;
+    };
+    struct Env
+    {
+        float attack = 17.0f, decay = 80.0f, sustain = 0.0f, release = 77.0f;
+    };
+    Osc osc1 { 24.0f, 127.0f, 127.0f, 127.5f, 102.0f }, osc2;
+    float subLevel = 0.0f, noiseLevel = 0.0f;
+    float lpfCutoff = 164.0f, lpfResonance = 0.0f, lpfEnvAmount = 127.0f, lpfKeyAmount = 0.0f;
+    float hpfCutoff = 0.0f, hpfResonance = 0.0f;
+    Env filterEnv, ampEnv { 17.0f, 80.0f, 127.0f, 77.0f };
+    float masterVolume = 0.7f; // global knob, 0..1 (not a program parameter)
+    bool osc1Sync = false, osc2LowFreq = false, osc2Keyboard = true;
+    float polyModFilterEnv = 127.0f, polyModOsc2 = 127.0f;
+    bool pmFreq1 = false, pmShape1 = false, pmPw1 = false, pmLpf = false, pmHpf = false;
+    float slop = 0.0f;
+    bool vintage = false;
+    float lfoFreq = 102.0f, lfoShape = 0.0f, lfoInitialAmount = 0.0f;
+    bool lfoFreq1 = false, lfoFreq2 = false, lfoPw12 = false, lfoAmp = false, lfoLpf = false, lfoHpf = false;
+};
+
+/** Hardware units -> engine parameters. */
+inline SynthParams toSynthParams (const HardwareValues& h, float pitchBendSemis = 0.0f) noexcept
+{
+    auto osc = [] (const HardwareValues::Osc& o) {
+        return OscParams { freqSemitones (o.freq), fineCents (o.fine), unit (o.shape, 254.0f), pulseWidth (o.pw),
+                           unit (o.level, 127.0f) };
+    };
+    auto env = [] (const HardwareValues::Env& e) {
+        return AdsrEnvelope::Params { envSeconds (e.attack), envSeconds (e.decay), unit (e.sustain, 127.0f),
+                                      envSeconds (e.release) };
+    };
+    SynthParams p;
+    p.osc1 = osc (h.osc1);
+    p.osc2 = osc (h.osc2);
+    p.subLevel = unit (h.subLevel, 127.0f);
+    p.noiseLevel = unit (h.noiseLevel, 127.0f);
+    p.lpfCutoffHz = cutoffHz (h.lpfCutoff);
+    p.lpfResonance = unit (h.lpfResonance, 255.0f);
+    p.lpfEnvAmount = bipolar (h.lpfEnvAmount);
+    p.lpfKeyTrack = keyTrack (h.lpfKeyAmount);
+    p.hpfCutoffHz = cutoffHz (h.hpfCutoff);
+    p.hpfResonance = unit (h.hpfResonance, 255.0f);
+    p.filterEnv = env (h.filterEnv);
+    p.ampEnv = env (h.ampEnv);
+    p.masterVolume = clamp (h.masterVolume, 0.0f, 1.0f);
+    p.osc1Sync = h.osc1Sync;
+    p.osc2LowFreq = h.osc2LowFreq;
+    p.osc2Keyboard = h.osc2Keyboard;
+    p.polyMod.filterEnvAmount = bipolar (h.polyModFilterEnv);
+    p.polyMod.osc2Amount = bipolar (h.polyModOsc2);
+    p.polyMod.toFreq1 = h.pmFreq1;
+    p.polyMod.toShape1 = h.pmShape1;
+    p.polyMod.toPw1 = h.pmPw1;
+    p.polyMod.toLpf = h.pmLpf;
+    p.polyMod.toHpf = h.pmHpf;
+    p.slop = unit (h.slop, 127.0f);
+    p.vintage = h.vintage;
+    p.lfo.rateHz = lfoHz (h.lfoFreq);
+    p.lfo.shape = static_cast<int> (std::round (clamp (h.lfoShape, 0.0f, 4.0f)));
+    p.lfo.initialAmount = unit (h.lfoInitialAmount, 255.0f);
+    p.lfo.toFreq1 = h.lfoFreq1;
+    p.lfo.toFreq2 = h.lfoFreq2;
+    p.lfo.toPw12 = h.lfoPw12;
+    p.lfo.toAmp = h.lfoAmp;
+    p.lfo.toLpf = h.lfoLpf;
+    p.lfo.toHpf = h.lfoHpf;
+    p.pitchBendSemis = pitchBendSemis;
+    return p;
+}
+} // namespace nocturne::dsp::hw
