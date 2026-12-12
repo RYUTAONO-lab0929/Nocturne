@@ -425,18 +425,19 @@ TEST_CASE ("Phaser channels are independent (right does not read the left's stat
     }
 }
 
-TEST_CASE ("Phaser passes tiny signals (the flush acts only below 1e-15)", "[fx][ph]")
+TEST_CASE ("Phaser passes tiny signals (down to 1e-13; the flush acts below 1e-15)", "[fx][ph]")
 {
-    for (auto m : { PhaserModel::ph1, PhaserModel::ph2, PhaserModel::ph3 })
-    {
-        INFO ("model " << (int) m);
-        Phaser ph (m);
-        ph.prepare (kSr, 4800);
-        std::vector<float> l (4800, 1.0e-9f), r (4800, 1.0e-9f);
-        ph.process (l.data(), r.data(), 4800, params (typeOf (m), 0.5f, 0.0f), {});
-        CHECK (l.back() == Catch::Approx (1.0e-9).epsilon (0.01)); // DC gain 1
-        CHECK (r.back() == Catch::Approx (1.0e-9).epsilon (0.01));
-    }
+    for (float level : { 1.0e-9f, 1.0e-13f })
+        for (auto m : { PhaserModel::ph1, PhaserModel::ph2, PhaserModel::ph3 })
+        {
+            INFO ("model " << (int) m << " level " << level);
+            Phaser ph (m);
+            ph.prepare (kSr, 4800);
+            std::vector<float> l (4800, level), r (4800, level);
+            ph.process (l.data(), r.data(), 4800, params (typeOf (m), 0.5f, 0.0f), {});
+            CHECK (l.back() == Catch::Approx (level).epsilon (0.01)); // DC gain 1
+            CHECK (r.back() == Catch::Approx (level).epsilon (0.01));
+        }
 }
 
 TEST_CASE ("Phaser output does not depend on block size (glides run per sample)", "[fx][ph]")
