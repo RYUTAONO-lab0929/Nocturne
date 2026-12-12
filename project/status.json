@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-12",
   "level": "pre-A",
-  "iteration": 12,
+  "iteration": 13,
   "toolchain": {
     "os": "macOS 26.6 arm64",
     "clang": "Apple clang 21.0.0",
@@ -16,9 +16,9 @@
     "standalone": "ok (local + CI build)"
   },
   "tests": {
-    "dsp_unit": "110/110 pass",
-    "asan_ubsan": "110/110 pass",
-    "plugin_integration": "14 cases / 259 assertions pass (CI)",
+    "dsp_unit": "119/119 pass",
+    "asan_ubsan": "119/119 pass",
+    "plugin_integration": "15 cases / 279 assertions pass (CI)",
     "pluginval_vst3_strict10": "SUCCESS (local + CI)",
     "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI"
   },
@@ -26,7 +26,7 @@
     "NOC-PERF-001 (partial: engine benchmark on M2)"
   ],
   "next": [
-    "first effect algorithm (e.g. NOC-FX-DDL) via NocturneProcessor::setEffectFactory",
+    "NOC-FX-BBD (#37, incl. DDL-vs-BBD distinct IR test)",
     "NOC-DSP-LPF-002 (#22)"
   ],
   "ableton_verified": false,
@@ -53,7 +53,8 @@
     "NOC-REL-001",
     "NOC-INFRA-005",
     "NOC-MOD-LFO-001",
-    "NOC-FX-001"
+    "NOC-FX-001",
+    "NOC-FX-DDL"
   ],
   "licence": "AGPL-3.0-only"
 }
