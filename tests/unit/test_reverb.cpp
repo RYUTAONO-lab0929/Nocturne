@@ -130,7 +130,7 @@ TEST_CASE ("Reverb time: measured RT60 of the low band follows Param 1", "[fx][r
         const auto ir = impulse (fx, params (t, c.p1, 0.0f), (int) (target * kSr * 0.7));
         const double rt = measureRt60 (ir);
         CAPTURE ((int) c.m, c.p1, target, rt);
-        CHECK (rt == Catch::Approx (target).epsilon (0.10)); // measured -4..-8 % (damping trims the low band slightly)
+        CHECK (rt == Catch::Approx (target).epsilon (0.10)); // measured +1..-6 % (damping trims the low band slightly)
         CHECK (fx.currentRt60() == Catch::Approx (target).epsilon (1e-9));
     }
 }

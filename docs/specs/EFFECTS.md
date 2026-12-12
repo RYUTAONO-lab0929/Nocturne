@@ -77,7 +77,7 @@ Shipped algorithms come from `fx::makeEffect` (`src/dsp/effects/Effects.h`; shar
   - Mono input (L+R)/2 → pre-delay (hall 20 ms, room 4 ms) → four series all-pass diffusers (g = 0.6) → 8-line feedback delay network, 8×8 Hadamard matrix / √8 (orthogonal; every line feeds every other — a Householder matrix would leave the alternating-sign input unmixed).
   - Each line: gain 10^(−3·D/(RT60·fs)) so the low band falls 60 dB in RT60, then a one-pole low-pass with DC gain 1 (hall 6 kHz, room 4 kHz): treble dies sooner.
   - Line lengths: hall 29.7–79.3 ms, room 7.3–23.3 ms. Left and right read the lines with different sign patterns (decorrelated tails).
-  - Reverb time exponential in Param 1: hall 1–8 s, room 0.3–2.5 s. This is the low band's time (measured 4–8 % shorter); around 1 kHz the damping makes it ~20 % shorter (hall 8 s → ~6.6 s), so a UI should label it as the low-frequency reverb time.
+  - Reverb time exponential in Param 1: hall 1–8 s, room 0.3–2.5 s. This is the low band's time (measured +1 to −6 %); around 1 kHz the damping makes it ~20 % shorter (hall 8 s → ~6.6 s), so a UI should label it as the low-frequency reverb time.
   - Early reflections: eight fixed taps on the un-delayed input (hall 19–80 ms, room 3.1–26.9 ms), different gains per side, scaled by Param 2 and added to the late reverb.
   - Reverb time and reflection level glide (~50 ms one-pole, primed after reset). Clock Sync ignored.
 - `getTailLengthSeconds()` reports 8 s (the longest hall).
