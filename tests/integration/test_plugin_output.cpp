@@ -79,7 +79,7 @@ void allSourcesOpen (NocturneProcessor& p)
     setParam (p, pid::aenvA, 0.0f);
 }
 
-const std::vector<int> kChord { 48, 52, 55, 60, 64, 67 }; // HEADROOM.md's reference chord
+const std::vector<int> kChord { 48, 52, 55, 60, 64, 67 }; // the reference chord's notes (not its saw patch)
 } // namespace
 
 TEST_CASE ("Plug-in output stays below full scale for the loudest known patch, stereo and mono", "[plugin][output]")
@@ -111,9 +111,13 @@ TEST_CASE ("Plug-in output stays below full scale for the loudest known patch, s
 
 TEST_CASE ("Plug-in output stage runs after the effects, stereo and mono", "[plugin][output][fx]")
 {
-    // The reference chord at Master Volume 0.5 stays under the knee dry. A test effect then lifts the left channel x3 (past full scale)
-    // and halves the right. The stage must come after it: left (and the mono
-    // fold, 1.75 x dry) end just under full scale; right stays bit-exact.
+    // All sources open on the init patch (init oscillator shape, not
+    // HEADROOM.md's saw reference; this patch is already at the knee at the
+    // default Master 0.7), six notes at Master Volume 0.5: under the knee dry.
+    // A test effect then lifts the left channel x3 (past full scale) and
+    // halves the right. The stage must come after it: left (and the mono
+    // fold, 1.75 x dry) end just under full scale; right stays equal to
+    // half the dry signal within 1e-6.
     JuceSession session;
     for (const int channels : { 2, 1 })
     {

@@ -68,7 +68,7 @@ The last two rows record a known problem; they are not acceptance criteria. A fi
 
 - **At or below the knee (−1 dBFS, 0.891)** the output is the input, bit for bit. Every patch that stays under it is unchanged by this stage, for example the init patch: 0.37 for a 6-note chord at Master 1, 0.087 for one note.
 - **Above the knee** it rounds peaks off (narrowly, see below): `y = knee + w·tanh((|x| − knee)/w)` with `w = 1 − knee`. The slope is 1 at the knee (no corner), the curve is monotonic and odd, and it approaches full scale without reaching it. 0 dBFS in gives 0.974 out; anything louder stays below 1.0, also infinity. NaN becomes 0.
-- **Where it acts:** the reference chord at Master 1 (1.06) is just above the knee and is slightly rounded. At the default Master 0.7 it stays below it (0.74). The loud cases in the tables above are clipped hard: the HPF-resonance cluster (5.12 at the engine) comes out at the ceiling.
+- **Where it acts:** the reference chord at Master 1 (1.06) is just above the knee and is slightly rounded. At the default Master 0.7 it stays below it (0.74). Other voicings are louder: all four sources open on the init oscillator shape already reach the knee at Master 0.7 (0.996 in the plug-in test below). The loud cases in the tables above are clipped hard: the HPF-resonance cluster (5.12 at the engine) comes out at the ceiling.
 
 **How soft it is.** The soft region is narrow: `w` is only 0.109. The output is 0.999 at +1.6 dBFS in and reaches the float ceiling (0.99999994) at +4.6 dBFS in. So above about +2 dBFS it is a clipper with flat tops: the pulse voicings (+4.6), LPF resonance with Poly Mod (+5.5), the HPF-resonance cluster (+14) and every effects case in the table above are clipped at the host rate, not just rounded.
 
@@ -92,7 +92,7 @@ The last two rows record a known problem; they are not acceptance criteria. A fi
 - `tests/unit/test_output_stage.cpp`: identity at every 1e-5 step up to the knee and for the 1000 floats just below it, in both signs; the curve values at 0 dBFS and +3.5 dBFS; slope at the knee; monotonic, odd and bounded up to +30 dBFS and at ±infinity; NaN gives 0.
 - `tests/integration/test_plugin_output.cpp`, stereo and mono buses:
   - the HPF-resonance cluster through the real plug-in stays below 1.0 on every channel, and above 0.98, so the stage was really engaged;
-  - **after the effects:** the reference chord at Master 0.5 (0.79 dry, under the knee) through a test effect that lifts the left channel ×3 ends just under full scale (mono: the ×1.75 fold too), while the right channel (×0.5) stays equal to half the dry signal.
+  - **after the effects:** all sources open on the init patch, six notes, Master 0.5 (0.79 dry, under the knee), through a test effect that lifts the left channel ×3 ends just under full scale (mono: the ×1.75 fold too), while the right channel (×0.5) stays equal to half the dry signal within 1e-6.
 - Mutants that remove the stage, apply it to the left channel only, apply it on stereo buses only, move it before the effects, move the knee to 0.5, or replace the curve with a hard clip each fail.
 
 `tests/unit/test_headroom.cpp` still measures the engine output before this stage. Its characterisation rows above full scale stay, because they describe what the stage receives.
