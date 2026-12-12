@@ -10,6 +10,7 @@ namespace nocturne::dsp::fx
 /** Values below -300 dB become exactly 0: repeats really end, and no denormals
     linger in feedback loops (src/dsp must not rely on the host's FTZ). */
 inline float flushTiny (float x) noexcept { return std::abs (x) < 1.0e-15f ? 0.0f : x; }
+inline double flushTiny (double x) noexcept { return std::abs (x) < 1.0e-15 ? 0.0 : x; }
 
 /** Mono circular delay line with a linear-interpolated fractional read.
     Memory is allocated in prepare() only. */

@@ -76,5 +76,5 @@ Delay time ranges (ms), feedback max (self-oscillation?), BBD filtering/compandi
 - Run FX at host rate (or 48 kHz internal to mimic) after the analog-model voice bus.
 - "True bypass" → when FX On/Off is off, output must equal the dry path bit-exactly (no latency, no dither). Test requirement.
 - Delay: fractional delay line ≤ 1 s + feedback with optional LPF (bbd: LPF + mild saturation + slight clock-noise/aliasing).
-- Phasers: 6 all-pass stages with LFO; PH1 vs PH2 differ in feedback.
+- Phasers: all-pass stages with LFO — 6 for PH1/PH2 (DOCUMENTED), PH3 count UNVERIFIED (Nocturne uses 4); PH1 vs PH2 differ in feedback.
 - Reverbs: FDN or Dattorro plate variants; spring via dispersive all-pass chain.
