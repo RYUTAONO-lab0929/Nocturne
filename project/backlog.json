@@ -649,7 +649,7 @@
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
       "issue": 17,
-      "verification": "Merged in PR #82. CI run 48904372842 (commit 906e895): 51/51 tests incl. ASan/UBSan, pluginval SUCCESS. Low Freq = note/128 within 2 cents at notes 45/57/69 (INFERRED ratio); Keyboard off fixed at C4 + Osc 2 Freq/Fine for notes 30/57/90 (397.697 Hz at +7 st +25 ct), bend applies (INFERRED); Low Freq Osc 2 as Poly Mod source swings Osc 1 by 453 cents. 9 mutants fail."
+      "verification": "Merged in PR #82. CI run 48904372842 (commit 906e895): 51/51 tests incl. ASan/UBSan, pluginval SUCCESS. Low Freq = note/128 within 2 cents at notes 45/57/69 (INFERRED ratio); Keyboard off fixed at C4 + Osc 2 Freq/Fine for notes 30/57/90 (397.697 Hz at +7 st +25 ct), bend applies (INFERRED); Low Freq Osc 2 as Poly Mod source swings Osc 1 by 453 cents. Mutants that fail: 3 run by the author (PR #82 body) and 7 by the independent review (ratio 1/64 and 1/129, Low Freq on Osc 1, key-off note 57, key-off without bend, key-off ignored, key-off ignoring Freq/Fine after the review fix)."
     },
     {
       "id": "NOC-DSP-OSC-005",

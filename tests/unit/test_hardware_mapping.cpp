@@ -107,8 +107,8 @@ TEST_CASE ("Default program converts to the intended engine settings", "[mapping
 
 TEST_CASE ("Every hardware field reaches its engine parameter through the mapping", "[mapping]")
 {
-    // Change one hardware field at a time to its maximum and check that exactly
-    // the intended engine value moves to the mapped maximum.
+    // Change one hardware field at a time and check that its engine field gets
+    // the mapped value (switch fields are additionally checked for cross-wiring below).
     const hw::HardwareValues d;
     auto conv = [] (auto edit) { hw::HardwareValues h; edit (h); return hw::toSynthParams (h, 0.0f); };
     CHECK (conv ([] (auto& h) { h.osc1.freq = 60; }).osc1.semitones == 36.0f);
@@ -179,4 +179,21 @@ TEST_CASE ("Every hardware field reaches its engine parameter through the mappin
     CHECK (p.osc2.level == 0.0f);
     CHECK (p.osc2.shape == Catch::Approx (0.5f));
     CHECK (p.osc1.level == 0.0f);
+}
+
+TEST_CASE ("Mid-range values and clamps go through the right curve", "[mapping]")
+{
+    auto conv = [] (auto edit) { hw::HardwareValues h; edit (h); return hw::toSynthParams (h); };
+    // mid values distinguish /255 from /254 etc.
+    CHECK (conv ([] (auto& h) { h.hpfResonance = 51; }).hpfResonance == Catch::Approx (0.2f));
+    CHECK (conv ([] (auto& h) { h.lpfResonance = 51; }).lpfResonance == Catch::Approx (0.2f));
+    CHECK (conv ([] (auto& h) { h.lfoInitialAmount = 51; }).lfo.initialAmount == Catch::Approx (0.2f));
+    CHECK (conv ([] (auto& h) { h.osc1.shape = 63.5f; }).osc1.shape == Catch::Approx (0.25f));
+    CHECK (conv ([] (auto& h) { h.subLevel = 63.5f; }).subLevel == Catch::Approx (0.5f));
+    // clamps and rounding
+    CHECK (conv ([] (auto& h) { h.masterVolume = 3.0f; }).masterVolume == 1.0f);
+    CHECK (conv ([] (auto& h) { h.masterVolume = -1.0f; }).masterVolume == 0.0f);
+    CHECK (conv ([] (auto& h) { h.lfoShape = 2.6f; }).lfo.shape == 3);
+    CHECK (conv ([] (auto& h) { h.lfoShape = 9.0f; }).lfo.shape == 4);
+    CHECK (conv ([] (auto& h) { h.lpfKeyAmount = 0.6f; }).lpfKeyTrack == 0.5f);
 }

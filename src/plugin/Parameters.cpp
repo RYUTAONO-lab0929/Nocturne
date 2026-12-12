@@ -32,17 +32,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
     const hw::HardwareValues kDef; // defaults: single source in HardwareMapping.h
     auto addOsc = [&] (const char* f, const char* fi, const char* sh, const char* pw, const char* lv, const char* label,
-                       float defLevel) {
+                       const hw::HardwareValues::Osc& o) {
         juce::String l (label);
         // Hardware program ranges (OM p.79-80); conversion in dsp/params/HardwareMapping.h.
-        layout.add (makeFloat (f, (l + " Frequency").toRawUTF8(), NormalisableRange<float> (0.0f, 60.0f, 1.0f), kDef.osc1.freq));
-        layout.add (makeFloat (fi, (l + " Fine").toRawUTF8(), NormalisableRange<float> (0.0f, 254.0f), kDef.osc1.fine));
-        layout.add (makeFloat (sh, (l + " Shape").toRawUTF8(), NormalisableRange<float> (0.0f, 254.0f), kDef.osc1.shape));
-        layout.add (makeFloat (pw, (l + " Pulse Width").toRawUTF8(), NormalisableRange<float> (0.0f, 255.0f), kDef.osc1.pw));
-        layout.add (makeFloat (lv, (l + " Level").toRawUTF8(), NormalisableRange<float> (0.0f, 127.0f), defLevel));
+        layout.add (makeFloat (f, (l + " Frequency").toRawUTF8(), NormalisableRange<float> (0.0f, 60.0f, 1.0f), o.freq));
+        layout.add (makeFloat (fi, (l + " Fine").toRawUTF8(), NormalisableRange<float> (0.0f, 254.0f), o.fine));
+        layout.add (makeFloat (sh, (l + " Shape").toRawUTF8(), NormalisableRange<float> (0.0f, 254.0f), o.shape));
+        layout.add (makeFloat (pw, (l + " Pulse Width").toRawUTF8(), NormalisableRange<float> (0.0f, 255.0f), o.pw));
+        layout.add (makeFloat (lv, (l + " Level").toRawUTF8(), NormalisableRange<float> (0.0f, 127.0f), o.level));
     };
-    addOsc (pid::osc1Freq, pid::osc1Fine, pid::osc1Shape, pid::osc1Pw, pid::osc1Level, "Osc 1", kDef.osc1.level);
-    addOsc (pid::osc2Freq, pid::osc2Fine, pid::osc2Shape, pid::osc2Pw, pid::osc2Level, "Osc 2", kDef.osc2.level);
+    addOsc (pid::osc1Freq, pid::osc1Fine, pid::osc1Shape, pid::osc1Pw, pid::osc1Level, "Osc 1", kDef.osc1);
+    addOsc (pid::osc2Freq, pid::osc2Fine, pid::osc2Shape, pid::osc2Pw, pid::osc2Level, "Osc 2", kDef.osc2);
     layout.add (makeFloat (pid::subLevel, "Sub Level", NormalisableRange<float> (0.0f, 127.0f), 0.0f));
     layout.add (makeFloat (pid::noiseLevel, "Noise Level", NormalisableRange<float> (0.0f, 127.0f), 0.0f));
 

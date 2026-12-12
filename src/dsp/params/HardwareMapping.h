@@ -18,7 +18,7 @@ namespace nocturne::dsp::hw
 inline constexpr float kFreqUnison = 24.0f;
 inline float freqSemitones (float v) noexcept { return std::round (clamp (v, 0.0f, 60.0f)) - kFreqUnison; }
 
-// Fine 0-254, centre 127 = 0. INFERRED span +-50 cents.
+// Fine 0-254: span +-50 cents DOCUMENTED (OM p.18); centre 127 = 0 and linear INFERRED.
 inline float fineCents (float v) noexcept { return (clamp (v, 0.0f, 254.0f) - 127.0f) / 127.0f * 50.0f; }
 
 // Generic unipolar 0..max -> 0..1 (levels, shape, sustain, resonance, slop, LFO amount).

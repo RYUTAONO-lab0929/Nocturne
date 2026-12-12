@@ -9,14 +9,14 @@ Plug-in parameters use the **Prophet-6 program value ranges** (DOCUMENTED, OM p.
 | Matrix ID | Plug-in ID | Hardware range | Default | Engine value | Curve (INFERRED unless noted) |
 |---|---|---|---|---|---|
 | osc1_freq / osc2_freq | osc1_freq / osc2_freq | 0–60, stepped | 24 | semitones = v − 24 | 1 step = 1 semitone; 24 = played note |
-| osc2_fine | osc2_fine | 0–254 | 127 | cents = (v − 127)/127 × 50 | linear, ±50 cents |
+| osc2_fine | osc2_fine | 0–254 | 127 | cents = (v − 127)/127 × 50 | ±50 cents span DOCUMENTED (OM p.18); centre and linearity INFERRED |
 | — (Nocturne extension) | osc1_fine | 0–254 | 127 | same as osc2_fine | the hardware has Fine on Osc 2 only |
 | osc1_shape / osc2_shape | osc1_shape / osc2_shape | 0–254 | 127 | shape = v/254 (0 tri, 0.5 saw, 1 pulse) | linear morph; breakpoints UNVERIFIED |
 | osc1_pw / osc2_pw | osc1_pw / osc2_pw | 0–255 | 127.5 | duty = 0.05 + 0.9 × v/255 | centre = square, narrow at both ends (DOCUMENTED); linear |
 | mix_osc1 / mix_osc2 | osc1_level / osc2_level | 0–127 | 102 / 0 | level = v/127 | linear |
 | mix_sub | sub_level | 0–127 | 0 | level = v/127 | linear |
 | mix_noise | noise_level | 0–127 | 0 | level = v/127 | linear |
-| lpf_cutoff / hpf_cutoff | lpf_cutoff / hpf_cutoff | 0–164 | 164 / 0 | Hz = 20000 × 2^((v − 164)/12) | 1 step = 1 semitone (consistent with key tracking, OM p.23); top = 20 kHz; 0 ≈ 1.5 Hz |
+| lpf_cutoff / hpf_cutoff | lpf_cutoff / hpf_cutoff | 0–164 | 164 / 0 | Hz = 20000 × 2^((v − 164)/12) | 1 step = 1 semitone (consistent with key tracking, OM p.23); top = 20 kHz; 0 ≈ 1.5 Hz. The engine clamps the LPF at 10 Hz and the HPF at 5 Hz, so LPF 0–≈32 and HPF 0–≈20 sound the same until modulation lifts them |
 | lpf_resonance / hpf_resonance | lpf_resonance / hpf_resonance | 0–255 | 0 | res = v/255 | linear. OM p.15 mentions 0–127 internally (conflict, NOC-RES-003) |
 | lpf_env_amt | lpf_env_amount | 0–254 | 127 | amount = (v − 127)/127 | bipolar, centre 127 = 0 |
 | lpf_key_amt | lpf_key_track | 0/1/2 | 0 (Off) | 0 / 0.5 / 1 octave per octave | Off / Half / Full (DOCUMENTED); was a 0–1 float before this change |

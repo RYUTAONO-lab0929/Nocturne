@@ -37,7 +37,7 @@ Tags/citations: see `REFERENCES.md`.
 
 ## 3. Inferred / unverified
 
-- **Cutoff scale** — INFERRED: 0-164 are semitone steps (164 semitones ≈ 13.7 octaves) on an exponential scale, consistent with the "Half = quarter-tone, Full = semitone" tracking statement. Absolute Hz at 0 and 164 UNVERIFIED. Suggested Nocturne mapping: ~8 Hz → ~20 kHz (tune by ear).
+- **Cutoff scale** — INFERRED: 0-164 are semitone steps (164 semitones ≈ 13.7 octaves) on an exponential scale, consistent with the "Half = quarter-tone, Full = semitone" tracking statement. Absolute Hz at 0 and 164 UNVERIFIED. Nocturne mapping (NOC-RES-002, see docs/specs/PARAMETER_MAPPING.md): 1 semitone per step with 164 = 20 kHz, so 0 ≈ 1.5 Hz; the engine clamps at 10 Hz (LPF) / 5 Hz (HPF). An earlier note suggested ~8 Hz → ~20 kHz, which cannot hold with semitone steps over 164 steps.
 - **Env amount centre** — INFERRED 127 = zero on 0-254. Max envelope sweep in octaves UNVERIFIED.
 - **Key tracking reference note** — UNVERIFIED (INFERRED middle C / MIDI 60 as pivot).
 - **Velocity depth** — size of velocity effect on cutoff UNVERIFIED; INFERRED that it scales the env amount (manual ties the polarity to env amount sign, OM p.23).
