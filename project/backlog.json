@@ -2672,7 +2672,7 @@
       "deps": [
         "NOC-INFRA-002"
       ],
-      "status": "in_progress",
+      "status": "done",
       "background": "Found in PR #92: the JUCE build's AU and Standalone bundles carry only the linker's signature and fail `codesign --verify --deep --strict` (\"code has no resources but signature indicates they must be present\"); install.sh works around it by ad-hoc signing the staged copy.",
       "goal": "Every built bundle (VST3, AU, Standalone) is ad-hoc signed by the build and verifies strictly, so CI artefacts and pluginval test the same signed bundle a user installs.",
       "refs": [
@@ -2697,7 +2697,8 @@
       "risks": [
         "JUCE may sign some formats itself in future versions (double signing is harmless with --force)"
       ],
-      "issue": 94
+      "issue": 94,
+      "verification": "Merged in PR #95 (CI 48924209383, commit 45f6b12): all three release bundles 'valid on disk' and satisfy their designated requirement straight from the build (CI step); install test with the real build 63 checks incl. 'kept their own signature' (negative control: AU without sealed resources fails it); pluginval SUCCESS on the signed VST3. Review APPROVE. Known limit: a rebuild that changes only resources without relinking does not re-run POST_BUILD (install.sh re-signs in that case)."
     }
   ]
 }

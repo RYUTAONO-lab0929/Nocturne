@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-12",
   "level": "pre-A",
-  "iteration": 9,
+  "iteration": 10,
   "toolchain": {
     "os": "macOS 26.6 arm64",
     "clang": "Apple clang 21.0.0",
@@ -20,14 +20,16 @@
     "asan_ubsan": "86/86 pass",
     "plugin_integration": "7 cases / 139 assertions pass (CI)",
     "pluginval_vst3_strict10": "SUCCESS (local + CI)",
-    "install_scripts": "62 checks pass (fake + real build, CI)"
+    "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI"
   },
   "in_progress": [
     "NOC-PERF-001 (partial: engine benchmark on M2)",
     "NOC-MOD-LFO-001 (clock sync open, #27)"
   ],
   "next": [
-    "next ready P0 from backlog"
+    "NOC-MOD-LFO-001: random at max rate = white noise",
+    "NOC-FX-001 (#36)",
+    "NOC-DSP-LPF-002 (#22)"
   ],
   "ableton_verified": false,
   "ci": "GitHub Actions macos-15-arm64 green on main",
