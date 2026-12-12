@@ -169,7 +169,7 @@
         "type:research"
       ],
       "deps": [],
-      "status": "blocked",
+      "status": "done",
       "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
       "goal": "The owner must choose AGPLv3-compatible licensing or a JUCE commercial licence before any public binary release.",
       "refs": [
@@ -190,7 +190,8 @@
       "risks": [
         "Publishing binaries linked with JUCE without AGPL compliance or a commercial licence violates the JUCE licence."
       ],
-      "issue": 5
+      "issue": 5,
+      "verification": "Owner chose AGPL-3.0-only on 2026-12-12. LICENSE holds the FSF AGPLv3 text (copied verbatim from the AGPL copy shipped in JUCE 9.0.7, sha256 00352ab1...); README, CLAUDE.md and blockers.md updated. Dependencies: JUCE (AGPLv3 option), Catch2 (BSL-1.0, test-only) are compatible."
     },
     {
       "id": "NOC-RES-001",

@@ -18,5 +18,5 @@ cmake --preset asan && cmake --build --preset asan && ctest --preset asan       
 - Every feature needs a test that can fail. Never weaken a test to make it pass.
 - Tag claims DOCUMENTED / MEASURED / INFERRED / UNVERIFIED / UNSUPPORTED. No MEASURED data exists yet.
 - Never copy Sequential manual text, images, presets or firmware. Summaries + page refs only.
-- Licence is undecided (see project/blockers.md). Do not add a licence on the owner's behalf.
+- Licence: AGPL-3.0-only (owner decision 2026-12-12). New dependencies must be AGPLv3-compatible; do not change the licence.
 - Conventional Commits; branches `feature/<issue>-slug`; never merge with red CI.
