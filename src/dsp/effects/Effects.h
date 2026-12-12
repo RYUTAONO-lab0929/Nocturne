@@ -5,6 +5,7 @@
 
 #include "BbdDelay.h"
 #include "Chorus.h"
+#include "Flanger.h"
 #include "Phaser.h"
 #include "DigitalDelay.h"
 #include "EffectsChain.h"
@@ -22,6 +23,8 @@ inline std::unique_ptr<Processor> makeEffect (Type t)
         case Type::phaser1: return std::make_unique<Phaser> (PhaserModel::ph1);
         case Type::phaser2: return std::make_unique<Phaser> (PhaserModel::ph2);
         case Type::phaser3: return std::make_unique<Phaser> (PhaserModel::ph3);
+        case Type::flanger1: return std::make_unique<Flanger> (FlangerModel::fl1);
+        case Type::flanger2: return std::make_unique<Flanger> (FlangerModel::fl2);
         default: return nullptr;
     }
 }
