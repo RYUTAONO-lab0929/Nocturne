@@ -20,9 +20,9 @@ Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFER
 | 4-pole resonant LPF, self-oscillating | D (OM p.22) | P0 | DONE_BASELINE | Generic OTA 4-pole cascade, Newton-solved at 2x (NOC-DSP-LPF-002, docs/architecture/LPF_MODELS.md); topology and levels INFERRED, not calibrated (NOC-CAL-*) |
 | 2-pole resonant HPF | D (OM p.22) | P0 | NOT_STARTED | Self-osc U |
 | Filter order | U | P0 | NOT_STARTED | Default H1 HPF→LPF (SIGNAL_FLOW) |
-| Bipolar filter env amount per filter | D (OM p.23) | P0 | NOT_STARTED | |
+| Bipolar filter env amount per filter | D (OM p.23) | P0 | DONE_BASELINE | LPF (#7) and HPF (#20) each have their own bipolar amount on the shared filter envelope, ±kEnvOctaves (range INFERRED, docs/architecture/VCA.md) |
 | Filter velocity on/off per filter | D (OM p.23) | P0 | DONE_BASELINE | LPF and HPF Velocity scale their own filter's env amount by velocity (curve INFERRED, docs/architecture/VCA.md); the HPF also has its own bipolar env amount and key amount (#20) |
-| Filter key tracking off/half/full | D (OM p.23) | P0 | NOT_STARTED | |
+| Filter key tracking off/half/full | D (OM p.23) | P0 | DONE_BASELINE | LPF (#7) and HPF (#20): Off / Half / Full = 0 / 0.5 / 1 oct per oct, pivot on middle C (pivot INFERRED, PARAMETER_MAPPING.md) |
 | Filter ADSR (shared) | D (OM p.24) | P0 | NOT_STARTED | Time ranges U |
 | Filter env "response" Poly Mod trick | D procedure / U mechanism (OM p.25-26) | P2 | NOT_STARTED | Emerges from independent paths (ENVELOPE_MODEL E1) |
 | Amp ADSR + Env Amount + velocity | D (OM p.26-28) | P0 | DONE_BASELINE | Env Amount linear, velocity curve 0.3 + 0.7 v (INFERRED, docs/architecture/VCA.md); output stage: identity below −1 dBFS, soft knee to full scale above (INFERRED, docs/architecture/HEADROOM.md) |

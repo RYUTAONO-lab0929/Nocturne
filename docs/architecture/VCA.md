@@ -12,7 +12,7 @@ gain = ampEnv × ampEnvAmount × (Amp Velocity ? 0.3 + 0.7·velocity : 1) × LFO
 
 - **Amp Env Amount** (`aenv_amount`, 0–127) is the depth of the amp envelope into the VCA. It maps linearly to 0–1 (INFERRED). At 0 the VCA stays closed, because this model gives the VCA no base level of its own (INFERRED).
 - **Amp Velocity** (`aenv_velocity`, on/off). When on, the gain is scaled by `0.3 + 0.7 × velocity`. This curve is the one every voice has used since the first baseline. Keeping it means existing sessions sound the same (INFERRED; velocity curves are NOC-MIDI and U-MIDI items). When off, velocity has no effect on level.
-- **LPF Velocity** (`lpf_velocity`, on/off). When on, the LPF env amount is scaled by velocity (0–1) (INFERRED). It affects only the filter envelope's contribution to the cutoff. The Poly Mod filter-env route is left unscaled: this is a design choice (INFERRED), and whether velocity reaches that route on the hardware is UNVERIFIED. 
+- **LPF Velocity** (`lpf_velocity`, on/off). When on, the LPF env amount is scaled by velocity (0–1) (INFERRED). It affects only the filter envelope's contribution to the cutoff. The Poly Mod filter-env route is left unscaled: this is a design choice (INFERRED), and whether velocity reaches that route on the hardware is UNVERIFIED.
 - **HPF Env Amount, HPF Key Amount, HPF Velocity** (`hpf_env_amount`, `hpf_key_track`, `hpf_velocity`; part 3). The HPF follows the same filter envelope as the LPF with its own bipolar amount (OM p.23-24), and has its own key amount and velocity switch. All three work exactly like the LPF's:
   - env range ±`kEnvOctaves`, linear in the knob, centre 127 = 0;
   - key amount Off / Half / Full = 0 / 0.5 / 1 octave per octave, pivot on middle C;
@@ -50,6 +50,8 @@ A session saved before these IDs existed therefore loads unchanged. The tests ch
 | Retrigger | the new velocity applies within 60 samples, with no glide from the old one |
 | Steal with LPF Velocity on | the new factor applies at once: 1–3 ms after the steal the output is within 0.3 of a twin that already had it (0.17 simulated; 0.75 with a glide) |
 | HPF Env Amount | +0.6 on a 20 Hz HPF thins a 220 Hz saw (RMS × 0.52); −0.6 on a 3 kHz HPF opens it (× 5.6); 0 is bit-identical to no HPF env |
+| HPF env follows the filter envelope | with a filter envelope that decays to 0 (amp envelope held), +0.6 differs from 0 at the start (0.38) and not at all once it has decayed (< 1e-3): neither a static offset nor the amp envelope passes |
+| HPF Env Amount change mid-note | glides: just after the control delay the voice is still near a twin held at the old amount (0.023 vs 0.39 from the new one; a step reads 0.32 vs 0.32), and settles on the new one |
 | HPF Velocity on / off | as for the LPF: equals env amount × velocity (< 1e-4); off leaves the filter unchanged; the HPF switch does not touch the LPF |
 | HPF Key Amount | Half / Full at note 72 equal the cutoff raised by 1/2 / 1 octave (< 1e-4); no shift at note 60 |
 | Steal with HPF Velocity on | 1–5 ms after the steal within 0.3 of the twin (0.08 simulated; 0.54 with a glide) |

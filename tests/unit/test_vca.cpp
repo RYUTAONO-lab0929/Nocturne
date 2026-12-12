@@ -440,3 +440,69 @@ TEST_CASE ("HPF: hardware defaults keep the old sound; panel values map like the
     g.hpfEnvAmount = 0.0f;
     CHECK (hw::toSynthParams (g).hpfEnvAmount == Catch::Approx (-1.0f));
 }
+
+TEST_CASE ("HPF: Env Amount follows the filter envelope as it decays", "[vca][hpf]")
+{
+    // Filter envelope decays to 0 within ~20 ms (sustain 0), the amp envelope
+    // holds. With the HPF env the start is thinner; once the filter envelope
+    // has died away the two renders are the same. (A static offset, or the
+    // amp envelope in its place, would keep them apart.)
+    auto patch = [] (float amount) {
+        return [=] (SynthParams& p) {
+            hpfPatch (20.0f, amount, false) (p);
+            p.filterEnv = { 0.0005f, 0.02f, 0.0f, 0.1f };
+        };
+    };
+    const auto withEnv = renderNote (patch (0.6f), 57, 1.0f, 12000);
+    const auto without = renderNote (patch (0.0f), 57, 1.0f, 12000);
+    double early = 0.0, late = 0.0;
+    for (size_t k = 60; k < 300; ++k)
+        early = std::max (early, (double) std::abs (withEnv[k] - without[k]));
+    for (size_t k = 8000; k < withEnv.size(); ++k)
+        late = std::max (late, (double) std::abs (withEnv[k] - without[k]));
+    CAPTURE (early, late);
+    CHECK (early > 0.05);
+    CHECK (late < 1e-3);
+}
+
+TEST_CASE ("HPF: an Env Amount change mid-note glides", "[vca][hpf]")
+{
+    // 0 -> 0.6 between two blocks, sustain 1: the cutoff should move over the
+    // 5 ms smoother, not jump. Against twins held at 0 and at 0.6 from the
+    // start, the changed voice is still near the 0 twin just after the
+    // control delay, and reaches the 0.6 twin later.
+    auto patch = [] (float amount) {
+        SynthParams p;
+        hpfPatch (20.0f, amount, false) (p);
+        p.osc1.level = 1.0f;
+        p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.1f };
+        return p;
+    };
+    Voice changed, at0, at6;
+    for (Voice* v : { &changed, &at0, &at6 })
+    {
+        v->prepare (48000.0, 0x1234u);
+        v->start (57, 1.0f, 1);
+    }
+    std::vector<float> a (4800, 0.0f), b (4800, 0.0f), c (4800, 0.0f);
+    changed.render (patch (0.0f), a.data(), 4800);
+    at0.render (patch (0.0f), b.data(), 4800);
+    at6.render (patch (0.6f), c.data(), 4800);
+    std::fill (a.begin(), a.end(), 0.0f);
+    std::fill (b.begin(), b.end(), 0.0f);
+    std::fill (c.begin(), c.end(), 0.0f);
+    changed.render (patch (0.6f), a.data(), 4800);
+    at0.render (patch (0.0f), b.data(), 4800);
+    at6.render (patch (0.6f), c.data(), 4800);
+    double nearOld = 0.0, farFromNew = 0.0, settled = 0.0;
+    for (size_t k = 48; k < 72; ++k) // the first 0.5 ms after the 47-sample control delay
+    {
+        nearOld = std::max (nearOld, (double) std::abs (a[k] - b[k]));
+        farFromNew = std::max (farFromNew, (double) std::abs (a[k] - c[k]));
+    }
+    for (size_t k = 2400; k < 4800; ++k)
+        settled = std::max (settled, (double) std::abs (a[k] - c[k]));
+    CAPTURE (nearOld, farFromNew, settled);
+    CHECK (nearOld < 0.3 * farFromNew); // simulated 0.023 vs 0.39; a step reads 0.32 vs 0.32
+    CHECK (settled < 1e-3);
+}
