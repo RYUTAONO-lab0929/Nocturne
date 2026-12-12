@@ -101,3 +101,10 @@ Resume: open the repo in Claude Code and run
 - Started with the tests the phaser review asked for (right channel's sound, block-size invariance, tiny signals).
 - Review round 1: fractional delays untested (a no-interpolation mutant survived), triangle shape untested, docs overclaimed exactness — fractional comb test at 44.1 kHz against the interpolated formula, triangle points, 22.05/192 kHz, docs qualified with measured high-comb softening. Round 2 APPROVE; its nits (zipper grit during the sweep, right-channel finite check) also closed. CI 48942938853 green.
 - Effects: 8 of 13 algorithms. Next: NOC-FX-RING or NOC-DSP-LPF-002 (#22).
+
+## Iteration 18 — 2026-12-12
+- PR #112 merged (NOC-FX-RING, closes #42): ring modulator with low-note tracking — balanced out = in·sin(carrier); free carrier 10 Hz–5 kHz; tracking on: lowest held note ±2 octaves by Param 1, capped at 5 kHz, last held note remembered (also while tracking is off); 10 ms log-frequency glide. Behaviour INFERRED (tracking UNVERIFIED). Every slot-A type is now implemented.
+- Wiring: fx::Clock::lowestNote, filled with the lowest note held at any moment of the block (block start + after each MIDI event) from the new SynthEngine::lowestHeldNote().
+- Distinct: a sine becomes only the sum and difference tones; every other shipped effect keeps the input frequency.
+- Review round 1: the note was read after the whole block (short notes lost, block-size dependent), note only remembered while tracking on, glide only checked internally, aliasing at high tracked carriers, accessor thread-safety wording — all fixed. Round 2 APPROVE; its nit (float phase step) closed with a 10 s tuning test. CI 48945583890 green.
+- Effects: 9 of 13 algorithms. Next: reverbs or NOC-DSP-LPF-002 (#22).
