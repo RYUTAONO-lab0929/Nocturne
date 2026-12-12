@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-12",
   "level": "pre-A",
-  "iteration": 10,
+  "iteration": 11,
   "toolchain": {
     "os": "macOS 26.6 arm64",
     "clang": "Apple clang 21.0.0",
@@ -16,8 +16,8 @@
     "standalone": "ok (local + CI build)"
   },
   "tests": {
-    "dsp_unit": "86/86 pass",
-    "asan_ubsan": "86/86 pass",
+    "dsp_unit": "91/91 pass",
+    "asan_ubsan": "91/91 pass",
     "plugin_integration": "7 cases / 139 assertions pass (CI)",
     "pluginval_vst3_strict10": "SUCCESS (local + CI)",
     "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI"
@@ -27,7 +27,6 @@
     "NOC-MOD-LFO-001 (clock sync open, #27)"
   ],
   "next": [
-    "NOC-MOD-LFO-001: random at max rate = white noise",
     "NOC-FX-001 (#36)",
     "NOC-DSP-LPF-002 (#22)"
   ],
