@@ -1021,7 +1021,7 @@
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
       "issue": 27,
-      "verification": "Baseline merged in PR #81 (CI run 48902857593, commit d5cdfc4: 48/48 tests incl. ASan/UBSan, pluginval SUCCESS). Rate within 0.1 % at 0.1-100 Hz x 44.1/48/96 kHz; shapes exact; 6 destinations verified; wheel+initial sum; key reset incl. pedal-held (INFERRED); depth 0 bit-identical to direct voice render. 15 mutants fail. Open: clock sync (needs NOC-CLOCK-001)."
+      "verification": "Baseline merged in PR #81 (CI run 48902857593, commit d5cdfc4: 48/48 tests incl. ASan/UBSan, pluginval SUCCESS). Rate within 0.1 % at 0.1-100 Hz x 44.1/48/96 kHz; shapes exact; 6 destinations verified; wheel+initial sum; key reset incl. pedal-held (INFERRED); depth 0 bit-identical to direct voice render. 15 mutants fail. Open: clock sync (needs NOC-CLOCK-001). | Clock sync merged in PR #90 (CI 48919126740, commit 896ae4b): 86/86 incl. ASan/UBSan, plug-in tests 7/139, pluginval SUCCESS; phase = host PPQ / division for 5 render splits, Random per cycle, 19 INFERRED divisions; two review rounds, mutants fail. Remaining: random-at-max-rate white noise (OM p.34-35)."
     },
     {
       "id": "NOC-MOD-POLY-001",
