@@ -51,3 +51,8 @@ Resume: open the repo in Claude Code and run
 - Found: the JUCE build's AU and Standalone bundles fail `codesign --verify --strict`; install ad-hoc signs the staged copy and verifies it (never claims Developer ID/notarization). The build itself still produces those bundles — worth fixing at the source later.
 - Review round 1: pruning could delete this run's backup, no signal handling, partial placement nested the old version; while testing the fix a further race (signal between move-aside and its bookkeeping) was found and fixed. Round 2 APPROVE.
 - Follow-up here: `--help` printed a truncated header (review nit), fixed.
+
+## Iteration 10 — 2026-12-12
+- New task NOC-INFRA-005 (#94) from the PR #92 finding; PR #95 merged: a POST_BUILD step ad-hoc signs the VST3, AU and Standalone bundles and verifies them strictly; CI checks all three before pluginval. Local signature only (Developer ID/notarization still blocked on owner credentials).
+- Review APPROVE (POST_BUILD runs after JUCE's own steps incl. VST3 moduleinfo). Known limit: a resource-only rebuild without relinking keeps the old signature; install.sh covers it.
+- Next: finish NOC-MOD-LFO-001 (random shape at max rate = white noise), then NOC-FX-001 / NOC-DSP-LPF-002.
