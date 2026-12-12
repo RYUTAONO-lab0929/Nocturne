@@ -5,7 +5,8 @@
 // largest space, rOO the second largest; Param 1 = reverb time, Param 2 =
 // early reflections amount.
 //
-// INFERRED (ranges and structure UNVERIFIED, EFFECTS_MODEL.md §4-5, U-FX-3):
+// INFERRED (ranges and structure UNVERIFIED: EFFECTS_MODEL.md §4-5,
+// UNKNOWN_PARAMETERS.md U-FX-3):
 //   * late reverb: 8-line feedback delay network with a Householder matrix
 //     (orthogonal, so the loop alone loses no energy). Each line has a gain
 //     10^(-3 D / (RT60 sr)), so low frequencies fall 60 dB in RT60 seconds,

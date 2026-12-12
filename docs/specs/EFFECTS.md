@@ -73,7 +73,7 @@ Shipped algorithms come from `fx::makeEffect` (`src/dsp/effects/Effects.h`; shar
 
 ### Hall (`HAL`, NOC-FX-HALL) and room (`rOO`, NOC-FX-ROOM) reverbs
 - DOCUMENTED (OM p.30, p.32-33): slot B only; the hall is the largest space, the room the second largest; Param 1 = reverb time, Param 2 = early reflections amount.
-- INFERRED (structure and ranges UNVERIFIED, research §5, U-FX-3) — `src/dsp/effects/Reverb.h`, one class `FdnReverb` with two voicings:
+- INFERRED (structure and ranges UNVERIFIED: EFFECTS_MODEL.md §5, UNKNOWN_PARAMETERS.md U-FX-3) — `src/dsp/effects/Reverb.h`, one class `FdnReverb` with two voicings:
   - Mono input (L+R)/2 → pre-delay (hall 20 ms, room 4 ms) → four series all-pass diffusers (g = 0.6) → 8-line feedback delay network, Householder matrix (orthogonal).
   - Each line: gain 10^(−3·D/(RT60·fs)) so the low band falls 60 dB in RT60, then a one-pole low-pass with DC gain 1 (hall 6 kHz, room 4 kHz): treble dies sooner.
   - Line lengths: hall 29.7–79.3 ms, room 7.3–23.3 ms. Left and right read the lines with different sign patterns (decorrelated tails).
