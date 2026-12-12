@@ -9,7 +9,8 @@ NocturneProcessor::NocturneProcessor()
       apvts (*this, nullptr, "NocturneState", createParameterLayout()),
       snapshot (apvts)
 {
-    // A constant at every rate: hosts that ask before prepareToPlay get it too.
+    // Before prepareToPlay the rate is unknown: report the 2x latency (47),
+    // which is right below 176.4 kHz; prepareToPlay sets the real one.
     setLatencySamples (dsp::NewtonLowpass::latencySamples());
 }
 
@@ -17,9 +18,10 @@ void NocturneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, samplesPerBlock);
     engine.setParams (snapshot.read (pitchBendSemis));
-    // Every voice's LPF runs at 2x with a linear-phase half-band, so all audio
-    // is late by a fixed number of samples; report it so hosts compensate.
-    setLatencySamples (dsp::NewtonLowpass::latencySamples());
+    // Below 176.4 kHz every voice's LPF runs at 2x with a linear-phase
+    // half-band, so all audio is 47 samples late; from 176.4 kHz up it runs at
+    // 1x with no latency (NOC-DSP-OSC-006). Report it so hosts compensate.
+    setLatencySamples (dsp::NewtonLowpass::latencySamplesAt (sampleRate));
     clock.prepare (sampleRate);
     const int fxBlock = std::max (1, samplesPerBlock);
     effects.prepare (sampleRate, fxBlock, fxFactory);

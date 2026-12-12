@@ -327,14 +327,25 @@ namespace nocturne::dsp
     mode-locks to the sample period above ~6 kHz), and harmonics of the tanh
     stages above the base Nyquist are filtered before decimation.
     Cutoff is the small-signal cutoff, clamped to [10 Hz, 0.45 * base rate];
-    it is not rescaled for the self-oscillation pitch (see the doc). */
+    it is not rescaled for the self-oscillation pitch (see the doc).
+
+    Per-rate factor (NOC-DSP-OSC-006, #24): from kOneXRate (176.4 kHz) up the
+    core runs at 1x, i.e. at 176.4-192 kHz, as fast as it runs at 2x for an
+    88.2-96 kHz host (whose 20 kHz self-oscillation is tested), so nothing is
+    lost: no resampling, no latency, half the cost. Below it, 2x with the
+    half-band pair (latency 47 base samples). 1x at 96 kHz was rejected: the
+    self-oscillation mode-locks at a 20 kHz cutoff (ratio 0.80, not 0.851). */
 class NewtonLowpass
 {
 public:
+    static constexpr double kOneXRate = 176400.0;
+
     void prepare (double sampleRate) noexcept
     {
         baseRate = sampleRate > 0.0 ? sampleRate : 48000.0;
-        core.prepare (2.0 * baseRate);
+        twoX = baseRate < kOneXRate;
+        core.prepare (twoX ? 2.0 * baseRate : baseRate);
+        core.reset();
         os.reset();
     }
     void reset() noexcept
@@ -345,20 +356,33 @@ public:
 
     float process (float in, double cutoffHz, float resonance) noexcept
     {
-        // Clamp at the base rate, then one tan for both high-rate samples.
-        const double g = std::tan (lpf::kPi * lpf::clampFc (cutoffHz, baseRate) / (2.0 * baseRate));
+        // Clamp at the base rate, then one tan (for both high-rate samples at 2x).
+        const double fc = lpf::clampFc (cutoffHz, baseRate);
         const double k = lpf::feedbackK (resonance);
         // Non-finite input is silence before it reaches the resampler's history.
         const double x = lpf::safeInput ((double) in);
+        if (! twoX)
+            return static_cast<float> (lpf::flush (core.step (x, std::tan (lpf::kPi * fc / baseRate), k)));
+        const double g = std::tan (lpf::kPi * fc / (2.0 * baseRate));
         const double y = os.process (x, [&] (double v) { return core.step (lpf::safeInput (v), g, k); });
         return static_cast<float> (lpf::flush (y));
     }
 
     long getFallbacks() const noexcept { return core.getFallbacks(); }
+    /** Latency at 2x (host rates below kOneXRate, 176.4 kHz): 47 base samples. */
     static constexpr int latencySamples() noexcept { return Oversampler2x::latencySamples(); }
+    /** Latency at a given host rate: 47 below kOneXRate (176.4 kHz), 0 from it up. */
+    static constexpr int latencySamplesAt (double sampleRate) noexcept
+    {
+        return sampleRate > 0.0 && sampleRate >= kOneXRate ? 0 : latencySamples();
+    }
+    /** Latency for the rate this filter was prepared at. */
+    int latency() const noexcept { return twoX ? latencySamples() : 0; }
+    bool isOversampled() const noexcept { return twoX; }
 
 private:
     double baseRate = 48000.0;
+    bool twoX = true;
     lpf::Newton core;
     Oversampler2x os;
 };

@@ -20,19 +20,20 @@ void setParam (NocturneProcessor& p, const char* id, float value)
 
 TEST_CASE ("The processor reports the voice LPF latency to the host, and its audio really is that late", "[plugin][latency]")
 {
-    const int latency = dsp::NewtonLowpass::latencySamples();
     {
         NocturneProcessor fresh;
-        CHECK (fresh.getLatencySamples() == latency); // before prepareToPlay
+        CHECK (fresh.getLatencySamples() == 47); // before prepareToPlay: the 2x value
     }
-    for (const double sr : { 44100.0, 48000.0, 96000.0 })
+    // NOC-DSP-OSC-006: 2x (47 samples) below 176.4 kHz, 1x (0) from it up.
+    for (const double sr : { 44100.0, 48000.0, 96000.0, 192000.0 })
     {
+        const int latency = sr < 176400.0 ? 47 : 0;
         NocturneProcessor p;
         setParam (p, pid::aenvA, 0.0f);     // fastest attack
         setParam (p, pid::lpfCutoff, 164.0f); // fully open
         p.prepareToPlay (sr, 256);
         CHECK (p.getLatencySamples() == latency);
-        CHECK (latency == 47);
+        CHECK (dsp::NewtonLowpass::latencySamplesAt (sr) == latency);
 
         // A note at sample 0: the voices' first audible output arrives within
         // a few samples after the reported latency (the half-band's centre),

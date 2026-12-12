@@ -57,6 +57,24 @@ Same machine and scenario, build of branch `feature/22-newton-in-voice` (base c7
 - The wall-clock maxima of 404 % (96k/32), 193.5 % (192k/128), 103.7 % (192k/32) and 72.9 % (44.1k/128) are scheduling outliers (the thread was descheduled): in each of those rows the thread-CPU maximum stays far lower (below 100 %), and the p99 columns of both clocks agree.
 - The control-signal delays added in review (LPF, HPF and VCA controls aligned with the filter latency) cost nothing measurable: a rerun of 48k/128 worst gives thread-CPU p99 384.5 µs (14.4 %).
 
+## After NOC-DSP-OSC-006 part 1 (LPF at 1x from 176.4 kHz, #24)
+
+Same machine and tool. The engine is unchanged below 176.4 kHz. Thread-CPU columns; % of the real-time budget:
+
+| mode | sample rate | block | CPU p50 | CPU p99 | CPU max | p99 before (2x) |
+|---|---|---|---|---|---|---|
+| worst | 48000 | 128 | 365.5 (13.7%) | 431.7 (16.2%) | 853.2 (32.0%) | 14.4 % |
+| worst | 96000 | 128 | 357.2 (26.8%) | 417.2 (31.3%) | 772.0 (57.9%) | — |
+| worst | 176400 | 128 | 199.7 (27.5%) | 237.4 (32.7%) | 451.5 (62.2%) | — |
+| worst | 192000 | 32 | 49.1 (29.5%) | 66.5 (39.9%) | 151.2 (90.7%) | 60.2 % |
+| worst | 192000 | 128 | 194.5 (29.2%) | 233.1 (35.0%) | 465.3 (69.8%) | 55.6 % |
+| worst | 192000 | 512 | 784.2 (29.4%) | 868.8 (32.6%) | 1250.1 (46.9%) | 53.6 % |
+
+- At 176.4–192 kHz the voice LPF runs at 1x. The core rate is then the same as at 2x for an 88.2–96 kHz host, so the self-oscillation stays at 0.851 up to a 20 kHz cutoff (tested). Cost per second of audio halves: the 192 kHz worst-case p99 goes from about 55 % of the buffer to about 35 %.
+- 44.1–96 kHz still run at 2x. The 48 kHz row is within run-to-run noise of the earlier 14.4 % (this machine was busier: other builds were running).
+- The 192k/32 thread-CPU maximum (90.7 %) is still high. It is a single-block outlier: p99 is 39.9 %. Short blocks at 192 kHz remain the tightest case.
+- 1x at 88.2–96 kHz was rejected: the self-oscillation mode-locks at a 20 kHz cutoff (ratio 0.80 instead of 0.851). An existing test pins that, and 96 kHz already has room (p99 about 31 %).
+
 ## Not yet measured
 - Apple **M1** (target hardware), an idle machine, plug-in processBlock overhead inside a DAW, effects, oscillator oversampling, Slop/Vintage, GUI open.
 - Profiling (hot spots) — required before any optimisation (MASTER_PLAN §7).

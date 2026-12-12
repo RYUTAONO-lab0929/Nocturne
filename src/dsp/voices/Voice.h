@@ -56,6 +56,13 @@ public:
         osc2.prepare (sr);
         sub.reset();
         lpf.prepare (sr);
+        // Control delays follow the LPF's latency at this rate (47 at 2x, 0 at 1x).
+        lpfDelay = lpf.latency();
+        lpCtl.setLength ((lpfDelay - 1) / 2 > 0 ? (lpfDelay - 1) / 2 : 0);
+        hpCtl.setLength (lpfDelay);
+        gainCtl.setLength (lpfDelay);
+        controlsPrimed = false;
+        tailSamples = 0;
         hpf.prepare (sr);
         filterEnv.prepare (sr);
         ampEnv.prepare (sr);
@@ -112,7 +119,7 @@ public:
         ampEnv.noteOff();
     }
 
-    /** Active while the amp envelope runs and for kLpfDelay samples after it
+    /** Active while the amp envelope runs and for the LPF latency after it
         ends: the delayed VCA gain still holds the end of the release. */
     bool isActive() const noexcept { return ampEnv.isActive() || tailSamples > 0; }
     bool isGateOn() const noexcept { return gate; }
@@ -169,7 +176,7 @@ public:
             const float fe = filterEnv.process();
             const float ae = ampEnv.process();
             if (ampEnv.isActive())
-                tailSamples = kLpfDelay; // play out the delayed gain after the release ends
+                tailSamples = lpfDelay; // play out the delayed gain after the release ends
             else if (tailSamples > 0)
                 --tailSamples;
             const float lvl1 = smooth[kLevel1].next(), lvl2 = smooth[kLevel2].next();
@@ -261,8 +268,9 @@ public:
                 gain *= cachedGain;
             }
 
-            // The LPF's half-band delays its audio: the core sees the input
-            // kLpfCoreDelay base samples late and its output is kLpfDelay late.
+            // At 2x the LPF's half-band delays its audio: the core sees the input
+            // (lpfDelay - 1) / 2 + 0.5 base samples late and its output is
+            // lpfDelay late. At 1x (from 176.4 kHz) both are 0.
             // Delay the controls to match, so modulation, the HPF and the VCA
             // act on the audio they were computed for (NOC-DSP-LPF-002 part 2b).
             if (! controlsPrimed)
@@ -273,11 +281,15 @@ public:
                 gainCtl.fill (0.0f); // silence before the note
                 controlsPrimed = true;
             }
-            const LpControl lp23 = lpCtl.push ({ lpLog2, res });
-            // 23.5 samples. Tests resolve the alignment to about a sample (half
-            // a sample is ~1.7 deg at 440 Hz), so 23 vs 23.5 is not pinned.
-            const LpControl lpNow { 0.5 * (lp23.log2Hz + lpCtlPrev.log2Hz), 0.5f * (lp23.res + lpCtlPrev.res) };
-            lpCtlPrev = lp23;
+            LpControl lpNow { lpLog2, res };
+            if (lpfDelay > 0)
+            {
+                const LpControl lp23 = lpCtl.push ({ lpLog2, res });
+                // 23.5 samples. Tests resolve the alignment to about a sample (half
+                // a sample is ~1.7 deg at 440 Hz), so 23 vs 23.5 is not pinned.
+                lpNow = { 0.5 * (lp23.log2Hz + lpCtlPrev.log2Hz), 0.5f * (lp23.res + lpCtlPrev.res) };
+                lpCtlPrev = lp23;
+            }
             const HpControl hpNow = hpCtl.push ({ hpLog2Mod, hpRes });
             const float gainNow = gainCtl.push (gain);
 
@@ -322,19 +334,28 @@ private:
     {
         std::array<T, N> buf {};
         int pos = 0;
+        int len = N; // active length, 0..N (0: no delay)
+        void setLength (int l) noexcept
+        {
+            len = l < 0 ? 0 : (l > N ? N : l);
+            pos = 0;
+        }
         T push (T v) noexcept
         {
+            if (len == 0)
+                return v;
             const T outV = buf[(size_t) pos];
             buf[(size_t) pos] = v;
-            pos = pos + 1 == N ? 0 : pos + 1;
+            pos = pos + 1 == len ? 0 : pos + 1;
             return outV;
         }
         void fill (T v) noexcept { buf.fill (v); }
     };
     struct LpControl { double log2Hz = 0.0; float res = 0.0f; };
     struct HpControl { double log2Hz = 0.0; float res = 0.0f; };
-    static constexpr int kLpfDelay = NewtonLowpass::latencySamples();      // 47: audio out
-    static constexpr int kLpfCoreDelay = (kLpfDelay - 1) / 2;              // 23 (+ 0.5): core input
+    static constexpr int kLpfDelay = NewtonLowpass::latencySamples();      // 47: audio out at 2x (max)
+    static constexpr int kLpfCoreDelay = (kLpfDelay - 1) / 2;              // 23 (+ 0.5): core input at 2x
+    int lpfDelay = kLpfDelay;                                              // at the prepared rate: 47 or 0
 
     double sampleRate = 48000.0;
     VcoOscillator osc1, osc2;
