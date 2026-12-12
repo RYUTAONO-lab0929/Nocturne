@@ -489,7 +489,11 @@ TEST_CASE ("Plate is distinct from hall and room: immediate onset, dense start, 
     CHECK (firstNonZero (ip.l) < firstNonZero (ir.l));
     // Late reverb alone (Param 2 = 0) starts after 1 ms pre-delay + the 4.1 ms line.
     FdnReverb late (ReverbModel::plate);
-    CHECK (firstNonZero (impulse (late, params (Type::plate, 0.5f, 0.0f), 960).l) == 48 + 197);
+    const auto lateIr = impulse (late, params (Type::plate, 0.5f, 0.0f), 960);
+    CHECK (firstNonZero (lateIr.l) == 48 + 197);
+    // ... and its first sample is 0.35 (output) * 0.5 (input) * g^4 (four all-pass
+    // diffusers pass -g immediately): pins the plate's diffusion g = 0.75.
+    CHECK (lateIr.l[245] == Catch::Approx (0.35 * 0.5 * std::pow (0.75, 4)).epsilon (1e-6));
 
     // Density in 10-30 ms (late reverb only): the plate is already dense.
     auto density = [] (const Ir& x) {
@@ -522,4 +526,39 @@ TEST_CASE ("Plate is distinct from hall and room: immediate onset, dense start, 
     CAPTURE (bp, bh, br);
     CHECK (bp > 10.0 * br); // far brighter than the room (measured ~20x)
     CHECK (bp > bh);        // and at least as bright as the hall (measured ~1.1x)
+}
+
+TEST_CASE ("Reverb tails have no strong periodicity (line lengths not commensurate)", "[fx][reverb]")
+{
+    // Largest normalised autocorrelation of the left tail (0.2-1.0 s) over
+    // lags 1-100 ms, at a 1.5 s reverb time. Measured: hall 0.21, room 0.37,
+    // plate 0.37; plate lines in integer ratios (4, 6, 8, 8 ... 16 ms) give
+    // 0.48, all-equal lines 0.91. An FDN tail always keeps some, so this only
+    // catches gross cases: the same ratios with the first line at 4.1 ms
+    // still give 0.37.
+    struct Case
+    {
+        ReverbModel m;
+        double limit;
+    };
+    for (const auto c : { Case { ReverbModel::hall, 0.30 }, Case { ReverbModel::room, 0.42 }, Case { ReverbModel::plate, 0.42 } })
+    {
+        FdnReverb fx (c.m);
+        const auto& v = fx.getVoicing();
+        const float p1 = (float) (std::log (1.5 / v.minRt) / std::log (v.maxRt / v.minRt));
+        const auto ir = impulse (fx, params (typeOf (c.m), p1, 0.0f), 72000);
+        double e = 0.0;
+        for (size_t i = 9600; i < 48000; ++i)
+            e += (double) ir.l[i] * ir.l[i];
+        double worst = 0.0;
+        for (size_t lag = 48; lag < 4800; ++lag)
+        {
+            double s = 0.0;
+            for (size_t i = 9600; i < 48000; ++i)
+                s += (double) ir.l[i] * ir.l[i + lag];
+            worst = std::max (worst, std::abs (s) / e);
+        }
+        CAPTURE ((int) c.m, worst);
+        CHECK (worst < c.limit);
+    }
 }

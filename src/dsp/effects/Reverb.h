@@ -22,7 +22,9 @@
 //     stronger diffusion (0.75) for an immediately dense onset, a bright
 //     tail (damping 18 kHz: the short lines pass the filter ~5x as often per
 //     second as the hall's, so it ends up about as bright as the hall and far
-//     brighter than the room) and a tight cluster of reflections (1.3-9.7 ms).
+//     brighter than the room; nominal: below 36 kHz sample rate it is at or
+//     above Nyquist and barely filters) and a tight cluster of reflections
+//     (1.3-9.7 ms).
 //   * reverb time: Hall 1-8 s, Room 0.3-2.5 s, Plate 0.5-5 s, exponential in Param 1;
 //     reverb time and reflection level glide per sample (~50 ms).
 //   * Clock Sync does not apply.
