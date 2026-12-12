@@ -26,17 +26,22 @@ Code: `src/dsp/effects/EffectsChain.h` (JUCE-free, header-only). Research: `docs
 - Tests (`tests/integration/test_plugin_fx.cpp`): parameters reach the chain; with Effects Off the plug-in output is bit-identical to the engine rendered alone (stereo and mono); host blocks longer than prepared.
 
 ## Algorithms
-Shipped algorithms come from `fx::makeEffect` (`src/dsp/effects/DigitalDelay.h` for now), the processor's default factory; tests can swap in stand-ins with `NocturneProcessor::setEffectFactory`.
+Shipped algorithms come from `fx::makeEffect` (`src/dsp/effects/Effects.h`; shared delay line and time glide in `DelayLine.h`), the processor's default factory; tests can swap in stand-ins with `NocturneProcessor::setEffectFactory`.
 
 ### Digital delay (`ddl`, NOC-FX-DDL)
 - DOCUMENTED (OM p.29, p.31-32): Param 1 = time, Param 2 = feedback, Clock Sync picks a note length; synced times above 1 s are halved; maximum 1 s.
 - INFERRED: full bandwidth (no filter in the feedback loop — that is what sets it apart from the BBD); free time 5 ms · 200^p1 (5 ms … 1 s); feedback = 0.95 · p2 (always dies away, flushed to exact 0 below −300 dB so no denormals linger; peak at most 1/(1 − 0.95) = 20× the input); hardware ranges UNVERIFIED (EFFECTS_MODEL.md §4), these are Nocturne's choices; stereo in, left and right lines independent with the same time; time changes glide over ~50 ms (pitch bends, no clicks; a big jump reads the line up to ~20× fast or backwards and can alias, accepted); the first block after a reset starts at the target time.
 - Tests (`tests/unit/test_digital_delay.cpp`): time/feedback curves; impulse response = single-sample echoes at T, 2T, 3T with gains 1, fb, fb²; channel independence; sync at 120 and 60 BPM incl. halving; full-scale noise at max feedback for 10 s stays finite and ≤ 20; NaN/inf settings; glide without clicks; reset silences repeats; factory types.
 - `getTailLengthSeconds()` = 2 s (INFERRED compromise; at 1 s and maximum feedback the repeats need ~135 s to fall 60 dB).
-- Acceptance "distinct from siblings": the IR is single-sample echoes; the comparison test against the BBD comes with NOC-FX-BBD, the first sibling.
+- Acceptance "distinct from siblings": the IR is single-sample echoes; compared with the BBD in `tests/unit/test_bbd_delay.cpp`.
+
+### Bucket-brigade delay (`bbd`, NOC-FX-BBD)
+- DOCUMENTED (OM p.29, p.32): emulates a bucket-brigade delay — shorter times, treble loss, warmer; Param 1 time, Param 2 feedback, Clock Sync note lengths (≤ 1 s by halving).
+- INFERRED (ranges UNVERIFIED): free time 10 ms · 50^p1 (10 … 500 ms; synced lengths may reach 1 s); treble loss tied to the delay time like a BBD clock — cutoff 6 kHz · √(20 ms / time), limited to 1–9 kHz, one one-pole filter before the line and one after it, so every repeat is darker; tanh saturation in the loop, feedback up to 0.98, output never above full scale; 50 ms glide. Clock noise and companding hiss are not modelled.
+- Tests (`tests/unit/test_bbd_delay.cpp`): curves; echo at the delay time with unity DC gain and a smooth two-stage rise; second echo scaled by the feedback and darker; **same synced time as the digital delay but a much darker, lower echo** (acceptance "distinct from siblings" for both delays); longer delay darker; 10 s of ±4 noise at max feedback stays finite, ≤ 1, no denormals; exact silence after ~17 s at the shortest time; channel independence; resets (mid-echo and right after input); factory.
 
 ## Not yet
-The other algorithms (NOC-FX-BBD, CHO, PH, FL, RING, HALL, ROOM, PLATE, SPRING).
+The other algorithms (NOC-FX-CHO, PH, FL, RING, HALL, ROOM, PLATE, SPRING).
 
 ## Tests
 `tests/unit/test_effects_chain.cpp`: slot type rules, bit-exact bypass (incl. after a fade, −0.0, NaN effect), pass-through of Off/unimplemented while On, mix law at 0/0.25/0.5/1, series order, ramped mix/On/type changes, resets on enable and type change, block splitting, sanitised panel values, exact ramp length, delay sync divisions and halving.

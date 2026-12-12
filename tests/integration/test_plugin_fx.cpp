@@ -273,23 +273,26 @@ TEST_CASE ("processBlock before prepareToPlay with Effects On does not crash or 
     }
 }
 
-TEST_CASE ("Shipped digital delay: audible when On, bit-exact dry when Off", "[plugin][fx][ddl]")
+TEST_CASE ("Shipped delays (BBD, digital): audible when On, bit-exact dry when Off", "[plugin][fx][ddl][bbd]")
 {
     juce::ScopedJuceInitialiser_GUI init;
+    for (float type : { 1.0f, 2.0f })
+    {
+    INFO ("type " << type);
     NocturneProcessor dry, on, off; // default factory: the shipped algorithms
     for (auto* p : { &dry, &on, &off })
     {
         prepare (*p, 2);
-        setParam (*p, pid::fxAType, 2.0f); // Digital Delay
+        setParam (*p, pid::fxAType, type); // 1 = BBD, 2 = Digital Delay
         setParam (*p, pid::fxAMix, 127.0f);
-        setParam (*p, pid::fxAParam1, 100.0f);
+        setParam (*p, pid::fxAParam1, 20.0f); // short time: echoes inside the 2048 rendered samples
         setParam (*p, pid::fxAParam2, 64.0f);
     }
     setParam (on, pid::fxOn, 1.0f);
     const auto d = render (dry, 2, 8);
     const auto w = render (on, 2, 8);
     const auto o = render (off, 2, 8);
-    CHECK (on.getEffects().isImplemented (dsp::fx::Type::ddl));
+    CHECK (on.getEffects().isImplemented (static_cast<dsp::fx::Type> ((int) type)));
     for (int ch = 0; ch < 2; ++ch)
         CHECK (std::memcmp (d.getReadPointer (ch), o.getReadPointer (ch), 256 * sizeof (float)) == 0);
     CHECK (std::memcmp (d.getReadPointer (0), w.getReadPointer (0), 256 * sizeof (float)) != 0);
@@ -299,4 +302,5 @@ TEST_CASE ("Shipped digital delay: audible when On, bit-exact dry when Off", "[p
     CHECK (finite);
     CHECK (w.getMagnitude (0, 0, 256) > 0.001f);
     CHECK (on.getTailLengthSeconds() >= 1.0);
+    }
 }

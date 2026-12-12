@@ -206,14 +206,6 @@ TEST_CASE ("DDL: time changes glide (no clicks); reset clears the repeats", "[fx
     CHECK (rest == 0.0f);
 }
 
-TEST_CASE ("Shipped effects: the factory makes the digital delay only (others pass through)", "[fx][ddl]")
-{
-    CHECK (dynamic_cast<DigitalDelay*> (makeEffect (Type::ddl).get()) != nullptr);
-    for (int t = 0; t < kTypeCount; ++t)
-        if (static_cast<Type> (t) != Type::ddl)
-            CHECK (makeEffect (static_cast<Type> (t)) == nullptr);
-}
-
 TEST_CASE ("DDL: feedback stays in its own channel", "[fx][ddl]")
 {
     DigitalDelay d;
