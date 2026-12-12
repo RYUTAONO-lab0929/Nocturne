@@ -1,6 +1,6 @@
 # Feature Parity Matrix
 
-Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFERENCES.md`). Priority: P0 = core MVP, P1 = expected for parity, P2 = nice-to-have. Implementation status is NOT_STARTED for all rows.
+Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFERENCES.md`). Priority: P0 = core MVP, P1 = expected for parity, P2 = nice-to-have. Implementation status is tracked per row (NOT_STARTED / PARTIAL / DONE_BASELINE).
 
 ## In scope
 

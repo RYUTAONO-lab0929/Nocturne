@@ -16,31 +16,46 @@ using namespace nocturne::dsp;
 
 namespace
 {
+// The documented mapping (docs/architecture/ENVELOPES.md §1), computed here
+// independently of hw::envSeconds: 0.5 ms x 40000^(v/127).
+double expectedSeconds (float knob) { return 0.0005 * std::pow (40000.0, (double) knob / 127.0); }
+
 struct Times { double attack, decay99, release99; };
 
 // Seconds from note-on until the level first reaches 1.0; from the decay's start
 // until 99 % of the way from 1.0 to sustain; from note-off until 1 % of the
-// level at note-off.
-Times measure (float knob, double sr, float sustain = 0.0f)
+// held level.
+double attackTime (AdsrEnvelope& env, double sr)
 {
-    const float t = hw::envSeconds (knob);
-    AdsrEnvelope env;
-    env.prepare (sr);
-    env.setParams ({ t, t, sustain, t });
     env.noteOn();
     long n = 0;
     while (env.process() < 1.0f)
         ++n;
-    const double attack = (double) (n + 1) / sr;
-    const float target = sustain + 0.01f * (1.0f - sustain);
+    return (double) (n + 1) / sr;
+}
+
+// Through the panel mapping: hw::toSynthParams -> the envelope's parameters.
+// isFilter picks the filter or the amp envelope (each has its own knobs).
+Times measure (float knob, double sr, bool isFilter)
+{
+    auto paramsFor = [isFilter] (float a, float d, float sus, float r) {
+        hw::HardwareValues h;
+        hw::HardwareValues::Env& e = isFilter ? h.filterEnv : h.ampEnv;
+        e = { a, d, sus, r };
+        const SynthParams p = hw::toSynthParams (h);
+        return isFilter ? p.filterEnv : p.ampEnv;
+    };
+    AdsrEnvelope env;
+    env.prepare (sr);
+    env.setParams (paramsFor (knob, knob, 0.0f, 0.0f)); // sustain 0
+    const double attack = attackTime (env, sr);
     long m = 0;
-    while (env.process() > target)
+    while (env.process() > 0.01f) // 99 % of the way from 1.0 to 0
         ++m;
     const double decay = (double) (m + 1) / sr;
-    // Release from a held level of 0.5 (sustain 0.5 render).
     AdsrEnvelope rel;
     rel.prepare (sr);
-    rel.setParams ({ 0.0005f, 0.0005f, 0.5f, t });
+    rel.setParams (paramsFor (0.0f, 0.0f, 63.5f, knob)); // held at 0.5
     rel.noteOn();
     for (int i = 0; i < (int) (0.1 * sr); ++i)
         rel.process();
@@ -52,28 +67,38 @@ Times measure (float knob, double sr, float sustain = 0.0f)
 }
 } // namespace
 
-TEST_CASE ("Envelope curves: knob values give the mapped stage times at any rate", "[envelope][env002]")
+TEST_CASE ("Envelope curves: the documented table, from panel value to stage times", "[envelope][env002]")
 {
-    for (const double sr : { 44100.0, 48000.0, 96000.0 })
-        for (const float knob : { 0.0f, 16.0f, 40.0f, 64.0f, 80.0f, 100.0f, 127.0f })
-        {
-            const double t = hw::envSeconds (knob);
-            const Times m = measure (knob, sr);
-            CAPTURE (sr, knob, t, m.attack, m.decay99, m.release99);
-            const double tol = 0.01 * t + 2.0 / sr; // 1 % plus the sample grid
-            CHECK (std::abs (m.attack - t) <= tol);
-            CHECK (std::abs (m.decay99 - t) <= tol);
-            CHECK (std::abs (m.release99 - t) <= tol);
-        }
+    // Spot values of the table in ENVELOPES.md (literal, rounded as printed there).
+    CHECK (expectedSeconds (0.0f) == Catch::Approx (0.0005));
+    CHECK (expectedSeconds (64.0f) == Catch::Approx (0.104).epsilon (0.005));
+    CHECK (expectedSeconds (96.0f) == Catch::Approx (1.51).epsilon (0.005));
+    CHECK (expectedSeconds (127.0f) == Catch::Approx (20.0));
+    for (const bool isFilter : { true, false })
+        for (const double sr : { 44100.0, 48000.0, 96000.0 })
+            for (const float knob : { 0.0f, 16.0f, 40.0f, 64.0f, 80.0f, 100.0f, 127.0f })
+            {
+                const double t = expectedSeconds (knob);
+                const Times m = measure (knob, sr, isFilter);
+                CAPTURE (isFilter, sr, knob, t, m.attack, m.decay99, m.release99);
+                const double tol = 0.01 * t + 2.0 / sr; // 1 % plus the sample grid
+                CHECK (std::abs (m.attack - t) <= tol);
+                CHECK (std::abs (m.decay99 - t) <= tol);
+                CHECK (std::abs (m.release99 - t) <= tol);
+            }
 }
 
 namespace
 {
-std::vector<float> renderSweep (float lpfEnv, float polyModEnv, bool toLpf)
+std::vector<float> renderSweep (float lpfEnv, float polyModEnv, bool toLpf, double sr = 48000.0, int quality = 0,
+                                bool lpfVelocity = false, float velocity = 1.0f)
 {
     Voice voice;
-    voice.prepare (48000.0, 0x1234u);
+    voice.prepare (sr, 0x1234u);
+    voice.setQuality (quality);
     SynthParams p;
+    p.oscQuality = quality;
+    p.lpfVelocity = lpfVelocity;
     p.osc1.level = 1.0f;
     p.lpfCutoffHz = 200.0f;
     p.lpfEnvAmount = lpfEnv;
@@ -81,9 +106,9 @@ std::vector<float> renderSweep (float lpfEnv, float polyModEnv, bool toLpf)
     p.polyMod.toLpf = toLpf;
     p.filterEnv = { 0.01f, 0.4f, 0.2f, 0.2f };
     p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.1f };
-    voice.start (45, 1.0f, 1);
-    std::vector<float> y (24000, 0.0f);
-    voice.render (p, y.data(), 24000);
+    voice.start (45, velocity, 1);
+    std::vector<float> y ((size_t) (sr / 2.0), 0.0f);
+    voice.render (p, y.data(), (int) y.size());
     return y;
 }
 
@@ -105,13 +130,32 @@ TEST_CASE ("Envelope response procedure: in this model the two paths only add", 
     // differ. Here they carry the same envelope with the same scaling
     // (kEnvOctaves == kPolyModFilterOctaves), so the procedure is just a
     // smaller env amount. This pins that fact: a mechanism added later
-    // (once U-ENV-5 is measured) must change it on purpose.
+    // (once U-ENV-3 is measured) must change it on purpose.
     STATIC_CHECK (static_cast<double> (Voice::kEnvOctaves) == Voice::kPolyModFilterOctaves);
-    const auto procedure = renderSweep (0.6f, -0.2f, true);
-    const auto plainSmaller = renderSweep (0.4f, 0.0f, false);
-    const auto plainFull = renderSweep (0.6f, 0.0f, false);
-    const double same = maxDiff (procedure, plainSmaller), differs = maxDiff (procedure, plainFull);
+    struct Case { double sr; int quality; };
+    for (const Case c : { Case { 48000.0, 0 }, Case { 48000.0, 1 }, Case { 48000.0, 2 }, Case { 96000.0, 1 },
+                          Case { 44100.0, 2 } })
+    {
+        const auto procedure = renderSweep (0.6f, -0.2f, true, c.sr, c.quality);
+        const auto plainSmaller = renderSweep (0.4f, 0.0f, false, c.sr, c.quality);
+        const auto plainFull = renderSweep (0.6f, 0.0f, false, c.sr, c.quality);
+        const double same = maxDiff (procedure, plainSmaller), differs = maxDiff (procedure, plainFull);
+        CAPTURE (c.sr, c.quality, same, differs);
+        CHECK (same < 1e-4);    // rounding only
+        CHECK (differs > 0.05); // the Poly Mod path is live
+    }
+}
+
+TEST_CASE ("Envelope response procedure: LPF Velocity scales only the direct path", "[envelope][env002][polymod]")
+{
+    // With LPF Velocity on the depth is 7 fe (A v + B): an offset, not a depth
+    // proportional to velocity. At v = 0.5, LPF Env 0.6 with Poly Mod -0.2
+    // equals a fixed LPF Env of 0.1 with velocity off, and not 0.4 x v.
+    const auto procedure = renderSweep (0.6f, -0.2f, true, 48000.0, 0, true, 0.5f);
+    const auto offset = renderSweep (0.1f, 0.0f, false, 48000.0, 0, false, 0.5f);
+    const auto proportional = renderSweep (0.4f, 0.0f, false, 48000.0, 0, true, 0.5f);
+    const double same = maxDiff (procedure, offset), differs = maxDiff (procedure, proportional);
     CAPTURE (same, differs);
-    CHECK (same < 1e-4);   // rounding only
-    CHECK (differs > 0.05); // the Poly Mod path is live
+    CHECK (same < 1e-4);
+    CHECK (differs > 0.05);
 }
