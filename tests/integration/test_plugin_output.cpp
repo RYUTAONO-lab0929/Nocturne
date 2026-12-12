@@ -1,9 +1,11 @@
-// Integration test: the plug-in's last stage keeps a known +14 dBFS patch
-// below full scale on both channels (NOC-DSP-VCA-001 part 2, HEADROOM.md).
+// Integration tests: the plug-in's output stage is its last block, after the
+// effects, on stereo and mono buses (NOC-DSP-VCA-001 part 2, HEADROOM.md).
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <vector>
 
 #include "plugin/PluginProcessor.h"
 #include "state/ParameterSchema.h"
@@ -24,53 +26,126 @@ void setParam (NocturneProcessor& p, const char* id, float value)
     param->setValueNotifyingHost (param->convertTo0to1 (value));
 }
 
-/** Peak per channel over 2 s (after 0.2 s) of a 6-note cluster 40-45. */
-std::pair<float, float> clusterPeaks (NocturneProcessor& p)
+/** Renders `seconds` of the notes held at velocity 1; returns the whole output. */
+juce::AudioBuffer<float> renderHeld (NocturneProcessor& p, int channels, const std::vector<int>& notes, int seconds)
 {
+    p.setPlayConfigDetails (0, channels, 48000.0, 512);
     p.prepareToPlay (48000.0, 512);
-    juce::AudioBuffer<float> buf (2, 512);
-    float peakL = 0.0f, peakR = 0.0f;
-    for (int b = 0; b < 48000 * 2 / 512; ++b)
+    const int blocks = 48000 * seconds / 512;
+    juce::AudioBuffer<float> out (channels, blocks * 512);
+    juce::AudioBuffer<float> buf (channels, 512);
+    for (int b = 0; b < blocks; ++b)
     {
         juce::MidiBuffer midi;
         if (b == 0)
-            for (int n = 40; n <= 45; ++n)
+            for (const int n : notes)
                 midi.addEvent (juce::MidiMessage::noteOn (1, n, 1.0f), 0);
         buf.clear();
         p.processBlock (buf, midi);
-        if (b >= 19)
-            for (int i = 0; i < 512; ++i)
-            {
-                peakL = std::max (peakL, std::abs (buf.getSample (0, i)));
-                peakR = std::max (peakR, std::abs (buf.getSample (1, i)));
-            }
+        for (int ch = 0; ch < channels; ++ch)
+            out.copyFrom (ch, b * 512, buf, ch, 0, 512);
     }
     p.releaseResources();
-    return { peakL, peakR };
+    return out;
 }
+
+/** Peak of one channel after a 0.2 s onset. */
+float peakAfterOnset (const juce::AudioBuffer<float>& b, int ch)
+{
+    const int start = 9600;
+    return b.getMagnitude (ch, start, b.getNumSamples() - start);
+}
+
+/** Test stand-in for an effect in slot A's Chorus position: L -> 3 L, R -> R / 2. */
+struct Uneven final : dsp::fx::Processor
+{
+    void prepare (double, int) override {}
+    void reset() noexcept override {}
+    void process (float* l, float* r, int n, const dsp::fx::SlotParams&, const dsp::fx::Clock&) noexcept override
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            l[i] *= 3.0f;
+            r[i] *= 0.5f;
+        }
+    }
+};
+
+void allSourcesOpen (NocturneProcessor& p)
+{
+    for (const char* id : { pid::osc1Level, pid::osc2Level, pid::subLevel, pid::noiseLevel })
+        setParam (p, id, 127.0f);
+    setParam (p, pid::lpfCutoff, 164.0f);
+    setParam (p, pid::aenvA, 0.0f);
+}
+
+const std::vector<int> kChord { 48, 52, 55, 60, 64, 67 }; // HEADROOM.md's reference chord
 } // namespace
 
-TEST_CASE ("Plug-in output stays below full scale for the loudest known patch", "[plugin][output]")
+TEST_CASE ("Plug-in output stays below full scale for the loudest known patch, stereo and mono", "[plugin][output]")
 {
     // HEADROOM.md's HPF-resonance case (+14 dBFS at the engine output):
     // all sources at full level, pulse waves, LPF open, HPF ~100 Hz at full
     // resonance, Master Volume 1, effects off.
     JuceSession session;
-    NocturneProcessor p;
-    for (const char* id : { pid::osc1Level, pid::osc2Level, pid::subLevel, pid::noiseLevel })
-        setParam (p, id, 127.0f);
-    setParam (p, pid::osc1Shape, 254.0f);
-    setParam (p, pid::osc2Shape, 254.0f);
-    setParam (p, pid::lpfCutoff, 164.0f);
-    setParam (p, pid::hpfCutoff, 72.0f); // 20 kHz * 2^((72 - 164) / 12) = ~99 Hz
-    setParam (p, pid::hpfRes, 255.0f);
-    setParam (p, pid::aenvA, 0.0f);
-    setParam (p, pid::masterVolume, 1.0f);
-    const auto [l, r] = clusterPeaks (p);
-    CAPTURE (l, r);
-    CHECK (l < 1.0f);
-    CHECK (r < 1.0f);
-    // The stage really worked: the input went far past the knee.
-    CHECK (l > 0.98f);
-    CHECK (r > 0.98f);
+    for (const int channels : { 2, 1 })
+    {
+        INFO ("channels " << channels);
+        NocturneProcessor p;
+        allSourcesOpen (p);
+        setParam (p, pid::osc1Shape, 254.0f);
+        setParam (p, pid::osc2Shape, 254.0f);
+        setParam (p, pid::hpfCutoff, 72.0f); // 20 kHz * 2^((72 - 164) / 12) = ~99 Hz
+        setParam (p, pid::hpfRes, 255.0f);
+        setParam (p, pid::masterVolume, 1.0f);
+        const auto out = renderHeld (p, channels, { 40, 41, 42, 43, 44, 45 }, 2);
+        for (int ch = 0; ch < channels; ++ch)
+        {
+            const float peak = peakAfterOnset (out, ch);
+            CAPTURE (ch, peak);
+            CHECK (peak < 1.0f);
+            CHECK (peak > 0.98f); // the input went far past the knee: the stage really worked
+        }
+    }
+}
+
+TEST_CASE ("Plug-in output stage runs after the effects, stereo and mono", "[plugin][output][fx]")
+{
+    // The reference chord at Master Volume 0.5 stays under the knee dry. A test effect then lifts the left channel x3 (past full scale)
+    // and halves the right. The stage must come after it: left (and the mono
+    // fold, 1.75 x dry) end just under full scale; right stays bit-exact.
+    JuceSession session;
+    for (const int channels : { 2, 1 })
+    {
+        INFO ("channels " << channels);
+        NocturneProcessor dry, wet;
+        wet.setEffectFactory ([] (dsp::fx::Type t) -> std::unique_ptr<dsp::fx::Processor> {
+            return t == dsp::fx::Type::chorus ? std::make_unique<Uneven>() : nullptr;
+        });
+        for (auto* p : { &dry, &wet })
+        {
+            allSourcesOpen (*p);
+            setParam (*p, pid::fxAType, 3.0f); // slot A Chorus position = the test effect
+            setParam (*p, pid::fxAMix, 127.0f);
+            setParam (*p, pid::masterVolume, 0.5f);
+        }
+        setParam (wet, pid::fxOn, 1.0f);
+        const auto a = renderHeld (dry, channels, kChord, 2);
+        const auto b = renderHeld (wet, channels, kChord, 2);
+        const float dryPeak = peakAfterOnset (a, 0), wetPeak = peakAfterOnset (b, 0);
+        CAPTURE (dryPeak, wetPeak);
+        REQUIRE (dryPeak > 0.4f);                       // x1.75 or x3 is past the knee
+        REQUIRE (dryPeak < dsp::OutputStage::kKnee);    // dry is untouched by the stage
+        CHECK (wetPeak < 1.0f);
+        CHECK (wetPeak > 0.98f);
+        if (channels == 2)
+        {
+            // Right = dry / 2: under the knee, so the stage leaves it alone
+            // (after the chain's 10 ms fade-in; same tolerance as test_plugin_fx.cpp).
+            bool same = true;
+            for (int i = 9600; i < a.getNumSamples(); ++i)
+                same = same && std::abs (b.getSample (1, i) - 0.5f * a.getSample (1, i)) <= 1e-6f;
+            CHECK (same);
+        }
+    }
 }

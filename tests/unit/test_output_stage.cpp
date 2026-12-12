@@ -11,8 +11,8 @@ using nocturne::dsp::OutputStage;
 
 TEST_CASE ("Output stage: bit-exact identity up to the knee (-1 dBFS)", "[output]")
 {
-    // Every float from 0 to the knee, in both signs, in steps of a few ulps near
-    // the knee and a coarse sweep below.
+    // A sweep from 0 to the knee in steps of 1e-5 (about 170 ulps near the
+    // knee), both signs, then the 1000 floats just below the knee.
     int checked = 0;
     for (float x = 0.0f; x <= OutputStage::kKnee; x += 1.0e-5f, ++checked)
     {

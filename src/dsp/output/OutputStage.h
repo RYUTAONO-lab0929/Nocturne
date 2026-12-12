@@ -6,15 +6,16 @@
 // like an analog output amplifier running into its rails, instead of letting
 // float output run past 0 dBFS (+14 dBFS was simulated, docs/architecture/HEADROOM.md).
 //
-// Why not a blanket tanh: a tanh on every sample colours all patches, also
-// quiet ones, and its gain at small signals hides level changes. Why not a
-// gain-riding limiter: it pumps whole chords, needs lookahead (more latency
-// on top of the LPF's 47 samples), and is not what an analog output does.
-// The knee shape and level are INFERRED (no hardware measurement, U-OUT-2).
+// Alternatives (full argument in HEADROOM.md Part 2): no stage at all, a
+// blanket tanh, a gain-riding limiter, an oversampled clipper, per-voice VCA
+// saturation, a user switch. The knee shape and level are INFERRED (no
+// hardware measurement, U-OUT-2). The soft region is narrow: the output is
+// >= 0.999 from +1.6 dBFS in and at the float ceiling from +4.6 dBFS in.
 //
 // Stateless and allocation-free; no JUCE.
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 
 namespace nocturne::dsp

@@ -154,6 +154,8 @@ TEST_CASE ("Host blocks longer than prepared are handled (mono fold-back chunks)
 
 TEST_CASE ("Effects Off: processor output is bit-identical to the voices rendered alone", "[plugin][fx]")
 {
+    // The test chord stays below the output stage's knee (-1 dBFS), where the
+    // stage is the identity; above it the processor output would be rounded off.
     juce::ScopedJuceInitialiser_GUI init;
     for (int channels : { 2, 1 })
     {
