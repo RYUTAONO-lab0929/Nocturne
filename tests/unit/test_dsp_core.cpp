@@ -509,7 +509,7 @@ TEST_CASE ("Parameter changes are smoothed (no zipper steps)", "[voice][smoothin
         double sum = 0.0;
         int count = 0;
         for (size_t i = a; i < b; ++i)
-            if (std::abs (reference[i]) > 0.05f)
+            if (std::abs (reference[i]) > 0.05f * SynthEngine::kVoiceBusGain) // same gate relative to the voice level
             {
                 sum += stepped[i] / reference[i];
                 ++count;
@@ -680,10 +680,10 @@ TEST_CASE ("Extreme Poly Mod stays finite and bounded", "[polymod][stress]")
         // A blow-up check, not a level spec. The Newton OTA cascade
         // (NOC-DSP-LPF-002) has no summing-node clipper, so audio-rate cutoff FM
         // at full resonance pumps it harder than the old baseline: this patch
-        // peaks at 4.90 (baseline 1.54). Headroom is NOC-DSP-MIX-001 / VCA-001
-        // (project/blockers.md); ordinary levels are pinned in
-        // test_newton_lowpass.cpp.
-        REQUIRE (std::abs (v) < 6.0f);
+        // peaks at 4.90 before the voice-bus gain (baseline 1.54). Headroom is
+        // NOC-DSP-MIX-001 / VCA-001 (project/blockers.md); ordinary levels are
+        // pinned in test_newton_lowpass.cpp.
+        REQUIRE (std::abs (v) < 6.0f * SynthEngine::kVoiceBusGain);
     }
 }
 
@@ -721,8 +721,8 @@ TEST_CASE ("Poly Mod -> PW 1 direction follows the amount sign", "[polymod]")
     };
     const double wider = asymmetry (0.5f), narrower = asymmetry (-0.5f);
     INFO ("max+min wider=" << wider << " narrower=" << narrower);
-    CHECK (wider < -0.1);
-    CHECK (narrower > 0.1);
+    CHECK (wider < -0.1 * SynthEngine::kVoiceBusGain); // thresholds relative to the voice level
+    CHECK (narrower > 0.1 * SynthEngine::kVoiceBusGain);
 }
 
 TEST_CASE ("Sub oscillator follows Poly Mod Freq 1 cleanly", "[polymod][sub]")
@@ -1265,8 +1265,9 @@ TEST_CASE ("LFO reaches each destination with the right effect", "[lfo][voice]")
             }, 48000);
             const double hi = asym (slice (y, 0.05, 0.45)), lo = asym (slice (y, 0.55, 0.95));
             INFO ("osc" << (second ? 2 : 1) << " asym high=" << hi << " low=" << lo);
-            CHECK (std::abs (lo) < 0.02);  // 50 % duty when LFO low
-            CHECK (hi < -0.2);             // much wider pulse -> negative asymmetry
+            // Thresholds relative to the voice level (engine output includes the bus gain).
+            CHECK (std::abs (lo) < 0.02 * SynthEngine::kVoiceBusGain); // 50 % duty when LFO low
+            CHECK (hi < -0.2 * SynthEngine::kVoiceBusGain);            // much wider pulse -> negative asymmetry
         }
     }
     SECTION ("Amp: gain 1 - depth when the unipolar LFO is low")
@@ -1409,7 +1410,7 @@ TEST_CASE ("LFO: a note held only by the sustain pedal blocks the key reset", "[
 TEST_CASE ("Engine with LFO depth 0 renders exactly like the voices without an LFO", "[lfo][voice]")
 {
     // Reference: voice 0 rendered directly in the same block sizes, times the
-    // (constant, default) master volume. The note ends mid-block, so a chunked
+    // voice-bus gain and the (constant, default) master volume. The note ends mid-block, so a chunked
     // render would stop the free-running oscillators at a different point; the
     // second note on the same voice makes that phase difference audible.
     SynthParams p;
@@ -1440,7 +1441,7 @@ TEST_CASE ("Engine with LFO depth 0 renders exactly like the voices without an L
         std::fill (y.begin(), y.end(), 0.0f);
         ref.render (p, y.data(), 480);
         for (int i = 0; i < 480; ++i)
-            same = same && l[(size_t) i] == sanitize (y[(size_t) i] * p.masterVolume);
+            same = same && l[(size_t) i] == sanitize (y[(size_t) i] * SynthEngine::kVoiceBusGain * p.masterVolume);
     }
     CHECK (same);
 }

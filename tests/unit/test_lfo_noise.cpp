@@ -135,7 +135,7 @@ TEST_CASE ("Hidden noise with LFO depth: per-sample noise on the amp, gain stays
     render (mod, wet);
     std::vector<float> gains;
     for (size_t i = 4800; i < dry.size(); ++i) // after the 5 ms depth ramp and the attack
-        if (std::abs (dry[i]) > 0.05f)
+        if (std::abs (dry[i]) > 0.05f * SynthEngine::kVoiceBusGain) // gate relative to the voice level
             gains.push_back (wet[i] / dry[i]);
     REQUIRE (gains.size() > 5000);
     float lo = 1e9f, hi = -1e9f;

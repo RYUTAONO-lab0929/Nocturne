@@ -15,6 +15,15 @@ class SynthEngine
 public:
     static constexpr int kNumVoices = 6;
 
+    /** Gain of the 6-voice sum before Master Volume (NOC-DSP-MIX-001 part 1,
+        docs/architecture/HEADROOM.md): -11 dB, a nominal staging choice. The
+        reference is a 6-note chord with all four sources at full level (saw,
+        filter open), which peaks at about full scale with Master Volume at 1.
+        It does NOT keep every patch below full scale: pulse voicings, high
+        resonance and effects still exceed it (see the doc; output stage #20).
+        INFERRED gain staging, not a hardware measurement. */
+    static constexpr float kVoiceBusGain = 0.2818f;
+
     void prepare (double sr, int maxBlockSize) noexcept
     {
         sampleRate = sr;
@@ -204,7 +213,7 @@ public:
         }
         for (int i = 0; i < n; ++i)
         {
-            const float s = sanitize (left[i] * volume.next());
+            const float s = sanitize (left[i] * kVoiceBusGain * volume.next());
             left[i] = s;
             right[i] = s;
         }
