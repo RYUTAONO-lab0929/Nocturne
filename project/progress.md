@@ -94,3 +94,10 @@ Resume: open the repo in Claude Code and run
 - Own slips: first peak bound (2.0) was wrong — all-pass chains keep energy, not peaks (measured ≈ 2.1); first silence test mistook PH1's real resonant tail for a denormal problem.
 - Review round 1: the unit delay in the feedback loop made PH1's highs depend on the sample rate (0.245 at 44.1k vs 0.796 at 96k) — fixed by solving the loop exactly (the chain is affine in its input); three surviving mutants (right channel's coefficient, per-block smoothing, flush threshold) — tests added. Round 2 APPROVE; its nit (tiny signals only at 1e-9) closed with 1e-13. CI 48940775957 green.
 - Next: NOC-FX-FL (flangers) or NOC-DSP-LPF-002 (#22).
+
+## Iteration 17 — 2026-12-12
+- PR #110 merged (NOC-FX-FL, closes #41): flangers 1/2 — short modulated delay with normalised feedback (FL1 0.85, FL2 0.3), exact comb notches for whole-sample still delays, unity-gain peaks; delay 0.5–8 ms exponential around 2 ms, triangle LFO, right a quarter cycle behind. Param meanings UNVERIFIED (rate/depth INFERRED).
+- Distinct: 20 comb notches vs the phasers' 2–3; FL1's tail > 100× FL2's; delays/chorus flat at the notches.
+- Started with the tests the phaser review asked for (right channel's sound, block-size invariance, tiny signals).
+- Review round 1: fractional delays untested (a no-interpolation mutant survived), triangle shape untested, docs overclaimed exactness — fractional comb test at 44.1 kHz against the interpolated formula, triangle points, 22.05/192 kHz, docs qualified with measured high-comb softening. Round 2 APPROVE; its nits (zipper grit during the sweep, right-channel finite check) also closed. CI 48942938853 green.
+- Effects: 8 of 13 algorithms. Next: NOC-FX-RING or NOC-DSP-LPF-002 (#22).
