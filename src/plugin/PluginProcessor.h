@@ -45,6 +45,9 @@ public:
     const dsp::HostClock& getClock() const noexcept { return clock; }
     const dsp::SynthEngine& getEngine() const noexcept { return engine; }
     const dsp::fx::EffectsChain& getEffects() const noexcept { return effects; }
+    /** The context the effects got in the last processBlock. Tests only: it is
+        written on the audio thread without synchronisation. */
+    const dsp::fx::Clock& getLastFxClock() const noexcept { return lastFxClock; }
     /** Supplies the effect algorithms (and test stand-ins); used by the next prepareToPlay(). */
     void setEffectFactory (dsp::fx::Factory f) { fxFactory = std::move (f); }
 
@@ -57,6 +60,7 @@ private:
     dsp::SynthEngine engine;
     dsp::HostClock clock;
     dsp::fx::EffectsChain effects; // after the voices (OM p.28)
+    dsp::fx::Clock lastFxClock;     // context the effects last saw
     dsp::fx::Factory fxFactory { dsp::fx::makeEffect }; // shipped algorithms
     std::vector<float> fxMonoScratch; // second channel for a mono output bus
     float pitchBendSemis = 0.0f;

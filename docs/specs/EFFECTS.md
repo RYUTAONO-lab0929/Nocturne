@@ -62,8 +62,17 @@ Shipped algorithms come from `fx::makeEffect` (`src/dsp/effects/Effects.h`; shar
   - Delay sweeps exponentially around 2 ms, 0.5–8 ms at full depth (linear in Param 2, 20 ms smoothing, full depth at once after reset); triangle LFO 0.05–10 Hz (exponential in Param 1); right channel a quarter cycle behind. Clock Sync ignored.
 - Tests (`tests/unit/test_flanger.cpp`): curves; **static comb from the impulse response** — 20 notches below −60 dB at odd multiples of 250 Hz (2 ms), peaks at gain 1, quarter-spacing gain matching the formula (FL1 0.081, FL2 0.474); at 44.1 kHz (88.2 samples) the response matches the interpolated-comb formula to 2e-3; **distinct**: FL1 rings > 100× longer than FL2; PH1 is a notch at ≤ 3 of the flanger's 20 notches; the delays and still chorus are flat there; sweep range/rate/stereo offset (also 22.05 and 192 kHz, finite and bounded); triangle shape; right channel's sound lags ¼ cycle; sync ignored; extremes; exact silence and tiny signals; depth smoothing; reset; block-size invariance; channel independence.
 
+### Ring modulator (`rin`, NOC-FX-RING)
+- DOCUMENTED (OM p.29, p.33): ring modulator emulating an Oberheim design; Param 1 = modulation frequency, Param 2 = low-note pitch tracking on/off.
+- INFERRED (behaviour and ranges UNVERIFIED, research §2): balanced modulation, out = in · sin(carrier) — a sine at f becomes f − fc and f + fc only.
+  - Tracking off (Param 2 < 0.5): carrier 10 Hz–5 kHz, exponential in Param 1.
+  - Tracking on: carrier = lowest held note (A4 = 440 Hz, equal temperament) shifted by Param 1 over ±2 octaves (0.5 = unison), capped at 5 kHz (no oversampling); notes held by the sustain pedal count; with no note held the last held note stays (remembered with tracking off too); before any note, the free frequency. The note is updated once per block: the lowest held at any moment of the block, so a note shorter than a block still counts.
+  - Carrier glides in log-frequency over ~10 ms (starts at its target after reset), clamped to 0.45 × sample rate; one carrier for both channels. Clock Sync ignored.
+- Wiring: `fx::Clock::lowestNote` carries the lowest `SynthEngine::lowestHeldNote()` (gate-on voices) seen at the block start and after each MIDI event; `NocturneProcessor::getLastFxClock()` exposes it for tests only (not synchronised).
+- Tests (`tests/unit/test_ring_mod.cpp`, engine and plug-in tests): curves; **spectrum** — 1 kHz with a 300 Hz carrier gives 0.25 at 700 and 1300 Hz and < 1e-3 at 1000 and 300 Hz; **distinct**: every other shipped effect keeps > 0.01 at the input frequency; tracking (unison, octave up, off, no note, out-of-range note, 5 kHz cap, hold after release, remembered while off, reset forgets); glide value and the output waveform sample by sample; shared carrier; channel independence; block-size invariance; sync ignored; extremes never louder than the input; silence; engine lowest held note incl. sustain; plug-in passes it to the effects, including notes shorter than a block.
+
 ## Not yet
-The other algorithms (NOC-FX-RING, HALL, ROOM, PLATE, SPRING).
+The reverbs (NOC-FX-HALL, ROOM, PLATE, SPRING).
 
 ## Tests
 `tests/unit/test_effects_chain.cpp`: slot type rules, bit-exact bypass (incl. after a fade, −0.0, NaN effect), pass-through of Off/unimplemented while On, mix law at 0/0.25/0.5/1, series order, ramped mix/On/type changes, resets on enable and type change, block splitting, sanitised panel values, exact ramp length, delay sync divisions and halving.
