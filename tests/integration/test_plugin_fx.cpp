@@ -1,0 +1,169 @@
+// Integration test: effects parameters reach the chain; Off is bit-exact (NOC-FX-001).
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+#include <cstring>
+#include <vector>
+
+#include "dsp/params/HardwareMapping.h"
+#include "plugin/PluginProcessor.h"
+
+using namespace nocturne;
+namespace fx = nocturne::dsp::fx;
+
+namespace
+{
+void setParam (NocturneProcessor& p, const char* id, float value)
+{
+    auto* param = p.getState().getParameter (id);
+    REQUIRE (param != nullptr);
+    param->setValueNotifyingHost (param->convertTo0to1 (value));
+}
+
+/** Renders a held chord for `blocks` blocks; returns channel 0 of the last block plus the right channel. */
+juce::AudioBuffer<float> render (NocturneProcessor& p, int channels, int blocks)
+{
+    juce::AudioBuffer<float> buf (channels, 256);
+    for (int b = 0; b < blocks; ++b)
+    {
+        juce::MidiBuffer midi;
+        if (b == 0)
+        {
+            midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+            midi.addEvent (juce::MidiMessage::noteOn (1, 67, 0.8f), 17);
+        }
+        buf.clear();
+        p.processBlock (buf, midi);
+    }
+    return buf;
+}
+
+void prepare (NocturneProcessor& p, int channels)
+{
+    p.setPlayConfigDetails (0, channels, 48000.0, 256);
+    p.prepareToPlay (48000.0, 256);
+}
+} // namespace
+
+TEST_CASE ("Effects parameters reach the chain at the start of each block", "[plugin][fx]")
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    NocturneProcessor p;
+    prepare (p, 2);
+    render (p, 2, 1);
+    CHECK_FALSE (p.getEffects().isEnabled()); // default program: effects off
+    CHECK (p.getEffects().getSlot (0).type == fx::Type::off);
+
+    setParam (p, pid::fxOn, 1.0f);
+    setParam (p, pid::fxAType, 3.0f);  // Chorus
+    setParam (p, pid::fxAMix, 127.0f);
+    setParam (p, pid::fxAParam1, 51.0f);
+    setParam (p, pid::fxAParam2, 0.0f);
+    setParam (p, pid::fxASync, 1.0f);
+    setParam (p, pid::fxBType, 12.0f); // Plate (slot B only)
+    setParam (p, pid::fxBMix, 31.75f);
+    setParam (p, pid::fxBParam1, 255.0f);
+    setParam (p, pid::fxBParam2, 127.0f);
+    render (p, 2, 1);
+    const auto& fxc = p.getEffects();
+    CHECK (fxc.isEnabled());
+    CHECK (fxc.getSlot (0).type == fx::Type::chorus);
+    CHECK (fxc.getSlot (0).mix == 1.0f);
+    CHECK (fxc.getSlot (0).param1 == Catch::Approx (0.2).margin (0.002));
+    CHECK (fxc.getSlot (0).param2 == 0.0f);
+    CHECK (fxc.getSlot (0).sync);
+    CHECK (fxc.getSlot (1).type == fx::Type::plate);
+    CHECK (fxc.getSlot (1).mix == Catch::Approx (0.25).margin (0.002));
+    CHECK (fxc.getSlot (1).param1 == 1.0f);
+    CHECK (fxc.getSlot (1).param2 == 1.0f);
+    CHECK_FALSE (fxc.getSlot (1).sync);
+
+    setParam (p, pid::fxOn, 0.0f);
+    render (p, 2, 1);
+    CHECK_FALSE (p.getEffects().isEnabled());
+}
+
+TEST_CASE ("Effects Off is bit-exact to the dry voices; unimplemented types pass through", "[plugin][fx]")
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    for (int channels : { 2, 1 })
+    {
+        INFO ("channels " << channels);
+        NocturneProcessor dry, wet;
+        prepare (dry, channels);
+        prepare (wet, channels);
+        // Settings that would change the sound if the chain touched the buffer.
+        for (auto* p : { &dry, &wet })
+        {
+            setParam (*p, pid::fxAType, 3.0f);
+            setParam (*p, pid::fxAMix, 127.0f);
+            setParam (*p, pid::fxBType, 10.0f);
+            setParam (*p, pid::fxBMix, 127.0f);
+        }
+        setParam (wet, pid::fxOn, 1.0f); // On, but no algorithm implemented yet: pass-through
+        const auto a = render (dry, channels, 8);
+        const auto b = render (wet, channels, 8);
+        CHECK (a.getMagnitude (0, 0, 256) > 0.001f); // the voices really play
+        for (int ch = 0; ch < channels; ++ch)
+            CHECK (std::memcmp (a.getReadPointer (ch), b.getReadPointer (ch), 256 * sizeof (float)) == 0);
+        CHECK (dry.getEffects().isBypassed());
+        CHECK_FALSE (wet.getEffects().isBypassed());
+    }
+}
+
+TEST_CASE ("Host blocks longer than prepared are handled (mono fold-back chunks)", "[plugin][fx]")
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    NocturneProcessor p;
+    p.setPlayConfigDetails (0, 1, 48000.0, 64);
+    p.prepareToPlay (48000.0, 64);
+    setParam (p, pid::fxOn, 1.0f);
+    juce::AudioBuffer<float> buf (1, 1000);
+    juce::MidiBuffer midi;
+    midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+    buf.clear();
+    p.processBlock (buf, midi);
+    bool finite = true;
+    for (int i = 0; i < 1000; ++i)
+        finite = finite && std::isfinite (buf.getSample (0, i));
+    CHECK (finite);
+    CHECK (buf.getMagnitude (0, 900, 100) > 0.0f);
+}
+
+TEST_CASE ("Effects Off: processor output is bit-identical to the voices rendered alone", "[plugin][fx]")
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    for (int channels : { 2, 1 })
+    {
+        INFO ("channels " << channels);
+        NocturneProcessor p;
+        prepare (p, channels);
+        setParam (p, pid::fxAType, 3.0f);
+        setParam (p, pid::fxAMix, 127.0f);
+        const auto out = render (p, channels, 1);
+
+        // Reference: the engine alone, with the processor's own parameter values
+        // (as stored by the host parameters) and the same events.
+        state::ParamValues values {};
+        for (std::size_t i = 0; i < state::kParamCount; ++i)
+            values[i] = p.getState().getRawParameterValue (state::kParams[i].id)->load();
+        const auto params = dsp::hw::toSynthParams (state::toHardwareValues (values));
+        dsp::SynthEngine e;
+        e.prepare (48000.0, 256);
+        e.setParams (params);
+        std::vector<float> l (256, 0.0f), r (256, 0.0f);
+        float* rp = channels > 1 ? r.data() : l.data();
+        const float vel = juce::MidiMessage::noteOn (1, 60, 0.8f).getFloatVelocity(); // 7-bit MIDI velocity
+        e.noteOn (60, vel);
+        e.setParams (params);
+        e.render (l.data(), rp, 17);
+        e.noteOn (67, vel);
+        e.setParams (params);
+        e.render (l.data() + 17, rp + 17, 256 - 17);
+        CHECK (out.getMagnitude (0, 0, 256) > 0.001f);
+        CHECK (std::memcmp (out.getReadPointer (0), l.data(), 256 * sizeof (float)) == 0);
+        if (channels > 1)
+            CHECK (std::memcmp (out.getReadPointer (1), r.data(), 256 * sizeof (float)) == 0);
+    }
+}

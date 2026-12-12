@@ -98,6 +98,7 @@ if(NOCTURNE_BUILD_TESTS)
         target_sources(nocturne_plugin_tests PRIVATE
             tests/integration/test_plugin_state.cpp
             tests/integration/test_plugin_clock.cpp
+            tests/integration/test_plugin_fx.cpp
             src/plugin/PluginProcessor.cpp
             src/plugin/Parameters.cpp)
         target_compile_definitions(nocturne_plugin_tests PRIVATE

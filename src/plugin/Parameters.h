@@ -8,6 +8,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "dsp/effects/EffectsChain.h"
 #include "dsp/voices/SynthParams.h"
 #include "state/ParameterSchema.h"
 
@@ -23,6 +24,8 @@ class ParameterSnapshot
 public:
     explicit ParameterSnapshot (juce::AudioProcessorValueTreeState& apvts);
     dsp::SynthParams read (float pitchBendSemis) const noexcept;
+    /** Pushes the effects parameters into the chain (call on the audio thread). */
+    void applyEffects (dsp::fx::EffectsChain& chain) const noexcept;
 
 private:
     struct Osc { std::atomic<float>* freq; std::atomic<float>* fine; std::atomic<float>* shape; std::atomic<float>* pw; std::atomic<float>* level; };
@@ -31,5 +34,8 @@ private:
     std::atomic<float> *fa, *fd, *fs, *fr, *aa, *ad, *as, *ar, *vol, *sync;
     std::atomic<float> *pmEnv, *pmOsc2, *pmFreq1, *pmShape1, *pmPw1, *pmLpf, *pmHpf, *slop, *vintage;
     std::atomic<float> *lfoFreq, *lfoShape, *lfoAmt, *lfoF1, *lfoF2, *lfoPw, *lfoAmp, *lfoLpf, *lfoHpf, *o2Low, *o2Key, *lfoSync;
+    struct FxSlot { std::atomic<float>* type; std::atomic<float>* mix; std::atomic<float>* param1; std::atomic<float>* param2; std::atomic<float>* sync; };
+    std::atomic<float>* fxOn;
+    FxSlot fxA, fxB;
 };
 } // namespace nocturne

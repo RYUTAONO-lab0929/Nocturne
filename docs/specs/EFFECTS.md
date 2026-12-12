@@ -19,8 +19,14 @@ Code: `src/dsp/effects/EffectsChain.h` (JUCE-free, header-only). Research: `docs
 - **Sync table**: the manual prints "4t" as 1 beat and "8t" as 1/2 beat; read as typos for 2/3 and 1/3 beat. Param 1 (0-255) maps to the 11 divisions in equal ranges (UNVERIFIED).
 - Memory is allocated in `prepare()` only; `process()` splits long blocks.
 
+## Plug-in wiring
+- Parameters `fx_on`, `fx_a_*`, `fx_b_*` (appended to the schema; mapping in docs/specs/PARAMETER_MAPPING.md). Slot A's type list stops at Flanger 2, so a reverb in A cannot be selected.
+- The processor pushes them into the chain at the start of every block (audio thread) and runs the chain after the voices with the host-clock tempo.
+- Mono output bus: when the chain is not bypassed it runs on a copy of the mono signal and the two outputs are averaged; when bypassed the buffer is untouched.
+- Tests (`tests/integration/test_plugin_fx.cpp`): parameters reach the chain; with Effects Off the plug-in output is bit-identical to the engine rendered alone (stereo and mono); host blocks longer than prepared.
+
 ## Not yet
-Plug-in parameters and wiring after the engine (next PR of NOC-FX-001), and every effect algorithm.
+Every effect algorithm (NOC-FX-BBD … NOC-FX-SPRING). `getTailLengthSeconds()` stays 0 until delays and reverbs exist.
 
 ## Tests
 `tests/unit/test_effects_chain.cpp`: slot type rules, bit-exact bypass (incl. after a fade, −0.0, NaN effect), pass-through of Off/unimplemented while On, mix law at 0/0.25/0.5/1, series order, ramped mix/On/type changes, resets on enable and type change, block splitting, sanitised panel values, exact ramp length, delay sync divisions and halving.

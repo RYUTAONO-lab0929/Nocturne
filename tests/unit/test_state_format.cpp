@@ -47,8 +47,16 @@ TEST_CASE ("Schema: unique well-formed IDs, sane ranges, defaults from HardwareV
             for (int c = 0; c <= (int) p.max; ++c)
                 CHECK (p.choices[c] != nullptr);
     }
-    CHECK (kParamCount == 49); // 48 before NOC-MOD-LFO-001 sync, + lfo_sync (appended)
-    CHECK (std::string (kParams[kParamCount - 1].id) == "lfo_sync"); // new IDs only at the end
+    CHECK (kParamCount == 60); // 48 original, + lfo_sync, + 11 effects IDs (all appended)
+    CHECK (std::string (kParams[48].id) == "lfo_sync"); // earlier IDs keep their positions
+    CHECK (std::string (kParams[49].id) == "fx_on");
+    CHECK (std::string (kParams[kParamCount - 1].id) == "fx_b_sync"); // new IDs only at the end
+    // effect type lists: A = Off + 9, B adds the 4 reverbs (OM p.29-30)
+    CHECK (kParams[*indexOf (pid::fxAType)].max == 9.0f);
+    CHECK (kParams[*indexOf (pid::fxBType)].max == 13.0f);
+    CHECK (std::string (kParams[*indexOf (pid::fxAType)].choices[9]) == "Flanger 2");
+    CHECK (std::string (kParams[*indexOf (pid::fxBType)].choices[13]) == "Spring");
+    CHECK (defaultValue (*indexOf (pid::fxOn)) == 0.0f); // effects off in the default program (INFERRED)
     // spot-check that defaults really come from HardwareValues
     const hw::HardwareValues h;
     CHECK (defaultValue (*indexOf (pid::lpfCutoff)) == h.lpfCutoff);

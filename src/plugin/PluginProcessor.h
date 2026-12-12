@@ -42,6 +42,7 @@ public:
     /** Musical clock following the host transport (read on the audio thread). */
     const dsp::HostClock& getClock() const noexcept { return clock; }
     const dsp::SynthEngine& getEngine() const noexcept { return engine; }
+    const dsp::fx::EffectsChain& getEffects() const noexcept { return effects; }
 
 
 private:
@@ -51,6 +52,8 @@ private:
     ParameterSnapshot snapshot;
     dsp::SynthEngine engine;
     dsp::HostClock clock;
+    dsp::fx::EffectsChain effects; // after the voices (OM p.28)
+    std::vector<float> fxMonoScratch; // second channel for a mono output bus
     float pitchBendSemis = 0.0f;
     float pitchBendRange = 2.0f;
 

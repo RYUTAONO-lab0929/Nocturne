@@ -203,3 +203,36 @@ TEST_CASE ("Mid-range values and clamps go through the right curve", "[mapping]"
     CHECK (conv ([] (auto& h) { h.lfoShape = 9.0f; }).lfo.shape == 4);
     CHECK (conv ([] (auto& h) { h.lpfKeyAmount = 0.6f; }).lpfKeyTrack == 0.5f);
 }
+
+TEST_CASE ("Effects slot: panel units to chain values", "[mapping][fx]")
+{
+    namespace fx = nocturne::dsp::fx;
+    hw::HardwareValues::FxSlot s;
+    auto p = hw::toFxSlot (s); // defaults
+    CHECK (p.type == fx::Type::off);
+    CHECK (p.mix == Catch::Approx (64.0 / 127.0));
+    CHECK (p.param1 == Catch::Approx (128.0 / 255.0));
+    CHECK (p.param2 == Catch::Approx (64.0 / 127.0));
+    CHECK_FALSE (p.sync);
+
+    s = { 3.0f, 127.0f, 255.0f, 0.0f, true };
+    p = hw::toFxSlot (s);
+    CHECK (p.type == fx::Type::chorus);
+    CHECK (p.mix == 1.0f);
+    CHECK (p.param1 == 1.0f);
+    CHECK (p.param2 == 0.0f);
+    CHECK (p.sync);
+
+    s = { 12.6f, 31.75f, 51.0f, 254.0f, false }; // rounds to Spring; param2 clamps
+    p = hw::toFxSlot (s);
+    CHECK (p.type == fx::Type::spring);
+    CHECK (p.mix == Catch::Approx (0.25));
+    CHECK (p.param1 == Catch::Approx (0.2));
+    CHECK (p.param2 == 1.0f);
+
+    for (float bad : { -1.0f, 14.0f, 99.0f, NAN, INFINITY })
+    {
+        s.type = bad;
+        CHECK (hw::toFxSlot (s).type == fx::Type::off);
+    }
+}
