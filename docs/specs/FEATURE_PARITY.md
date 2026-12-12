@@ -49,7 +49,7 @@ Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFER
 | Hold (latch) | D (OM p.49) | P1 | NOT_STARTED | |
 | Arpeggiator (5 modes, 1-3 oct, 10 values, relatch) | D (OM p.38-41) | P1 | NOT_STARTED | Swing amount U |
 | Arp beat sync | D (OM p.39) | P2 | NOT_STARTED | |
-| Clock BPM 30-250, tap tempo, host sync | D (OM p.40) | P1 | NOT_STARTED | Plugin: host tempo replaces MIDI clock |
+| Clock BPM 30-250, tap tempo, host sync | D (OM p.40) | P1 | PARTIAL | Host sync + free-running clock done (NOC-CLOCK-001, docs/specs/CLOCK.md); internal BPM param and tap tempo with arp/seq |
 | Step sequencer 64 steps, 6 notes/step, rests, ties, transpose | D (OM p.41-46) | P2 | NOT_STARTED | |
 | Arp/seq MIDI note output | D (OM p.44) | P2 | NOT_STARTED | Plugin MIDI out |
 | Global master tune / transpose | D (OM p.13) | P1 | NOT_STARTED | |
