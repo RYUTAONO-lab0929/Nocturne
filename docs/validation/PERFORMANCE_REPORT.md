@@ -73,7 +73,7 @@ Same machine and tool: a software benchmark on the dev M2, not a hardware measur
 - At 176.4–192 kHz the voice LPF runs at 1x, so its cost per second of audio halves. The 192 kHz worst-case p99 goes from about 55 % of the buffer to about 33 %. Run to run, p99 varies by a couple of points on this busy machine; the first run for the PR gave 35.0 % at 192k/128.
 - 44.1–96 kHz still run at 2x. The 48 kHz row matches the earlier 14.4 %.
 - **Why optimise without a profile.** MASTER_PLAN asks for profiling before optimising. Here the hot spot was already shown by an A/B benchmark: adding the 2x LPF (#122) took 48k/128 worst-case p99 from 3.6 % to about 14 %. This change removes half of that work at the top rates and changes nothing else.
-- **Not free.** At the same 192 kHz host rate, 1x lets hot input (±4 or more) alias more than 2x did: up to about 25–30 dB more, simulated in the PR #132 review. It is inaudible at today's voice levels (±2 at most). At 192 kHz the aliases are exactly those of a 96 kHz host at 2x, which is what `kOneXRate` is chosen for (`LPF_MODELS.md`).
+- **Not free.** At the same 192 kHz host rate, 1x lets hot input (about ±10) alias more than 2x did: up to about 25–30 dB more; at ±4 the gap is about 24 dB but still near −130 dB, simulated in the PR #132 review. It is inaudible at today's voice levels (±2 at most). At 192 kHz the aliases are exactly those of a 96 kHz host at 2x, which is what `kOneXRate` is chosen for (`LPF_MODELS.md`).
 - 1x at 88.2–96 kHz was rejected: at a 20 kHz cutoff the self-oscillation mode-locks (ratio 0.80 instead of 0.851). The 96 kHz test pins this ("NewtonLowpass: 96 kHz host keeps the self-oscillation ratio"), and 96 kHz already has room (p99 about 30 %).
 
 ## Not yet measured
