@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-12",
   "level": "pre-A",
-  "iteration": 21,
+  "iteration": 23,
   "toolchain": {
     "os": "macOS 26.6 arm64",
     "clang": "Apple clang 21.0.0",
@@ -16,9 +16,9 @@
     "standalone": "ok (local + CI build)"
   },
   "tests": {
-    "dsp_unit": "212/212 pass",
-    "asan_ubsan": "212/212 pass",
-    "plugin_integration": "17 cases / 531 assertions pass (CI)",
+    "dsp_unit": "231/231 pass",
+    "asan_ubsan": "231/231 pass",
+    "plugin_integration": "18 cases / 553 assertions pass (CI)",
     "pluginval_vst3_strict10": "SUCCESS (local + CI)",
     "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI"
   },
@@ -26,7 +26,8 @@
     "NOC-PERF-001 (partial: engine benchmark on M2)"
   ],
   "next": [
-    "NOC-DSP-LPF-002 part 2 (#22): Newton model into the voice; oversampling with NOC-DSP-OSC-006 (#24); pitch compensation decision"
+    "NOC-DSP-MIX-001 (#19) / NOC-DSP-VCA-001 (#20): output headroom (release blocker after the Newton LPF)",
+    "NOC-DSP-OSC-006 (#24): per-rate oversampling factor (192 kHz CPU)"
   ],
   "ableton_verified": false,
   "ci": "GitHub Actions macos-15-arm64 green on main",
@@ -62,7 +63,8 @@
     "NOC-FX-HALL",
     "NOC-FX-ROOM",
     "NOC-FX-PLATE",
-    "NOC-FX-SPRING"
+    "NOC-FX-SPRING",
+    "NOC-DSP-LPF-002"
   ],
   "licence": "AGPL-3.0-only"
 }
