@@ -169,3 +169,11 @@ Resume: open the repo in Claude Code and run
 - Review: APPROVE; follow-up tests for the stage on the 1x LPF path and the knee values (surviving mutants), doc figures fixed. Local ASan 264/264; CI green.
 - Orca: both workers still blocked by macOS privacy (git cannot read ~/Desktop/Nocturne/.git).
 - Next: #24 part 3 (quality-mode parameter, oscillators at 2x into the 2x LPF); per-voice mixer spread later.
+
+## Iteration 30 — 2026-12-13
+- PR #138 merged (NOC-DSP-OSC-006 part 3); #24 closed. Oscillator quality modes Eco / Normal / High, appended parameter `osc_quality` (default Normal; DSP default Eco). Normal keeps the oscillators at about 96 kHz, High at about 192 kHz; from 176.4 kHz every mode is the Eco engine, bit for bit. The oversampled stream is band-limited (the upsampler's half-band at 2x, a 189-tap filter at 4x) before the 2x LPF core; the latency is the same in every mode, a change reaches a voice only while it is idle.
+- Engine aliasing at 48 kHz, Eco → Normal → High: saw −49 → −70 → −89 dB, sync 1.8 kHz −36 → −57 → −76 dB. CPU (worst case, 6 voices): Normal +6 %, High +61 % at 48 kHz; High +7 % at 96 kHz.
+- Found while building it: the LPF core folds unfiltered ultrasonic oscillator harmonics back (hence the band limit), and the engine did not pass the mode to a note started before any render (fixed via SynthEngine::setParams).
+- Review: APPROVE; follow-up made Eco bit-identical to main with noise (FMA rounding) and added a noise-hold test. Local ASan 273/273; CI green.
+- Orca: both workers still blocked by macOS privacy (git cannot read ~/Desktop/Nocturne/.git).
+- Next: per-voice mixer spread (#19), HPF Velocity, then the next MASTER_PLAN milestone items.
