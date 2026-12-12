@@ -68,6 +68,11 @@ jobs:
         run: |
           tests/scripts/test_install.sh
           tests/scripts/test_install.sh "$PWD/build/release/Nocturne_artefacts/Release"
+      - name: Packaging dry run (no tag, nothing published)
+        # Packages the real build, verifies it (arm64, checksums, bundle structure,
+        # ad-hoc signature), installs the packaged bundles in a temporary HOME, and
+        # runs the tamper tests. release.yml does the same on a v* tag.
+        run: tests/scripts/test_package.sh "$PWD/build/release/Nocturne_artefacts/Release"
       - name: Render smoke test
         run: |
           cmake --build --preset release --target nocturne_render
