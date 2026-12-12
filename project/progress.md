@@ -212,3 +212,18 @@ Resume: open the repo in Claude Code and run
 - Local: DSP 295, ASan 293, plug-in 317. CI green.
 - Orca: both workers still blocked by macOS privacy.
 - Next: HPF/LPF ordering (#23), envelope curves (#25). The mixer spread (#19) waits for data.
+
+## Iteration 33 — 2026-12-13
+- PR #144 merged (NOC-DSP-HPF-002; #23 closed). The specs named H1 (HPF → LPF) the default, but the voice ran LPF → HPF. Both series orders are now behind an internal switch, `Voice::setFilterOrder`, with H1 the default; H2 is bit-identical to the old code.
+- In H1 the HPF runs between the mixer's summing stage and the LPF core, at the core rate, with the LPF's control delay (23.5). Changes still reach the output at 47 samples.
+- Effect on the sound:
+  - the linear range is unchanged (RMS within 1 %);
+  - a nonlinear LPF differs (−15 to −45 dB, simulated);
+  - a self-oscillating LPF under a higher HPF passes in H1 and is cut by ≈ 43 dB in H2. This is the decisive hardware test, now in U-FLT-5.
+- Review:
+  - Round 1, REQUEST CHANGES: a loose onset window, swapped onset numbers, stale LPF_MODELS lines, an overstated claim, and 47 samples of silence on a mid-note switch. Fixed: onsets pinned per order, and order changes deferred to idle like the quality.
+  - Round 2: APPROVE. Three nits fixed.
+- Tests: 7 new filter-order cases, plus the alignment test in both orders. Four near-equivalent mutants are documented with their effect sizes. Local DSP 302, ASan 300, plug-in 324; CI green.
+- Filed #145: the headroom pulse record says 1.15 but simulates 1.27. It predates #144 and is likely from #140.
+- Orca: both workers still blocked by macOS privacy.
+- Next: envelope curves (#25), #145.
