@@ -30,6 +30,6 @@ private:
     std::atomic<float> *sub, *noise, *cut, *res, *envAmt, *key, *hpCut, *hpRes;
     std::atomic<float> *fa, *fd, *fs, *fr, *aa, *ad, *as, *ar, *vol, *sync;
     std::atomic<float> *pmEnv, *pmOsc2, *pmFreq1, *pmShape1, *pmPw1, *pmLpf, *pmHpf, *slop, *vintage;
-    std::atomic<float> *lfoFreq, *lfoShape, *lfoAmt, *lfoF1, *lfoF2, *lfoPw, *lfoAmp, *lfoLpf, *lfoHpf, *o2Low, *o2Key;
+    std::atomic<float> *lfoFreq, *lfoShape, *lfoAmt, *lfoF1, *lfoF2, *lfoPw, *lfoAmp, *lfoLpf, *lfoHpf, *o2Low, *o2Key, *lfoSync;
 };
 } // namespace nocturne

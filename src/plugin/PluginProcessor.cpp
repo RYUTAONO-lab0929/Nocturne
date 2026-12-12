@@ -84,6 +84,7 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         const int eventPos = juce::jlimit (0, numSamples, metadata.samplePosition);
         if (eventPos > pos)
         {
+            engine.setTransport (clock.ppqAt (pos), clock.ppqPerSample());
             engine.render (left + pos, right + pos, eventPos - pos);
             pos = eventPos;
         }
@@ -91,7 +92,10 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         engine.setParams (snapshot.read (pitchBendSemis));
     }
     if (pos < numSamples)
+    {
+        engine.setTransport (clock.ppqAt (pos), clock.ppqPerSample());
         engine.render (left + pos, right + pos, numSamples - pos);
+    }
 
     for (int ch = 2; ch < numCh; ++ch)
         buffer.clear (ch, 0, numSamples);

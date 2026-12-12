@@ -69,6 +69,7 @@ inline constexpr const char* lfoDestLpf = "lfo_dest_lpf";
 inline constexpr const char* lfoDestHpf = "lfo_dest_hpf";
 inline constexpr const char* osc2LowFreq = "osc2_low_freq";
 inline constexpr const char* osc2Keyboard = "osc2_keyboard";
+inline constexpr const char* lfoSync = "lfo_sync"; // NOC-MOD-LFO-001 sync (OM p.35, NRPN 91)
 } // namespace pid
 
 namespace state
@@ -158,6 +159,7 @@ inline constexpr ParamSpec kParams[] = {
     { pid::lfoDestHpf, "LFO Dest HP Filter", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (lfoHpf) },
     { pid::osc2LowFreq, "Osc 2 Low Freq", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (osc2LowFreq) },
     { pid::osc2Keyboard, "Osc 2 Keyboard", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (osc2Keyboard) },
+    { pid::lfoSync, "LFO Sync", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (lfoSync) },
 };
 #undef NOCTURNE_FIELD
 

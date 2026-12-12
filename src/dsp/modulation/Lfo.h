@@ -6,7 +6,8 @@
 // a key press unless other notes are already held.
 // INFERRED: single global LFO (fits the "unless other notes are held" rule),
 // shape order = manual order, rate range 0.05-500 Hz (UNVERIFIED on hardware).
-// Not yet: clock sync (needs NOC-CLOCK-001), random-at-max-rate white noise.
+// Clock sync (OM p.35): processSynced() takes the phase from the musical clock.
+// Not yet: random-at-max-rate white noise.
 #pragma once
 
 #include "../core/DspMath.h"
@@ -40,18 +41,7 @@ public:
     /** Value of the current sample, then advance. Bipolar shapes return -1..1, unipolar 0..1. */
     float process (Shape shape, float rateHz) noexcept
     {
-        const double ph = phase;
-        float v = 0.0f;
-        switch (shape)
-        {
-            case Shape::triangle: // starts at 0, rising
-                v = static_cast<float> (ph < 0.25 ? 4.0 * ph : ph < 0.75 ? 2.0 - 4.0 * ph : 4.0 * ph - 4.0);
-                break;
-            case Shape::sawtooth: v = static_cast<float> (ph); break;
-            case Shape::reverseSawtooth: v = static_cast<float> (1.0 - ph); break;
-            case Shape::square: v = ph < 0.5 ? 1.0f : 0.0f; break;
-            case Shape::random: v = held; break;
-        }
+        const float v = valueAt (shape, phase);
         phase += clamp (static_cast<double> (rateHz), (double) kMinHz, (double) kMaxHz) / sampleRate;
         if (phase >= 1.0)
         {
@@ -61,9 +51,33 @@ public:
         return v;
     }
 
+    /** Synced: value at a phase given by the clock (0..1). A new random value is
+        drawn whenever the phase wraps (each cycle, and on a jump backwards). */
+    float processSynced (Shape shape, double clockPhase) noexcept
+    {
+        if (clockPhase < phase)
+            held = static_cast<float> (rng.nextBipolar());
+        phase = clockPhase;
+        return valueAt (shape, phase);
+    }
+
     double getPhase() const noexcept { return phase; }
 
 private:
+    float valueAt (Shape shape, double ph) const noexcept
+    {
+        switch (shape)
+        {
+            case Shape::triangle: // starts at 0, rising
+                return static_cast<float> (ph < 0.25 ? 4.0 * ph : ph < 0.75 ? 2.0 - 4.0 * ph : 4.0 * ph - 4.0);
+            case Shape::sawtooth: return static_cast<float> (ph);
+            case Shape::reverseSawtooth: return static_cast<float> (1.0 - ph);
+            case Shape::square: return ph < 0.5 ? 1.0f : 0.0f;
+            case Shape::random: return held;
+        }
+        return 0.0f;
+    }
+
     double sampleRate = 48000.0;
     double phase = 0.0;
     float held = 0.0f;

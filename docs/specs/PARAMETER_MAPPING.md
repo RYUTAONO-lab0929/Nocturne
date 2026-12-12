@@ -24,10 +24,11 @@ Plug-in parameters use the **Prophet-6 program value ranges** (DOCUMENTED, OM p.
 | fenv_sustain / aenv_sustain | same IDs | 0–127 | 0 / 127 | level = v/127 | linear |
 | polymod_fenv_amt / polymod_osc2_amt | same IDs | 0–254 | 127 | amount = (v − 127)/127 | bipolar, centre 127 = 0 |
 | slop | slop | 0–127 | 0 | slop = v/127 | linear (drift RMS itself is ∝ slop², VINTAGE_MODEL.md) |
-| lfo_freq | lfo_freq | 0–254 | 102 (≈ 2.0 Hz) | Hz = 0.05 × 10000^(v/254) | exponential 0.05 … 500 Hz; sync divisions later (NOC-CLOCK-001) |
+| lfo_freq | lfo_freq | 0–254 | 102 (≈ 2.0 Hz) | Hz = 0.05 × 10000^(v/254) | exponential 0.05 … 500 Hz; with LFO Sync on, selects a clock division instead (table in MODULATION_MODEL.md §1.1, INFERRED) |
 | lfo_initial_amt | lfo_initial_amt | 0–255 | 0 | depth = v/255 | linear |
 | lfo_shape | lfo_shape | 0–4 | 0 | Lfo::Shape | order INFERRED (manual order) |
 | — (global knob) | master_volume | 0–1 | 0.7 | gain | not a program parameter on the hardware; kept 0–1 |
+| lfo_sync | lfo_sync | 0/1 | 0 | bool | appended after the 48 original IDs (hint 1, no release yet) |
 | toggles | osc1_sync, osc2_low_freq, osc2_keyboard, vintage_mode, polymod_dest_*, lfo_dest_* | 0/1 | see Parameters.cpp | bool | — |
 
 Defaults were chosen to keep the previous engine defaults (e.g. attack 17 → 2.07 ms, decay 80 → 0.40 s, release 77 → 0.31 s, osc 1 level 102 → 0.80), except the LPF, which now defaults to fully open (164) and the HPF, which defaults to fully closed (0, clamped to 5 Hz in the SVF).

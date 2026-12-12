@@ -2,6 +2,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
+
 #include "plugin/PluginProcessor.h"
 
 using namespace nocturne;
@@ -69,4 +71,45 @@ TEST_CASE ("Processor clock follows the host play head", "[plugin][clock]")
     const double before = p.getClock().ppqAt (256);
     processOneBlock (p, 256);
     CHECK (p.getClock().ppqAt (0) == Catch::Approx (before));
+}
+
+namespace
+{
+void setHw (NocturneProcessor& p, const char* id, float hardwareValue)
+{
+    for (auto* param : p.getParameters())
+        if (auto* withId = dynamic_cast<juce::RangedAudioParameter*> (param); withId != nullptr && withId->paramID == id)
+        {
+            withId->setValueNotifyingHost (withId->convertTo0to1 (hardwareValue));
+            return;
+        }
+    FAIL ("no parameter " << id);
+}
+} // namespace
+
+TEST_CASE ("LFO Sync locks the LFO phase to the host position", "[plugin][clock][lfosync]")
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    NocturneProcessor p;
+    p.setPlayConfigDetails (0, 2, 48000.0, 256);
+    p.prepareToPlay (48000.0, 256);
+    FakeHead head;
+    head.bpm = 120.0;
+    p.setPlayHead (&head);
+    setHw (p, "lfo_sync", 1.0f);
+    setHw (p, "lfo_freq", 108.0f); // quarter-note division
+    const double rate = 120.0 / (60.0 * 48000.0);
+    for (double start : { 3.25, 10.6, 0.0 }) // includes a jump back (loop)
+    {
+        head.ppq = start;
+        processOneBlock (p, 256);
+        const double last = start + 255 * rate;
+        CHECK (p.getEngine().getLfoPhase() == Catch::Approx (last - std::floor (last)).margin (1e-9));
+    }
+    // Sync off: the LFO no longer follows the host position.
+    setHw (p, "lfo_sync", 0.0f);
+    head.ppq = 3.25;
+    processOneBlock (p, 256);
+    const double last = 3.25 + 255 * rate;
+    CHECK (p.getEngine().getLfoPhase() != Catch::Approx (last - std::floor (last)).margin (1e-6));
 }

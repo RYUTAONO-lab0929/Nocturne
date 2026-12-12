@@ -146,6 +146,8 @@ TEST_CASE ("Every hardware field reaches its engine parameter through the mappin
     CHECK (conv ([] (auto& h) { h.osc2LowFreq = true; }).osc2LowFreq);
     CHECK_FALSE (conv ([] (auto& h) { h.osc2Keyboard = false; }).osc2Keyboard);
     CHECK (conv ([] (auto& h) { h.vintage = true; }).vintage);
+    CHECK (conv ([] (auto& h) { h.lfoSync = true; }).lfo.sync);
+    CHECK_FALSE (conv ([] (auto& h) { h.lfoFreq = 0; }).lfo.sync);
     // Each destination switch alone sets exactly its own engine flag.
     using PM = SynthParams::PolyMod;
     auto pmFlags = [] (const PM& m) { return std::array<bool, 5> { m.toFreq1, m.toShape1, m.toPw1, m.toLpf, m.toHpf }; };

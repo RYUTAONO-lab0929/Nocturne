@@ -41,6 +41,7 @@ public:
     juce::AudioProcessorValueTreeState& getState() noexcept { return apvts; }
     /** Musical clock following the host transport (read on the audio thread). */
     const dsp::HostClock& getClock() const noexcept { return clock; }
+    const dsp::SynthEngine& getEngine() const noexcept { return engine; }
 
 
 private:
