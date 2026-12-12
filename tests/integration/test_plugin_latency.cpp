@@ -4,16 +4,35 @@
 #include <cmath>
 
 #include "plugin/PluginProcessor.h"
+#include "state/ParameterSchema.h"
 
 using namespace nocturne;
 
+namespace
+{
+void setParam (NocturneProcessor& p, const char* id, float value)
+{
+    auto* param = p.getState().getParameter (id);
+    REQUIRE (param != nullptr);
+    param->setValueNotifyingHost (param->convertTo0to1 (value));
+}
+} // namespace
+
 TEST_CASE ("The processor reports the voice LPF latency to the host, and its audio really is that late", "[plugin][latency]")
 {
+    const int latency = dsp::NewtonLowpass::latencySamples();
+    {
+        NocturneProcessor fresh;
+        CHECK (fresh.getLatencySamples() == latency); // before prepareToPlay
+    }
     for (const double sr : { 44100.0, 48000.0, 96000.0 })
     {
         NocturneProcessor p;
+        setParam (p, pid::aenvA, 0.0f);     // fastest attack
+        setParam (p, pid::lpfCutoff, 164.0f); // fully open
         p.prepareToPlay (sr, 256);
-        CHECK (p.getLatencySamples() == 47);
+        CHECK (p.getLatencySamples() == latency);
+        CHECK (latency == 47);
 
         // A note at sample 0: the voices' first audible output arrives within
         // a few samples after the reported latency (the half-band's centre),
@@ -30,12 +49,12 @@ TEST_CASE ("The processor reports the voice LPF latency to the host, and its aud
             const float v = std::abs (buf.getSample (0, i));
             if (first < 0 && v > 1e-2f)
                 first = i;
-            if (i < 47 - 4)
+            if (i < latency - 4)
                 before = std::max (before, v);
         }
         CAPTURE (sr, first, before);
-        CHECK (first >= 47 - 4);
-        CHECK (first <= 47 + 8);
+        CHECK (first >= latency - 4);
+        CHECK (first <= latency + 8);
         CHECK (before < 1e-3f);
         p.releaseResources();
     }

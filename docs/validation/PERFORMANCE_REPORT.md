@@ -53,7 +53,9 @@ Same machine and scenario, build of branch `feature/22-newton-in-voice` (base c7
 | worst | 192000 | 512 | 2667 | 1335 (50.1%) | 1430 (53.6%) | 1627 (61.0%) | 1430 (53.6%) | 1627 (61.0%) |
 
 - 48 kHz / 128 worst-case p99 goes from 3.6 % to about 14 % of the buffer: the target (≤ 50 %) is still met. The filter is now most of the engine's cost (about 310 ns per voice-sample, `tools/analysis/lpf_compare`).
-- Cost stays linear in sample rate (the filter always runs at 2x the host rate), so 192 kHz worst-case p99 is above half the buffer; 192 kHz has no target in MASTER_PLAN, but a quality mode (NOC-DSP-OSC-006, #24) or profiling (NOC-PERF-001) should address it.
+- Cost stays linear in sample rate (the filter always runs at 2x the host rate). **192 kHz is at risk:** worst-case p99 is above half the buffer, and the thread-CPU maximum reaches 88.5 % at 192k/32 and 98.8 % at 192k/128. 192 kHz has no target in MASTER_PLAN, but a quality mode (NOC-DSP-OSC-006, #24) or profiling (NOC-PERF-001) should address it.
+- The wall-clock maxima of 404 % (96k/32), 193.5 % (192k/128), 103.7 % (192k/32) and 72.9 % (44.1k/128) are scheduling outliers (the thread was descheduled): in each of those rows the thread-CPU maximum stays far lower (below 100 %), and the p99 columns of both clocks agree.
+- The control-signal delays added in review (LPF, HPF and VCA controls aligned with the filter latency) cost nothing measurable: a rerun of 48k/128 worst gives thread-CPU p99 384.5 µs (14.4 %).
 
 ## Not yet measured
 - Apple **M1** (target hardware), an idle machine, plug-in processBlock overhead inside a DAW, effects, oscillator oversampling, Slop/Vintage, GUI open.

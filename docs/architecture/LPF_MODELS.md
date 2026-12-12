@@ -191,9 +191,21 @@ The latency is exactly 47 base-rate samples: 1.07 ms at 44.1 kHz, 0.98 ms at 48 
 
 **Latency is reported to the host.** All voice audio passes through the LPF, so the whole instrument output is late by exactly 47 samples at any host rate. `prepareToPlay` reports it with `setLatencySamples`, so hosts with delay compensation line the notes up. A plug-in test checks the value at 44.1, 48 and 96 kHz, and checks that a note's first audible sample arrives at sample 48.
 
-**Modulation timing.** The filter's cutoff modulation is not delayed, and neither is the amp envelope, which comes after the filter. The envelopes, LFO and Poly Mod therefore act 47 samples (about 1 ms at 48 kHz) early relative to the audio they shape. With the fastest amp attack, the start of the envelope meets the half-band's pre-ringing rather than the note. The pre-ringing stays below 1e-3 of the step: 7.2e-4 absolute for a full-level saw onset, which is −63 dB, and its energy sits near the Nyquist (tested). Delaying the control signals to match, or a low-latency half-band, can be revisited if listening tests find this audible. Two existing voice tests had their measurement windows adjusted for these effects (see the PR).
+**Modulation timing.** Inside `NewtonLowpass` the core sees its input after the up-sampler's half of the latency: 23.5 base samples (`(47 − 1) / 2 + 0.5`). Its output reaches the voice after all 47 samples. Left alone, the controls would act early on the audio they were computed for:
+- LPF cutoff and resonance (filter envelope, LFO, Poly Mod, key tracking) by 23.5 samples;
+- HPF cutoff, and the VCA gain (amp envelope, velocity, LFO amp, Vintage gain), by 47 samples.
 
-**Level.** Below full resonance the voice output is unchanged: a saw at fc 1 kHz has the same level with res 0 and 0.9. At res 1 the self-oscillation is about twice as loud as the baseline's, because the baseline's soft clip on the summing node limited it to about 0.28. Engine output, peak / rms:
+For audio-rate Osc 2 → LPF Poly Mod this would be a phase offset between modulator and carrier that grows with pitch (about 78° at 440 Hz), so the FM timbre would change from note to note (simulated: up to 7.5 dB on the first five harmonics at 440 Hz). And with the fastest attack, the amp envelope would finish before the audio arrived, turning the attack into a step.
+
+`Voice` therefore delays the controls to match, with fixed per-voice arrays (no allocation): the LPF controls by 23 samples plus a half-sample average of two neighbours, the HPF controls and the VCA gain by 47. The gain delay line starts at 0, so nothing plays before the note's audio arrives. Tests check that an LFO step on the LPF or HPF cutoff, or on the amp gain, changes the output exactly 47 samples later, and that the core's own delay is 23.5 samples.
+
+**Idle voices.** The amp envelope comes after the filter, so when a voice falls silent the half-band still holds 47 samples of the filter's input. A voice that starts from idle resets the LPF (and re-primes the control delays) so a reused voice does not replay the end of its previous note (it did: 0.45 peak before this fix). A steal from an active voice keeps the state, because that audio is continuous.
+
+**Pre-ringing.** The half-band is linear-phase, so a note onset rings slightly before it arrives: below 1e-3 of the step, 7.2e-4 absolute for a full-level saw onset (−63 dB), with its energy near the Nyquist (tested). A low-latency half-band can be revisited if listening tests find this audible. Existing voice tests adjusted for these effects:
+- "LFO reaches each destination with the right effect" (LFO amp, bipolar): the peak is measured over ±5 ms instead of ±20 ms, with the margin tightened from 0.02 to 0.01. Over ±20 ms the triangle's slope averaged the gain to about 0.98, so the old window passed by 0.0004.
+- "Low Freq Osc 2 as a Poly Mod source" (slow vibrato): the first window starts 64 samples in, after the pre-ringing, which the zero-crossing counter read as pitch.
+
+**Level.** Below full resonance the voice output is unchanged from the baseline: a saw at fc 1 kHz has the same level as with `LadderLowpass` at res 0 and at res 0.9. At res 1 the self-oscillation is about twice as loud as the baseline's, because the baseline's soft clip on the summing node limited it to about 0.28. Engine output, peak / rms:
 
 | Patch | Before | After |
 |---|---|---|
@@ -201,6 +213,6 @@ The latency is exactly 47 base-rate samples: 1.07 ms at 44.1 kHz, 0.98 ms at 48 
 | all sources, fc 500 Hz, res 1 | 0.46 / 0.17 | 1.06 / 0.44 |
 | Osc 2 → LPF at audio rate, res 1 | 0.74 / 0.27 | 1.61 / 0.70 |
 
-Audio-rate cutoff FM at full resonance pumps the filter harder still. A grid of extreme settings peaks at 6.66, against 3.63 for the baseline. The extreme-Poly-Mod stress test's bound was raised from 4 to 8 to match: the test checks that the output stays bounded, and 8 still catches blow-ups. Output level and headroom are owned by NOC-DSP-MIX-001 (#19) and NOC-DSP-VCA-001 (#20).
+Audio-rate cutoff FM at full resonance pumps the filter harder still. A grid of extreme settings peaks at about 6.3–6.7, against 3.6–3.8 for the baseline. The extreme-Poly-Mod stress test's own patch goes from 1.54 to 4.90, so its bound was raised from 4 to 6: it is a blow-up check, not a level spec. A separate test pins the ordinary single-voice level (saw, fc 1 kHz: peak 0.35 at res 0, 0.75 at res 1) so later level changes are deliberate. Nothing after the voices limits the output yet (`sanitize` only removes non-finite values), so six voices of extreme Poly Mod can exceed +13 dBFS; this must be resolved before the first tagged release (project/blockers.md). Output level and headroom are owned by NOC-DSP-MIX-001 (#19) and NOC-DSP-VCA-001 (#20).
 
 **CPU.** At 48 kHz / 128 / 6 voices, worst-case p99 goes from 3.6 % to about 14 % of the buffer (`docs/validation/PERFORMANCE_REPORT.md`). That is still well inside the 50 % target. The cost grows linearly with the sample rate, and at 192 kHz it reaches about 55 % at p99. That has no MASTER_PLAN target, but a per-rate or per-quality factor belongs to NOC-DSP-OSC-006 (#24). For example, the filter could run at 1× from 88.2 kHz up, where the 1× model already tracks pitch to about 12 kHz.

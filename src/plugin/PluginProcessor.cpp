@@ -9,6 +9,8 @@ NocturneProcessor::NocturneProcessor()
       apvts (*this, nullptr, "NocturneState", createParameterLayout()),
       snapshot (apvts)
 {
+    // A constant at every rate: hosts that ask before prepareToPlay get it too.
+    setLatencySamples (dsp::NewtonLowpass::latencySamples());
 }
 
 void NocturneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
