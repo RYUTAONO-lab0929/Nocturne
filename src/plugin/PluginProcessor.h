@@ -39,7 +39,6 @@ public:
 
     juce::AudioProcessorValueTreeState& getState() noexcept { return apvts; }
 
-    static constexpr int kStateVersion = 1;
 
 private:
     void handleMidi (const juce::MidiMessage& m) noexcept;

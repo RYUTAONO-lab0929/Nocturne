@@ -2175,7 +2175,7 @@
       "deps": [
         "NOC-INFRA-002"
       ],
-      "status": "ready",
+      "status": "in_progress",
       "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
       "goal": "Robust preset/state format.",
       "refs": [

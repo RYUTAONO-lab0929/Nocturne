@@ -55,6 +55,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/validate.sh --skip-gui build/release/Nocturne_artefacts/Release/VST3/Nocturne.vst3
+      - name: Plug-in integration tests (state save/load/migration)
+        run: |
+          cmake --build --preset release --target nocturne_plugin_tests
+          ./build/release/nocturne_plugin_tests_artefacts/Release/nocturne_plugin_tests
       - name: Render smoke test
         run: |
           cmake --build --preset release --target nocturne_render

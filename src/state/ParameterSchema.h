@@ -1,0 +1,201 @@
+// Nocturne — parameter schema (NOC-STATE-001).
+//
+// One JUCE-free table of every plug-in parameter: permanent ID, display name,
+// range, kind and the HardwareValues field it stores. The plug-in layout
+// (Parameters.cpp), state loading/migration and preset files all read this
+// table, so ranges and defaults cannot drift apart. Defaults come from
+// hw::HardwareValues (single source).
+//
+// Parameter IDs are PERMANENT: never rename or reuse one. Append new entries
+// at the end; after the first tagged release they need a higher version hint.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <optional>
+#include <string_view>
+
+#include "dsp/params/HardwareMapping.h"
+
+namespace nocturne
+{
+namespace pid
+{
+inline constexpr const char* osc1Freq = "osc1_freq";
+inline constexpr const char* osc1Fine = "osc1_fine";
+inline constexpr const char* osc1Shape = "osc1_shape";
+inline constexpr const char* osc1Pw = "osc1_pw";
+inline constexpr const char* osc1Level = "osc1_level";
+inline constexpr const char* osc2Freq = "osc2_freq";
+inline constexpr const char* osc2Fine = "osc2_fine";
+inline constexpr const char* osc2Shape = "osc2_shape";
+inline constexpr const char* osc2Pw = "osc2_pw";
+inline constexpr const char* osc2Level = "osc2_level";
+inline constexpr const char* subLevel = "sub_level";
+inline constexpr const char* noiseLevel = "noise_level";
+inline constexpr const char* lpfCutoff = "lpf_cutoff";
+inline constexpr const char* lpfRes = "lpf_resonance";
+inline constexpr const char* lpfEnvAmt = "lpf_env_amount";
+inline constexpr const char* lpfKeyTrack = "lpf_key_track";
+inline constexpr const char* hpfCutoff = "hpf_cutoff";
+inline constexpr const char* hpfRes = "hpf_resonance";
+inline constexpr const char* fenvA = "fenv_attack";
+inline constexpr const char* fenvD = "fenv_decay";
+inline constexpr const char* fenvS = "fenv_sustain";
+inline constexpr const char* fenvR = "fenv_release";
+inline constexpr const char* aenvA = "aenv_attack";
+inline constexpr const char* aenvD = "aenv_decay";
+inline constexpr const char* aenvS = "aenv_sustain";
+inline constexpr const char* aenvR = "aenv_release";
+inline constexpr const char* masterVolume = "master_volume";
+inline constexpr const char* osc1Sync = "osc1_sync";
+inline constexpr const char* pmFenvAmt = "polymod_fenv_amt";
+inline constexpr const char* pmOsc2Amt = "polymod_osc2_amt";
+inline constexpr const char* pmDestFreq1 = "polymod_dest_freq1";
+inline constexpr const char* pmDestShape1 = "polymod_dest_shape1";
+inline constexpr const char* pmDestPw1 = "polymod_dest_pw1";
+inline constexpr const char* pmDestLpf = "polymod_dest_lpf";
+inline constexpr const char* pmDestHpf = "polymod_dest_hpf";
+inline constexpr const char* slop = "slop";
+inline constexpr const char* vintageMode = "vintage_mode";
+inline constexpr const char* lfoFreq = "lfo_freq";
+inline constexpr const char* lfoShape = "lfo_shape";
+inline constexpr const char* lfoInitialAmt = "lfo_initial_amt";
+inline constexpr const char* lfoDestFreq1 = "lfo_dest_freq1";
+inline constexpr const char* lfoDestFreq2 = "lfo_dest_freq2";
+inline constexpr const char* lfoDestPw12 = "lfo_dest_pw12";
+inline constexpr const char* lfoDestAmp = "lfo_dest_amp";
+inline constexpr const char* lfoDestLpf = "lfo_dest_lpf";
+inline constexpr const char* lfoDestHpf = "lfo_dest_hpf";
+inline constexpr const char* osc2LowFreq = "osc2_low_freq";
+inline constexpr const char* osc2Keyboard = "osc2_keyboard";
+} // namespace pid
+
+namespace state
+{
+using dsp::hw::HardwareValues;
+
+enum class Kind
+{
+    continuous, // float range
+    stepped,    // float range, integer steps
+    choice,     // index 0..max, names in `choices`
+    toggle      // 0 / 1
+};
+
+struct ParamSpec
+{
+    const char* id;
+    const char* name;
+    float min, max;
+    Kind kind;
+    const char* const* choices; // choice only, max + 1 names
+    float (*get) (const HardwareValues&);
+    void (*set) (HardwareValues&, float);
+};
+
+namespace detail
+{
+inline constexpr const char* kKeyAmount[] = { "Off", "Half", "Full" };
+inline constexpr const char* kLfoShapes[] = { "Triangle", "Sawtooth", "Reverse Sawtooth", "Square", "Random" };
+inline void store (float& dst, float v) noexcept { dst = v; }
+inline void store (bool& dst, float v) noexcept { dst = v >= 0.5f; }
+} // namespace detail
+
+// get/set lambdas for a HardwareValues member expression.
+#define NOCTURNE_FIELD(member)                                                                                     \
+    [] (const HardwareValues& h) { return static_cast<float> (h.member); },                                       \
+        [] (HardwareValues& h, float v) { detail::store (h.member, v); }
+
+inline constexpr ParamSpec kParams[] = {
+    { pid::osc1Freq, "Osc 1 Frequency", 0, 60, Kind::stepped, nullptr, NOCTURNE_FIELD (osc1.freq) },
+    { pid::osc1Fine, "Osc 1 Fine", 0, 254, Kind::continuous, nullptr, NOCTURNE_FIELD (osc1.fine) },
+    { pid::osc1Shape, "Osc 1 Shape", 0, 254, Kind::continuous, nullptr, NOCTURNE_FIELD (osc1.shape) },
+    { pid::osc1Pw, "Osc 1 Pulse Width", 0, 255, Kind::continuous, nullptr, NOCTURNE_FIELD (osc1.pw) },
+    { pid::osc1Level, "Osc 1 Level", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (osc1.level) },
+    { pid::osc2Freq, "Osc 2 Frequency", 0, 60, Kind::stepped, nullptr, NOCTURNE_FIELD (osc2.freq) },
+    { pid::osc2Fine, "Osc 2 Fine", 0, 254, Kind::continuous, nullptr, NOCTURNE_FIELD (osc2.fine) },
+    { pid::osc2Shape, "Osc 2 Shape", 0, 254, Kind::continuous, nullptr, NOCTURNE_FIELD (osc2.shape) },
+    { pid::osc2Pw, "Osc 2 Pulse Width", 0, 255, Kind::continuous, nullptr, NOCTURNE_FIELD (osc2.pw) },
+    { pid::osc2Level, "Osc 2 Level", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (osc2.level) },
+    { pid::subLevel, "Sub Level", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (subLevel) },
+    { pid::noiseLevel, "Noise Level", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (noiseLevel) },
+    { pid::lpfCutoff, "LPF Cutoff", 0, 164, Kind::continuous, nullptr, NOCTURNE_FIELD (lpfCutoff) },
+    { pid::lpfRes, "LPF Resonance", 0, 255, Kind::continuous, nullptr, NOCTURNE_FIELD (lpfResonance) },
+    { pid::lpfEnvAmt, "LPF Env Amount", 0, 254, Kind::continuous, nullptr, NOCTURNE_FIELD (lpfEnvAmount) },
+    { pid::lpfKeyTrack, "LPF Key Amount", 0, 2, Kind::choice, detail::kKeyAmount, NOCTURNE_FIELD (lpfKeyAmount) },
+    { pid::hpfCutoff, "HPF Cutoff", 0, 164, Kind::continuous, nullptr, NOCTURNE_FIELD (hpfCutoff) },
+    { pid::hpfRes, "HPF Resonance", 0, 255, Kind::continuous, nullptr, NOCTURNE_FIELD (hpfResonance) },
+    { pid::fenvA, "Filter Env Attack", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (filterEnv.attack) },
+    { pid::fenvD, "Filter Env Decay", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (filterEnv.decay) },
+    { pid::fenvS, "Filter Env Sustain", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (filterEnv.sustain) },
+    { pid::fenvR, "Filter Env Release", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (filterEnv.release) },
+    { pid::aenvA, "Amp Env Attack", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (ampEnv.attack) },
+    { pid::aenvD, "Amp Env Decay", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (ampEnv.decay) },
+    { pid::aenvS, "Amp Env Sustain", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (ampEnv.sustain) },
+    { pid::aenvR, "Amp Env Release", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (ampEnv.release) },
+    // Master volume is a global hardware knob, not a program parameter: kept 0..1 (Nocturne).
+    { pid::masterVolume, "Master Volume", 0, 1, Kind::continuous, nullptr, NOCTURNE_FIELD (masterVolume) },
+    { pid::osc1Sync, "Osc 1 Sync", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (osc1Sync) },
+    { pid::pmFenvAmt, "Poly Mod Filter Env", 0, 254, Kind::continuous, nullptr, NOCTURNE_FIELD (polyModFilterEnv) },
+    { pid::pmOsc2Amt, "Poly Mod Osc 2", 0, 254, Kind::continuous, nullptr, NOCTURNE_FIELD (polyModOsc2) },
+    { pid::pmDestFreq1, "Poly Mod Dest Freq 1", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (pmFreq1) },
+    { pid::pmDestShape1, "Poly Mod Dest Shape 1", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (pmShape1) },
+    { pid::pmDestPw1, "Poly Mod Dest PW 1", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (pmPw1) },
+    { pid::pmDestLpf, "Poly Mod Dest LP Filter", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (pmLpf) },
+    { pid::pmDestHpf, "Poly Mod Dest HP Filter", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (pmHpf) },
+    { pid::slop, "Slop", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (slop) },
+    // Vintage mode is global on the hardware (ADD p.5; storage UNVERIFIED); saved with the state here.
+    { pid::vintageMode, "Vintage Mode", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (vintage) },
+    { pid::lfoFreq, "LFO Frequency", 0, 254, Kind::continuous, nullptr, NOCTURNE_FIELD (lfoFreq) },
+    { pid::lfoShape, "LFO Shape", 0, 4, Kind::choice, detail::kLfoShapes, NOCTURNE_FIELD (lfoShape) },
+    { pid::lfoInitialAmt, "LFO Initial Amount", 0, 255, Kind::continuous, nullptr, NOCTURNE_FIELD (lfoInitialAmount) },
+    { pid::lfoDestFreq1, "LFO Dest Freq 1", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (lfoFreq1) },
+    { pid::lfoDestFreq2, "LFO Dest Freq 2", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (lfoFreq2) },
+    { pid::lfoDestPw12, "LFO Dest PW 1+2", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (lfoPw12) },
+    { pid::lfoDestAmp, "LFO Dest Amp", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (lfoAmp) },
+    { pid::lfoDestLpf, "LFO Dest LP Filter", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (lfoLpf) },
+    { pid::lfoDestHpf, "LFO Dest HP Filter", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (lfoHpf) },
+    { pid::osc2LowFreq, "Osc 2 Low Freq", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (osc2LowFreq) },
+    { pid::osc2Keyboard, "Osc 2 Keyboard", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (osc2Keyboard) },
+};
+#undef NOCTURNE_FIELD
+
+inline constexpr std::size_t kParamCount = std::size (kParams);
+using ParamValues = std::array<float, kParamCount>;
+
+inline std::optional<std::size_t> indexOf (std::string_view id) noexcept
+{
+    for (std::size_t i = 0; i < kParamCount; ++i)
+        if (id == kParams[i].id)
+            return i;
+    return std::nullopt;
+}
+
+inline float defaultValue (std::size_t i) noexcept { return kParams[i].get (HardwareValues {}); }
+
+inline ParamValues defaults() noexcept
+{
+    ParamValues v {};
+    for (std::size_t i = 0; i < kParamCount; ++i)
+        v[i] = defaultValue (i);
+    return v;
+}
+
+inline HardwareValues toHardwareValues (const ParamValues& v) noexcept
+{
+    HardwareValues h;
+    for (std::size_t i = 0; i < kParamCount; ++i)
+        kParams[i].set (h, v[i]);
+    return h;
+}
+
+inline ParamValues fromHardwareValues (const HardwareValues& h) noexcept
+{
+    ParamValues v {};
+    for (std::size_t i = 0; i < kParamCount; ++i)
+        v[i] = kParams[i].get (h);
+    return v;
+}
+} // namespace state
+} // namespace nocturne

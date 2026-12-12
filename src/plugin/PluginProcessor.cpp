@@ -1,5 +1,7 @@
 #include "PluginProcessor.h"
 
+#include "state/StateFormat.h"
+
 namespace nocturne
 {
 NocturneProcessor::NocturneProcessor()
@@ -83,18 +85,47 @@ juce::AudioProcessorEditor* NocturneProcessor::createEditor()
 void NocturneProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
-    state.setProperty ("stateVersion", kStateVersion, nullptr);
+    state.setProperty ("stateVersion", state::kCurrentVersion, nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
 
 void NocturneProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
+    // Session state is external data: validate, migrate old versions, never
+    // trust values. Lenient policy (StateFormat.h): a session always loads.
     if (data == nullptr || sizeInBytes <= 0 || sizeInBytes > 4 * 1024 * 1024)
         return; // reject empty or implausibly large state
-    if (auto xml = getXmlFromBinary (data, sizeInBytes))
-        if (xml->hasTagName (apvts.state.getType()))
-            apvts.replaceState (juce::ValueTree::fromXml (*xml));
+    const auto xml = getXmlFromBinary (data, sizeInBytes);
+    if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
+        return;
+    // Missing version = development builds before versioning (engine units).
+    // Unreadable version text is treated like a missing one (lenient policy).
+    const auto versionText = xml->getStringAttribute ("stateVersion").trim();
+    const int version = versionText.isNotEmpty() && versionText.containsOnly ("0123456789") && versionText.length() <= 6
+                            ? versionText.getIntValue()
+                            : state::kFirstVersion;
+    std::vector<state::Entry> entries;
+    for (auto* child : xml->getChildWithTagNameIterator ("PARAM"))
+    {
+        const auto text = child->getStringAttribute ("value").trim();
+        if (text.isEmpty() || ! text.containsOnly ("0123456789+-.eE"))
+            continue; // not a number: keep the default
+        entries.push_back ({ child->getStringAttribute ("id").toStdString(), text.getDoubleValue() });
+    }
+    const auto loaded = state::fromEntries (version, entries, state::Strictness::lenient);
+    if (! loaded.ok)
+        return; // version < 1: unusable, keep the current state
+
+    juce::ValueTree tree (apvts.state.getType());
+    for (std::size_t i = 0; i < state::kParamCount; ++i)
+    {
+        juce::ValueTree param ("PARAM");
+        param.setProperty ("id", state::kParams[i].id, nullptr);
+        param.setProperty ("value", loaded.values[i], nullptr);
+        tree.appendChild (param, nullptr);
+    }
+    apvts.replaceState (tree);
 }
 } // namespace nocturne
 

@@ -29,78 +29,35 @@ std::atomic<float>* raw (juce::AudioProcessorValueTreeState& s, const char* id)
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 {
+    // Built from the JUCE-free schema (state/ParameterSchema.h): IDs, ranges and
+    // defaults have one source shared with state loading and preset files.
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
-    const hw::HardwareValues kDef; // defaults: single source in HardwareMapping.h
-    auto addOsc = [&] (const char* f, const char* fi, const char* sh, const char* pw, const char* lv, const char* label,
-                       const hw::HardwareValues::Osc& o) {
-        juce::String l (label);
-        // Hardware program ranges (OM p.79-80); conversion in dsp/params/HardwareMapping.h.
-        layout.add (makeFloat (f, (l + " Frequency").toRawUTF8(), NormalisableRange<float> (0.0f, 60.0f, 1.0f), o.freq));
-        layout.add (makeFloat (fi, (l + " Fine").toRawUTF8(), NormalisableRange<float> (0.0f, 254.0f), o.fine));
-        layout.add (makeFloat (sh, (l + " Shape").toRawUTF8(), NormalisableRange<float> (0.0f, 254.0f), o.shape));
-        layout.add (makeFloat (pw, (l + " Pulse Width").toRawUTF8(), NormalisableRange<float> (0.0f, 255.0f), o.pw));
-        layout.add (makeFloat (lv, (l + " Level").toRawUTF8(), NormalisableRange<float> (0.0f, 127.0f), o.level));
-    };
-    addOsc (pid::osc1Freq, pid::osc1Fine, pid::osc1Shape, pid::osc1Pw, pid::osc1Level, "Osc 1", kDef.osc1);
-    addOsc (pid::osc2Freq, pid::osc2Fine, pid::osc2Shape, pid::osc2Pw, pid::osc2Level, "Osc 2", kDef.osc2);
-    layout.add (makeFloat (pid::subLevel, "Sub Level", NormalisableRange<float> (0.0f, 127.0f), 0.0f));
-    layout.add (makeFloat (pid::noiseLevel, "Noise Level", NormalisableRange<float> (0.0f, 127.0f), 0.0f));
-
-    layout.add (makeFloat (pid::lpfCutoff, "LPF Cutoff", NormalisableRange<float> (0.0f, 164.0f), kDef.lpfCutoff));
-    layout.add (makeFloat (pid::lpfRes, "LPF Resonance", NormalisableRange<float> (0.0f, 255.0f), 0.0f));
-    layout.add (makeFloat (pid::lpfEnvAmt, "LPF Env Amount", NormalisableRange<float> (0.0f, 254.0f), kDef.lpfEnvAmount));
-    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { pid::lpfKeyTrack, kVersion },
-                                                              "LPF Key Amount", juce::StringArray { "Off", "Half", "Full" }, 0));
-    layout.add (makeFloat (pid::hpfCutoff, "HPF Cutoff", NormalisableRange<float> (0.0f, 164.0f), kDef.hpfCutoff));
-    layout.add (makeFloat (pid::hpfRes, "HPF Resonance", NormalisableRange<float> (0.0f, 255.0f), 0.0f));
-
-    auto addEnv = [&] (const char* a, const char* d, const char* s, const char* r, const char* label, const hw::HardwareValues::Env& e) {
-        juce::String l (label);
-        layout.add (makeFloat (a, (l + " Attack").toRawUTF8(), NormalisableRange<float> (0.0f, 127.0f), e.attack));
-        layout.add (makeFloat (d, (l + " Decay").toRawUTF8(), NormalisableRange<float> (0.0f, 127.0f), e.decay));
-        layout.add (makeFloat (s, (l + " Sustain").toRawUTF8(), NormalisableRange<float> (0.0f, 127.0f), e.sustain));
-        layout.add (makeFloat (r, (l + " Release").toRawUTF8(), NormalisableRange<float> (0.0f, 127.0f), e.release));
-    };
-    addEnv (pid::fenvA, pid::fenvD, pid::fenvS, pid::fenvR, "Filter Env", kDef.filterEnv);
-    addEnv (pid::aenvA, pid::aenvD, pid::aenvS, pid::aenvR, "Amp Env", kDef.ampEnv);
-
-    // Master volume is a global hardware knob, not a program parameter: kept 0..1 (Nocturne).
-    layout.add (makeFloat (pid::masterVolume, "Master Volume", NormalisableRange<float> (0.0f, 1.0f), kDef.masterVolume));
-    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { pid::osc1Sync, kVersion }, "Osc 1 Sync", false));
-
-    layout.add (makeFloat (pid::pmFenvAmt, "Poly Mod Filter Env", NormalisableRange<float> (0.0f, 254.0f), kDef.polyModFilterEnv));
-    layout.add (makeFloat (pid::pmOsc2Amt, "Poly Mod Osc 2", NormalisableRange<float> (0.0f, 254.0f), kDef.polyModOsc2));
-    auto addBool = [&] (const char* id, const char* name) {
-        layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { id, kVersion }, name, false));
-    };
-    addBool (pid::pmDestFreq1, "Poly Mod Dest Freq 1");
-    addBool (pid::pmDestShape1, "Poly Mod Dest Shape 1");
-    addBool (pid::pmDestPw1, "Poly Mod Dest PW 1");
-    addBool (pid::pmDestLpf, "Poly Mod Dest LP Filter");
-    addBool (pid::pmDestHpf, "Poly Mod Dest HP Filter");
-
-    layout.add (makeFloat (pid::slop, "Slop", NormalisableRange<float> (0.0f, 127.0f), 0.0f));
-    // Vintage mode is a global setting on the hardware (ADD p.5; storage UNVERIFIED).
-    // Here it is saved with the plug-in state like every other parameter.
-    addBool (pid::vintageMode, "Vintage Mode");
-
-    // LFO (NOC-MOD-LFO-001). 0-254 -> 0.05-500 Hz (INFERRED); clock sync later (NOC-CLOCK-001).
+    for (std::size_t i = 0; i < state::kParamCount; ++i)
     {
-        layout.add (makeFloat (pid::lfoFreq, "LFO Frequency", NormalisableRange<float> (0.0f, 254.0f), kDef.lfoFreq));
-        layout.add (std::make_unique<juce::AudioParameterChoice> (
-            juce::ParameterID { pid::lfoShape, kVersion }, "LFO Shape",
-            juce::StringArray { "Triangle", "Sawtooth", "Reverse Sawtooth", "Square", "Random" }, 0));
-        layout.add (makeFloat (pid::lfoInitialAmt, "LFO Initial Amount", NormalisableRange<float> (0.0f, 255.0f), 0.0f));
-        addBool (pid::lfoDestFreq1, "LFO Dest Freq 1");
-        addBool (pid::lfoDestFreq2, "LFO Dest Freq 2");
-        addBool (pid::lfoDestPw12, "LFO Dest PW 1+2");
-        addBool (pid::lfoDestAmp, "LFO Dest Amp");
-        addBool (pid::lfoDestLpf, "LFO Dest LP Filter");
-        addBool (pid::lfoDestHpf, "LFO Dest HP Filter");
+        const auto& p = state::kParams[i];
+        const auto def = state::defaultValue (i);
+        const juce::ParameterID id { p.id, kVersion };
+        switch (p.kind)
+        {
+            case state::Kind::toggle:
+                layout.add (std::make_unique<juce::AudioParameterBool> (id, p.name, def >= 0.5f));
+                break;
+            case state::Kind::choice:
+            {
+                juce::StringArray names;
+                for (int c = 0; c <= (int) p.max; ++c)
+                    names.add (p.choices[c]);
+                layout.add (std::make_unique<juce::AudioParameterChoice> (id, p.name, names, (int) def));
+                break;
+            }
+            case state::Kind::stepped:
+                layout.add (makeFloat (p.id, p.name, NormalisableRange<float> (p.min, p.max, 1.0f), def));
+                break;
+            case state::Kind::continuous:
+                layout.add (makeFloat (p.id, p.name, NormalisableRange<float> (p.min, p.max), def));
+                break;
+        }
     }
-
-    addBool (pid::osc2LowFreq, "Osc 2 Low Freq");
-    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { pid::osc2Keyboard, kVersion }, "Osc 2 Keyboard", kDef.osc2Keyboard));
     return layout;
 }
 

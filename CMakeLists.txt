@@ -70,7 +70,7 @@ endif()
 if(NOCTURNE_BUILD_TESTS)
     enable_testing()
     add_subdirectory(external/Catch2 EXCLUDE_FROM_ALL)
-    add_executable(nocturne_unit_tests tests/unit/test_dsp_core.cpp tests/unit/test_hardware_mapping.cpp)
+    add_executable(nocturne_unit_tests tests/unit/test_dsp_core.cpp tests/unit/test_hardware_mapping.cpp tests/unit/test_state_format.cpp)
     target_link_libraries(nocturne_unit_tests PRIVATE nocturne_dsp Catch2::Catch2WithMain)
     if(NOCTURNE_SANITIZERS)
         target_compile_options(nocturne_unit_tests PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
@@ -78,4 +78,19 @@ if(NOCTURNE_BUILD_TESTS)
     endif()
     include(${CMAKE_CURRENT_SOURCE_DIR}/external/Catch2/extras/Catch.cmake)
     catch_discover_tests(nocturne_unit_tests)
+
+    # Plug-in integration tests (need JUCE): the real processor's state handling.
+    if(NOCTURNE_BUILD_PLUGIN)
+        juce_add_console_app(nocturne_plugin_tests PRODUCT_NAME "nocturne_plugin_tests")
+        target_sources(nocturne_plugin_tests PRIVATE
+            tests/integration/test_plugin_state.cpp
+            src/plugin/PluginProcessor.cpp
+            src/plugin/Parameters.cpp)
+        target_compile_definitions(nocturne_plugin_tests PRIVATE
+            JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+        target_link_libraries(nocturne_plugin_tests PRIVATE
+            nocturne_dsp juce::juce_audio_utils Catch2::Catch2WithMain
+            juce::juce_recommended_config_flags)
+        catch_discover_tests(nocturne_plugin_tests)
+    endif()
 endif()
