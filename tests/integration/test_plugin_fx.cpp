@@ -105,7 +105,7 @@ TEST_CASE ("Effects parameters reach the chain at the start of each block", "[pl
     CHECK_FALSE (p.getEffects().isEnabled());
 }
 
-TEST_CASE ("Effects Off is bit-exact to the dry voices; unimplemented types pass through", "[plugin][fx]")
+TEST_CASE ("Effects Off is bit-exact to the dry voices; unimplemented types (and slot Off) pass through", "[plugin][fx]")
 {
     juce::ScopedJuceInitialiser_GUI init;
     for (int channels : { 2, 1 })
@@ -117,7 +117,7 @@ TEST_CASE ("Effects Off is bit-exact to the dry voices; unimplemented types pass
         // Settings that would change the sound if the chain touched the buffer.
         for (auto* p : { &dry, &wet })
         {
-            setParam (*p, pid::fxAType, 7.0f); // Ring mod: not implemented yet
+            setParam (*p, pid::fxAType, 0.0f); // slot A Off (every slot-A type is implemented now)
             setParam (*p, pid::fxAMix, 127.0f);
             setParam (*p, pid::fxBType, 10.0f); // Hall: not implemented yet
             setParam (*p, pid::fxBMix, 127.0f);
@@ -273,17 +273,17 @@ TEST_CASE ("processBlock before prepareToPlay with Effects On does not crash or 
     }
 }
 
-TEST_CASE ("Shipped effects (BBD, digital delay, chorus, phasers, flangers): audible when On, bit-exact dry when Off", "[plugin][fx][ddl][bbd][cho][ph][fl]")
+TEST_CASE ("Shipped effects (all slot-A types): audible when On, bit-exact dry when Off", "[plugin][fx][ddl][bbd][cho][ph][fl][ring]")
 {
     juce::ScopedJuceInitialiser_GUI init;
-    for (float type : { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 8.0f, 9.0f }) // BBD, Digital Delay, Chorus, Phasers 1-3, Flangers 1-2
+    for (float type : { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f }) // BBD, Digital Delay, Chorus, Phasers 1-3, Ring mod, Flangers 1-2
     {
     INFO ("type " << type);
     NocturneProcessor dry, on, off; // default factory: the shipped algorithms
     for (auto* p : { &dry, &on, &off })
     {
         prepare (*p, 2);
-        setParam (*p, pid::fxAType, type); // 1 = BBD, 2 = Digital Delay, 3 = Chorus, 4-6 = Phasers, 8-9 = Flangers
+        setParam (*p, pid::fxAType, type); // 1 = BBD, 2 = Digital Delay, 3 = Chorus, 4-6 = Phasers, 7 = Ring mod, 8-9 = Flangers
         setParam (*p, pid::fxAMix, 127.0f);
         setParam (*p, pid::fxAParam1, 20.0f); // short time: echoes inside the 2048 rendered samples
         setParam (*p, pid::fxAParam2, 64.0f);
@@ -303,4 +303,31 @@ TEST_CASE ("Shipped effects (BBD, digital delay, chorus, phasers, flangers): aud
     CHECK (w.getMagnitude (0, 0, 256) > 0.001f);
     CHECK (on.getTailLengthSeconds() >= 1.0);
     }
+}
+
+TEST_CASE ("The effects see the lowest held note (ring mod tracking context)", "[plugin][fx][ring]")
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    NocturneProcessor p;
+    prepare (p, 2);
+    juce::AudioBuffer<float> buf (2, 256);
+    auto block = [&] (juce::MidiBuffer midi) {
+        buf.clear();
+        p.processBlock (buf, midi);
+        return p.getLastFxClock().lowestNote;
+    };
+    CHECK (block ({}) == -1);
+    juce::MidiBuffer on;
+    on.addEvent (juce::MidiMessage::noteOn (1, 64, 0.8f), 0);
+    on.addEvent (juce::MidiMessage::noteOn (1, 45, 0.8f), 10);
+    on.addEvent (juce::MidiMessage::noteOn (1, 52, 0.8f), 20);
+    CHECK (block (on) == 45);
+    CHECK (p.getLastFxClock().bpm > 0.0);
+    juce::MidiBuffer off;
+    off.addEvent (juce::MidiMessage::noteOff (1, 45), 0);
+    CHECK (block (off) == 52);
+    juce::MidiBuffer allOff;
+    allOff.addEvent (juce::MidiMessage::noteOff (1, 52), 0);
+    allOff.addEvent (juce::MidiMessage::noteOff (1, 64), 0);
+    CHECK (block (allOff) == -1);
 }

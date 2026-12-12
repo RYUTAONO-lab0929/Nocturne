@@ -102,7 +102,8 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     }
 
     // Effects after the voices. Off (and faded out) leaves the buffer untouched.
-    const dsp::fx::Clock fxClock { clock.getBpm() };
+    const dsp::fx::Clock fxClock { clock.getBpm(), engine.lowestHeldNote() };
+    lastFxClock = fxClock;
     if (right != left)
         effects.process (left, right, numSamples, fxClock);
     else if (! effects.isBypassed() && ! fxMonoScratch.empty()) // nothing to do before prepareToPlay()

@@ -113,6 +113,17 @@ public:
             v.reset();
     }
 
+    /** Lowest note whose gate is on (key held, or kept by the sustain pedal),
+        -1 when none is held. */
+    int lowestHeldNote() const noexcept
+    {
+        int lowest = -1;
+        for (auto& v : voices)
+            if (v.isGateOn() && (lowest < 0 || v.getNote() < lowest))
+                lowest = v.getNote();
+        return lowest;
+    }
+
     int activeVoiceCount() const noexcept
     {
         int c = 0;

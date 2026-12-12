@@ -1542,3 +1542,23 @@ TEST_CASE ("Low Freq Osc 2 as a Poly Mod source gives slow vibrato on Osc 1", "[
     CHECK (swing > 350.0);
     CHECK (swing < 520.0);
 }
+
+TEST_CASE ("Engine reports the lowest held note (keys and sustain pedal), -1 when none", "[voice][fx][ring]")
+{
+    SynthEngine e;
+    e.prepare (48000.0, 512);
+    CHECK (e.lowestHeldNote() == -1);
+    e.noteOn (64, 0.8f);
+    e.noteOn (52, 0.8f);
+    e.noteOn (71, 0.8f);
+    CHECK (e.lowestHeldNote() == 52);
+    e.noteOff (52);
+    CHECK (e.lowestHeldNote() == 64); // released voices still sound but do not count
+    e.setSustain (true);
+    e.noteOff (64);
+    CHECK (e.lowestHeldNote() == 64); // kept by the pedal
+    e.setSustain (false);
+    CHECK (e.lowestHeldNote() == 71);
+    e.allNotesOff();
+    CHECK (e.lowestHeldNote() == -1);
+}

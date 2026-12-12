@@ -57,6 +57,9 @@ struct SlotParams
 struct Clock
 {
     double bpm = 120.0;
+    /** Lowest MIDI note whose key (or sustain pedal) is held, -1 if none: the
+        ring modulator's low-note tracking reads it (NOC-FX-RING). */
+    int lowestNote = -1;
 };
 
 /** One effect algorithm. Implementations allocate in prepare() only. */
