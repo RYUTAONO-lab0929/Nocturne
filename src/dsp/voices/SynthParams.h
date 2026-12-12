@@ -36,7 +36,7 @@ struct SynthParams
         float initialAmount = 0.0f; // 0..1, constant depth; mod wheel adds to it (OM p.35, p.58)
         bool toFreq1 = false, toFreq2 = false, toPw12 = false, toAmp = false, toLpf = false, toHpf = false;
     } lfo;
-        float slop = 0.0f;       // 0..1, Slop knob (OM p.20); 0 = perfectly stable
+    float slop = 0.0f;       // 0..1, Slop knob (OM p.20); 0 = perfectly stable
     bool vintage = false;    // Vintage mode (ADD p.5): global, Slop sets the voice spread
     float subLevel = 0.0f;   // sub-oscillator (triangle, 1 octave below osc1), 0..1
     float noiseLevel = 0.0f; // white noise, 0..1

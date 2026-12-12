@@ -1152,11 +1152,12 @@ TEST_CASE ("LFO shapes have the documented polarity and form", "[lfo]")
     CHECK (tri[0] == 0.0f);
     CHECK (tri[100] > tri[50]);
     // Unipolar positive ramps
-    CHECK (mm (saw).first >= 0.0f);
-    CHECK (mm (saw).second == Catch::Approx (1.0f).margin (0.01));
-    CHECK (saw[900] > saw[100]);
-    CHECK (mm (rev).first >= 0.0f);
-    CHECK (rev[900] < rev[100]);
+    // Unipolar ramps, one per cycle: exact sample-by-sample form
+    for (int i = 0; i < 1000; ++i)
+    {
+        CHECK (saw[(size_t) i] == Catch::Approx (i / 1000.0).margin (1e-3));
+        CHECK (rev[(size_t) i] == Catch::Approx (1.0 - i / 1000.0).margin (1e-3));
+    }
     // Unipolar square, 50 % duty
     int high = 0;
     for (float x : sq) { CHECK ((x == 0.0f || x == 1.0f)); high += x == 1.0f ? 1 : 0; }
@@ -1357,4 +1358,78 @@ TEST_CASE ("LFO restarts on a key press only when no other note is held", "[lfo]
     e.render (l.data(), r.data(), 1000);
     e.noteOn (67, 1.0f);
     CHECK (e.getLfoPhase() == 0.0); // all released again: reset
+}
+
+TEST_CASE ("LFO random draws a fresh value on key reset", "[lfo]")
+{
+    Lfo lfo;
+    lfo.prepare (1000.0, 9u);
+    int changed = 0;
+    for (int k = 0; k < 50; ++k)
+    {
+        const float before = lfo.process (Lfo::Shape::random, 0.1f); // well inside a cycle
+        lfo.reset();
+        changed += lfo.process (Lfo::Shape::random, 0.1f) != before ? 1 : 0;
+    }
+    CHECK (changed >= 49);
+}
+
+TEST_CASE ("LFO: a note held only by the sustain pedal blocks the key reset", "[lfo]")
+{
+    SynthEngine e;
+    e.prepare (48000.0, 512);
+    e.setParams (SynthParams {});
+    std::vector<float> l (1000), r (1000);
+    e.setSustain (true);
+    e.noteOn (60, 1.0f);
+    e.noteOff (60); // key up, pedal still down -> still held (INFERRED)
+    e.render (l.data(), r.data(), 1000);
+    const double before = e.getLfoPhase();
+    REQUIRE (before > 0.0);
+    e.noteOn (64, 1.0f);
+    CHECK (e.getLfoPhase() == before);
+    e.setSustain (false); // releases both
+    e.noteOff (64);
+    e.render (l.data(), r.data(), 1000);
+    e.noteOn (67, 1.0f);
+    CHECK (e.getLfoPhase() == 0.0);
+}
+
+TEST_CASE ("Engine with LFO depth 0 renders exactly like the voices without an LFO", "[lfo][voice]")
+{
+    // Reference: voice 0 rendered directly in the same block sizes, times the
+    // (constant, default) master volume. The note ends mid-block, so a chunked
+    // render would stop the free-running oscillators at a different point; the
+    // second note on the same voice makes that phase difference audible.
+    SynthParams p;
+    p.ampEnv = { 0.001f, 0.05f, 0.7f, 0.01f };
+    p.lfo.toFreq1 = p.lfo.toAmp = true; // routed, but depth 0
+    SynthEngine e;
+    e.prepare (48000.0, 480);
+    e.setParams (p);
+    Voice ref;
+    ref.prepare (48000.0, 0x1234u);
+    e.noteOn (57, 1.0f);
+    ref.start (57, 1.0f, 1);
+    std::vector<float> l (480), r (480), y (480);
+    bool same = true;
+    for (int b = 0; b < 20; ++b)
+    {
+        if (b == 5)
+        {
+            e.noteOff (57);
+            ref.release();
+        }
+        if (b == 10) // same (free) voice again: its oscillator phases carry the history
+        {
+            e.noteOn (57, 1.0f);
+            ref.start (57, 1.0f, 2);
+        }
+        e.render (l.data(), r.data(), 480);
+        std::fill (y.begin(), y.end(), 0.0f);
+        ref.render (p, y.data(), 480);
+        for (int i = 0; i < 480; ++i)
+            same = same && l[(size_t) i] == sanitize (y[(size_t) i] * p.masterVolume);
+    }
+    CHECK (same);
 }

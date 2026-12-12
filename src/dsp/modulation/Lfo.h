@@ -27,7 +27,8 @@ public:
         reset();
     }
 
-    /** Restart the cycle (key reset). Random picks a fresh value. */
+    /** Restart the cycle (key reset). Random picks a fresh value (INFERRED: the
+        manual only says it holds one value per cycle). */
     void reset() noexcept
     {
         phase = 0.0;
