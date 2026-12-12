@@ -23,8 +23,8 @@ Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFER
 | Bipolar filter env amount per filter | D (OM p.23) | P0 | DONE_BASELINE | LPF (#7) and HPF (#20) each have their own bipolar amount on the shared filter envelope, ±kEnvOctaves (range INFERRED, docs/architecture/VCA.md) |
 | Filter velocity on/off per filter | D (OM p.23) | P0 | DONE_BASELINE | LPF and HPF Velocity scale their own filter's env amount by velocity (curve INFERRED, docs/architecture/VCA.md); the HPF also has its own bipolar env amount and key amount (#20) |
 | Filter key tracking off/half/full | D (OM p.23) | P0 | DONE_BASELINE | LPF (#7) and HPF (#20): Off / Half / Full = 0 / 0.5 / 1 oct per oct, pivot on middle C (pivot UNVERIFIED, INFERRED middle C: docs/research/FILTER_MODEL.md, docs/architecture/VCA.md) |
-| Filter ADSR (shared) | D (OM p.24) | P0 | NOT_STARTED | Time ranges U |
-| Filter env "response" Poly Mod trick | D procedure / U mechanism (OM p.25-26) | P2 | NOT_STARTED | Emerges from independent paths (ENVELOPE_MODEL E1) |
+| Filter ADSR (shared) | D (OM p.24) | P0 | DONE_BASELINE | Shared by LPF and HPF; knob → time 0.5 ms … 20 s exponential, RC segments (INFERRED, ranges U-ENV-1/2; docs/architecture/ENVELOPES.md, #25) |
+| Filter env "response" Poly Mod trick | D procedure / U mechanism (OM p.25-26) | P2 | NOT_STARTED | Both paths exist, but with identical scaling the procedure is only a smaller env amount (tested, docs/architecture/ENVELOPES.md §3); mechanism blocked on hardware U-ENV-3 (#25) |
 | Amp ADSR + Env Amount + velocity | D (OM p.26-28) | P0 | DONE_BASELINE | Env Amount linear, velocity curve 0.3 + 0.7 v (INFERRED, docs/architecture/VCA.md); output stage: identity below −1 dBFS, soft knee to full scale above (INFERRED, docs/architecture/HEADROOM.md) |
 | LFO 5 shapes + hidden noise | D (OM p.34-35) | P0 | DONE_BASELINE | Rate range U; noise only at Freq 254, uniform level (I, MODULATION_MODEL.md §1.0) |
 | LFO destinations (6) + Initial Amt | D (OM p.35) | P0 | DONE_BASELINE | test "LFO reaches each destination with the right effect" |

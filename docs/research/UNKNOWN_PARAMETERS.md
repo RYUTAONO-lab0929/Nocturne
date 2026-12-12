@@ -23,7 +23,7 @@ Nothing here can be filled from official documents. Each item lists the measurem
 | U-FLT-6 | Filters | Env amount max sweep; key tracking pivot; velocity depth | Self-osc pitch measurements |
 | U-ENV-1 | Env | A/D/R time range and knob curve | Record gated tones at value steps 0..127 |
 | U-ENV-2 | Env | Segment shapes (attack overshoot, exp curves) | Amp env captured with DC-ish source / high sample rate |
-| U-ENV-3 | Env | Filter env "response curve" Poly Mod trick mechanism | Compare self-osc pitch traces with/without Poly Mod path |
+| U-ENV-3 | Env | Filter env "response curve" Poly Mod trick mechanism | Compare self-osc pitch traces with/without Poly Mod path: self-oscillating LPF, Poly Mod → LPF only, several (LPF Env, Poly Mod Env) pairs with equal A − B. Same shape means identical paths (the current model); a different shape or timing is the mechanism (docs/architecture/ENVELOPES.md §3) |
 | U-ENV-4 | Env | Retrigger from current level vs zero | Fast repeated notes in mono/unison |
 | U-LFO-1 | LFO | Rate range Hz; sync divisions; shape order 0-4 | Record LFO→Freq 1 at value steps |
 | U-LFO-2 | LFO | Global vs per-voice; reset behaviour w/ sync off | Chord with staggered note-ons |
