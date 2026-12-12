@@ -36,6 +36,8 @@ struct SynthParams
         int shape = 0;              // 0 tri, 1 saw, 2 rev saw, 3 square, 4 random (order INFERRED)
         float rateHz = 2.0f;        // free-running rate (Lfo::kMinHz..kMaxHz)
         float initialAmount = 0.0f; // 0..1, constant depth; mod wheel adds to it (OM p.35, p.58)
+        bool sync = false;          // phase locked to the musical clock (OM p.35)
+        double syncPeriodPpq = 1.0; // cycle length in quarter notes when synced
         bool toFreq1 = false, toFreq2 = false, toPw12 = false, toAmp = false, toLpf = false, toHpf = false;
     } lfo;
     float slop = 0.0f;       // 0..1, Slop knob (OM p.20); 0 = perfectly stable

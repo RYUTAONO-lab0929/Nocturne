@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 #include "Voice.h"
 #include "../modulation/Lfo.h"
@@ -22,6 +23,9 @@ public:
             voices[(size_t) v].prepare (sr, 0x1234u + 7919u * (uint32_t) v);
         volume.reset (sr, 0.02, params.masterVolume);
         lfo.prepare (sr, 0xC0FFEEu);
+        // Until a host position arrives, the synced LFO runs on its own 120 BPM clock.
+        transportPpq = 0.0;
+        transportRate = 120.0 / (60.0 * sr);
         lfoDepth.reset (sr, 0.005 / 4.6, lfoDepthTarget());
         depthPrimed = false;
         clock = 0;
@@ -52,7 +56,8 @@ public:
         bool anyHeld = false;
         for (auto& voice : voices)
             anyHeld = anyHeld || voice.isGateOn();
-        if (! anyHeld)
+        // INFERRED: no key reset while synced, so the LFO stays locked to the clock grid.
+        if (! anyHeld && ! params.lfo.sync)
             lfo.reset();
         const int v = pickVoice (note);
         sustained[(size_t) v] = false;
@@ -117,6 +122,20 @@ public:
     }
     const Voice& getVoice (int i) const noexcept { return voices[(size_t) i]; }
     double getLfoPhase() const noexcept { return lfo.getPhase(); }
+    /** Raw LFO output of the last rendered sample (before depth), for tests and metering. */
+    float getLfoValue() const noexcept { return lastLfo; }
+
+    /** Musical position (quarter notes) of the next rendered sample and the
+        quarter notes per sample (HostClock::ppqAt / ppqPerSample). Call before
+        each render while a clock is available; the synced LFO reads it. */
+    void setTransport (double ppq, double ppqPerSample) noexcept
+    {
+        if (std::isfinite (ppq) && std::isfinite (ppqPerSample) && ppqPerSample >= 0.0)
+        {
+            transportPpq = ppq;
+            transportRate = ppqPerSample;
+        }
+    }
 
     /** Renders mono-summed voices into L and R (overwrites). n <= maxBlockSize is not required. */
     void render (float* left, float* right, int n) noexcept
@@ -129,11 +148,20 @@ public:
         // 64-sample chunks reading a per-sample LFO array.
         const auto shape = static_cast<Lfo::Shape> (std::clamp (params.lfo.shape, 0, 4));
         const bool bipolar = Lfo::isBipolar (shape);
+        const bool synced = params.lfo.sync && params.lfo.syncPeriodPpq > 0.0;
+        auto nextLfo = [&] {
+            if (! synced)
+                return lastLfo = lfo.process (shape, params.lfo.rateHz);
+            const double cycles = transportPpq / params.lfo.syncPeriodPpq;
+            const double cycle = std::floor (cycles);
+            transportPpq += transportRate;
+            return lastLfo = lfo.processSynced (shape, cycles - cycle, cycle);
+        };
         if (lfoDepth.getTarget() <= kDepthOff && lfoDepth.value() <= kDepthOff)
         {
             for (int i = 0; i < n; ++i)
             {
-                lfo.process (shape, params.lfo.rateHz);
+                nextLfo();
                 lfoDepth.next();
             }
             for (auto& v : voices)
@@ -147,7 +175,7 @@ public:
                 bool active = false;
                 for (int i = 0; i < len; ++i)
                 {
-                    const float raw = lfo.process (shape, params.lfo.rateHz);
+                    const float raw = nextLfo();
                     const float dRaw = lfoDepth.next();
                     const float d = dRaw > kDepthOff ? dRaw : 0.0f; // smoother never reaches 0 exactly
                     active = active || d > 0.0f;
@@ -206,6 +234,8 @@ private:
     int maxBlock = 512;
     Lfo lfo;
     Smoother lfoDepth;
+    double transportPpq = 0.0, transportRate = 0.0;
+    float lastLfo = 0.0f;
     float modWheel = 0.0f;
     bool depthPrimed = false;
     std::array<float, kLfoChunk> lfoValue {}, lfoAmp {};

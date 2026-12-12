@@ -75,7 +75,7 @@ ParameterSnapshot::ParameterSnapshot (juce::AudioProcessorValueTreeState& s)
       lfoFreq (raw (s, pid::lfoFreq)), lfoShape (raw (s, pid::lfoShape)), lfoAmt (raw (s, pid::lfoInitialAmt)),
       lfoF1 (raw (s, pid::lfoDestFreq1)), lfoF2 (raw (s, pid::lfoDestFreq2)), lfoPw (raw (s, pid::lfoDestPw12)),
       lfoAmp (raw (s, pid::lfoDestAmp)), lfoLpf (raw (s, pid::lfoDestLpf)), lfoHpf (raw (s, pid::lfoDestHpf)),
-      o2Low (raw (s, pid::osc2LowFreq)), o2Key (raw (s, pid::osc2Keyboard))
+      o2Low (raw (s, pid::osc2LowFreq)), o2Key (raw (s, pid::osc2Keyboard)), lfoSync (raw (s, pid::lfoSync))
 {
 }
 
@@ -120,6 +120,7 @@ dsp::SynthParams ParameterSnapshot::read (float pitchBendSemis) const noexcept
     h.lfoAmp = on (lfoAmp);
     h.lfoLpf = on (lfoLpf);
     h.lfoHpf = on (lfoHpf);
+    h.lfoSync = on (lfoSync);
     return hw::toSynthParams (h, pitchBendSemis);
 }
 } // namespace nocturne

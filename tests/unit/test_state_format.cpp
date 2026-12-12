@@ -47,7 +47,8 @@ TEST_CASE ("Schema: unique well-formed IDs, sane ranges, defaults from HardwareV
             for (int c = 0; c <= (int) p.max; ++c)
                 CHECK (p.choices[c] != nullptr);
     }
-    CHECK (kParamCount == 48); // every ID registered before this change
+    CHECK (kParamCount == 49); // 48 before NOC-MOD-LFO-001 sync, + lfo_sync (appended)
+    CHECK (std::string (kParams[kParamCount - 1].id) == "lfo_sync"); // new IDs only at the end
     // spot-check that defaults really come from HardwareValues
     const hw::HardwareValues h;
     CHECK (defaultValue (*indexOf (pid::lpfCutoff)) == h.lpfCutoff);

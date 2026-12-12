@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cmath>
+#include <iterator>
 
 #include "../core/DspMath.h"
 #include "../voices/SynthParams.h"
@@ -52,6 +53,25 @@ inline float envSeconds (float v) noexcept
 inline constexpr float kLfoMinHz = 0.05f, kLfoMaxHz = 500.0f;
 inline float lfoHz (float v) noexcept { return kLfoMinHz * std::pow (kLfoMaxHz / kLfoMinHz, unit (v, 254.0f)); }
 
+// LFO Sync on: the Freq knob selects a clock division (OM p.35 says only that the
+// rate follows the BPM; this table and its spacing are INFERRED). Cycle length in
+// quarter notes, slow -> fast; 0-254 split into equal ranges.
+inline constexpr double kLfoSyncDivisions[] = {
+    32.0, 16.0, 8.0, 4.0,     // 8, 4, 2, 1 bars
+    3.0, 2.0, 1.5, 4.0 / 3.0, // dotted half, half, dotted quarter, half triplet
+    1.0, 0.75, 2.0 / 3.0,     // quarter, dotted 8th, quarter triplet
+    0.5, 0.375, 1.0 / 3.0,    // 8th, dotted 16th, 8th triplet
+    0.25, 1.0 / 6.0, 0.125,   // 16th, 16th triplet, 32nd
+    1.0 / 12.0, 0.0625        // 32nd triplet, 64th
+}; // strictly decreasing: turning the knob up never slows the LFO
+inline constexpr int kLfoSyncDivisionCount = static_cast<int> (std::size (kLfoSyncDivisions));
+inline int lfoSyncIndex (float v) noexcept
+{
+    const int i = static_cast<int> (clamp (v, 0.0f, 254.0f) / 255.0f * kLfoSyncDivisionCount);
+    return i < kLfoSyncDivisionCount ? i : kLfoSyncDivisionCount - 1;
+}
+inline double lfoSyncPeriodPpq (float v) noexcept { return kLfoSyncDivisions[lfoSyncIndex (v)]; }
+
 /** One program in hardware units. Field defaults are the plug-in parameter
     defaults (single source: Parameters.cpp reads them from here). */
 struct HardwareValues
@@ -76,6 +96,7 @@ struct HardwareValues
     float slop = 0.0f;
     bool vintage = false;
     float lfoFreq = 102.0f, lfoShape = 0.0f, lfoInitialAmount = 0.0f;
+    bool lfoSync = false;
     bool lfoFreq1 = false, lfoFreq2 = false, lfoPw12 = false, lfoAmp = false, lfoLpf = false, lfoHpf = false;
 };
 
@@ -119,6 +140,8 @@ inline SynthParams toSynthParams (const HardwareValues& h, float pitchBendSemis 
     p.lfo.rateHz = lfoHz (h.lfoFreq);
     p.lfo.shape = static_cast<int> (std::round (clamp (h.lfoShape, 0.0f, 4.0f)));
     p.lfo.initialAmount = unit (h.lfoInitialAmount, 255.0f);
+    p.lfo.sync = h.lfoSync;
+    p.lfo.syncPeriodPpq = lfoSyncPeriodPpq (h.lfoFreq);
     p.lfo.toFreq1 = h.lfoFreq1;
     p.lfo.toFreq2 = h.lfoFreq2;
     p.lfo.toPw12 = h.lfoPw12;
