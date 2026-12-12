@@ -242,8 +242,10 @@ TEST_CASE ("Chorus: depth changes are smoothed; reset restarts the LFO and clear
     std::fill (l.begin(), l.end(), 0.0f);
     std::fill (r.begin(), r.end(), 0.0f);
     c.process (l.data(), r.data(), 256, params (Type::chorus, 1.0f, 1.0f), {});
-    for (float x : l)
-        CHECK (x == 0.0f);
+    bool silent = true;
+    for (size_t i = 0; i < l.size(); ++i)
+        silent = silent && l[i] == 0.0f && r[i] == 0.0f; // both lines cleared
+    CHECK (silent);
 }
 
 TEST_CASE ("Chorus starts at the set depth after prepare/reset (no fade-in)", "[fx][cho]")
