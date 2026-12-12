@@ -27,6 +27,9 @@ target_link_libraries(nocturne_render PRIVATE nocturne_dsp)
 add_executable(nocturne_bench tools/benchmarking/nocturne_bench.cpp)
 target_link_libraries(nocturne_bench PRIVATE nocturne_dsp)
 
+add_executable(lpf_compare tools/analysis/lpf_compare.cpp)
+target_link_libraries(lpf_compare PRIVATE nocturne_dsp)
+
 # ---------------------------------------------------------------- Plugin
 if(NOCTURNE_BUILD_PLUGIN)
     add_subdirectory(external/JUCE EXCLUDE_FROM_ALL)
@@ -83,7 +86,7 @@ endif()
 if(NOCTURNE_BUILD_TESTS)
     enable_testing()
     add_subdirectory(external/Catch2 EXCLUDE_FROM_ALL)
-    add_executable(nocturne_unit_tests tests/unit/test_dsp_core.cpp tests/unit/test_hardware_mapping.cpp tests/unit/test_state_format.cpp tests/unit/test_host_clock.cpp tests/unit/test_lfo_sync.cpp tests/unit/test_lfo_noise.cpp tests/unit/test_effects_chain.cpp tests/unit/test_digital_delay.cpp tests/unit/test_bbd_delay.cpp tests/unit/test_chorus.cpp tests/unit/test_phaser.cpp tests/unit/test_flanger.cpp tests/unit/test_ring_mod.cpp tests/unit/test_reverb.cpp tests/unit/test_spring_reverb.cpp)
+    add_executable(nocturne_unit_tests tests/unit/test_dsp_core.cpp tests/unit/test_hardware_mapping.cpp tests/unit/test_state_format.cpp tests/unit/test_host_clock.cpp tests/unit/test_lfo_sync.cpp tests/unit/test_lfo_noise.cpp tests/unit/test_effects_chain.cpp tests/unit/test_digital_delay.cpp tests/unit/test_bbd_delay.cpp tests/unit/test_chorus.cpp tests/unit/test_phaser.cpp tests/unit/test_flanger.cpp tests/unit/test_ring_mod.cpp tests/unit/test_reverb.cpp tests/unit/test_spring_reverb.cpp tests/unit/test_lpf_models.cpp)
     target_link_libraries(nocturne_unit_tests PRIVATE nocturne_dsp Catch2::Catch2WithMain)
     if(NOCTURNE_SANITIZERS)
         target_compile_options(nocturne_unit_tests PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
