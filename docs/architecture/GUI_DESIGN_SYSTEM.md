@@ -1,0 +1,86 @@
+# GUI design system
+
+Status: NOC-GUI-001 (#50). Defines the palette, typography, spacing and the custom JUCE LookAndFeel. All of it is original work for Nocturne. No Sequential or Steinway logos, trademarks or images are used, and the concept image is used only as a style reference.
+
+Concept (docs/MASTER_PLAN.md §8, `assets/design/nocturne-concept-approved.webp`): "an analog synthesizer with the poise of a concert grand". Piano-black panel, gold/brass knobs, thin gold section lines and gold lettering, subtle red LEDs, walnut frame, red 7-segment displays and a script "Nocturne" logo at the bottom right.
+
+## Where it lives
+
+| File | Role |
+|---|---|
+| `src/gui/DesignSystem.h` | tokens: `palette::`, `type::`, `metrics::`. The only place colours, font sizes and the grid are defined. |
+| `src/gui/NocturneLookAndFeel.{h,cpp}` | `juce::LookAndFeel_V4` subclass: knobs, LED switches, section outlines, selectors, menus, bundled typefaces. Everything is vector-drawn. |
+| `src/gui/PanelSections.h` | which parameter goes in which section, with its short caption. |
+| `src/gui/NocturneEditor.{h,cpp}` | the plug-in editor. It shows every parameter on the LookAndFeel, replacing JUCE's generic editor. |
+| `assets/fonts/` | bundled OFL fonts, their licences and provenance (`assets/fonts/README.md`). |
+
+## Palette
+
+From MASTER_PLAN §8. `palette::` in `DesignSystem.h`; the test "Design tokens match the approved palette" pins each value.
+
+| Token | Hex | Use |
+|---|---|---|
+| `pianoBlack` | `#080808` | window background, selector and menu fill, knob pointer |
+| `panelBlack` | `#111110` | section fill; switch caps are derived from it |
+| `brassGold` | `#C5A15C` | knob body, section lines, all lettering |
+| `highlightGold` | `#F1D28B` | knob dome highlight, highlighted menu text |
+| `darkGold` | `#715022` | knob shading and knurl, selector and menu borders, menu highlight |
+| `walnut` | `#4B281A` | frame (renderer: NOC-GUI-002, #51) |
+| `walnutHighlight` | `#825233` | frame grain highlight (#51) |
+| `ledRed` | `#E62E27` | lit LEDs, 7-segment digits (#53) |
+| `displayBg` | `#130504` | 7-segment display window (#53) |
+
+Derived colours are computed from these tokens instead of being new hex values: the unlit LED is `ledRed` at 28 % brightness, and the switch cap is a gradient from `panelBlack.brighter(0.7)` to `pianoBlack`.
+
+## Typography
+
+| Role | Face | Size (px at scale 1) | Tracking | Case |
+|---|---|---|---|---|
+| Section title | Tenor Sans | 13 | 0.14 | upper |
+| Control caption | Tenor Sans | 10.5 | 0.08 | upper; wraps to 2 lines and is never squeezed |
+| Values, selectors | Tenor Sans | 12 (menus 13) | 0 | as written |
+| Logotype "Nocturne" | Pinyon Script | 40 | 0 | as written |
+
+Both faces are SIL OFL 1.1, bundled unmodified and compiled in as binary data. `NocturneLookAndFeel::getTypefaceForFont` maps every font request to a bundled face, so the panel never falls back to a system font. That keeps the look the same on every Mac and makes the snapshot test deterministic. Tenor Sans was chosen for its classical, wide capitals, which suit gold lettering on black. Pinyon Script is a formal copperplate script for the logotype.
+
+## Components
+
+- **Gold knob** (`drawRotarySlider`): soft contact shadow; knurled skirt with 48 knurl lines and a brass-to-dark-gold gradient; domed cap with a radial gradient whose highlight is at the upper left; dark pointer with rounded ends; 11 gold scale dots. Travel is `setRotaryParameters(1.2π, 2.8π)`, i.e. 288° with the gap at the bottom. Disabled knobs are drawn at 40 % alpha. Behaviour (fine drag, wheel, double-click reset, value pop-up) is NOC-GUI-003 (#52).
+- **LED switch** (`drawToggleButton`): red LED above a small black rectangular cap, caption below, laid out like a knob cell so the rows line up. The LED glows when the switch is on.
+- **Section** (`drawGroupComponentOutline`): `panelBlack` fill, 1 px `brassGold` outline at 75 % alpha, 3 px corner radius, title at the top left.
+- **Selector** (`drawComboBox`): `pianoBlack` fill, `darkGold` border (gold when focused), gold triangle arrow. Menus use the same colours.
+- **LED** (`NocturneLookAndFeel::drawLed`): shared by switches now and the panel status LEDs later (#53).
+
+## Grid
+
+The `metrics::` values are logical pixels at scale 1. Knob cells are 72 px wide, switch cells 66 px, selector cells 112 px, and every cell is 92 px tall. A cell is a 66 px control band plus a 26 px caption band. Sections have a 26 px title band and 8 px padding, with 10 px gaps between them, and rows wrap at 1328 px. Within a row, spare width is spread evenly so the rows are flush on both sides. The editor is 1360 × 608 px.
+
+## Editor scope
+
+The editor lays out every parameter in `PanelSections.h` order. That order follows the concept rows (Poly Mod, Oscillators, Mixer, Filter, HP Filter, Envelopes, LFO), then the added sections (Vintage, Effects, Master). It is fully operable: each control has an `AudioProcessorValueTreeState` attachment, and its component ID is the parameter ID. These later issues are **out of scope** here: the concept-exact panel geometry (#54), walnut frame and cached panel rendering (#51), knob interaction details (#52), 7-segment displays and status LEDs (#53), the preset browser (#55), and MIDI learn, undo/redo, resizing and Retina scaling (#56).
+
+## Tests (`tests/integration/test_gui_editor.cpp`, in `nocturne_plugin_tests`)
+
+1. **Every control drives a real parameter.** The test walks the editor's component tree. For every slider, button and selector, it checks that the component ID is a parameter in the processor's layout and is used only once. It moves the control and checks that the parameter follows, then sets the parameter (as automation would) and checks that the control follows. Finally it checks that every parameter in the layout has a control.
+2. **The section table** names every schema parameter exactly once.
+3. **The palette tokens** equal the MASTER_PLAN hex values.
+4. **The typefaces** are the bundled ones, and default, label and script fonts resolve to them.
+5. **Snapshots.** The default editor (`tests/fixtures/gui/editor_default.png`, 1360 × 608) and a LookAndFeel specimen (`tests/fixtures/gui/lookandfeel_specimen.png`: knobs at 0, ¼, ½, ¾ and 1 of their travel, a switch off and on, a selector) are rendered offscreen with JUCE's software renderer. The test compares them with the stored references.
+
+### Snapshot tolerance
+
+A pixel counts as different when any ARGB channel differs by more than 24 out of 255. The test passes when no more than 0.05 % of pixels are different and the mean absolute channel difference is at most 0.5. The tolerance allows for anti-aliasing and floating-point rounding differences between machines. It still catches the changes we care about. Checked by injecting faults (details in the NOC-GUI-001 PR): a 15° knob-pointer offset fails both snapshots, and an LED colour change fails the specimen snapshot as well as the palette test.
+
+A missing reference fails the test. On failure the test writes `actual_<name>.png` and `diff_<name>.png` (changed pixels in red) to `build/<preset>/gui-snapshots/`.
+
+### Updating references
+
+After an intended visual change:
+
+```bash
+cmake --build --preset release --target nocturne_plugin_tests
+NOCTURNE_UPDATE_SNAPSHOTS=1 ./build/release/nocturne_plugin_tests_artefacts/Release/nocturne_plugin_tests "[snapshot]"   # rewrites, then FAILS on purpose
+./build/release/nocturne_plugin_tests_artefacts/Release/nocturne_plugin_tests "[snapshot]"                               # must pass
+```
+
+Look at the new PNGs before you commit them. A reference update is a design change, so it should be reviewed in the PR.

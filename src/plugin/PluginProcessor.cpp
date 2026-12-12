@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 
+#include "gui/NocturneEditor.h"
 #include "state/StateFormat.h"
 
 namespace nocturne
@@ -140,8 +141,9 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 
 juce::AudioProcessorEditor* NocturneProcessor::createEditor()
 {
-    // Temporary fully-operable editor; the Nocturne panel GUI is tracked in M6.
-    return new juce::GenericAudioProcessorEditor (*this);
+    // Every parameter on the Nocturne LookAndFeel (NOC-GUI-001); the concept
+    // panel layout follows in NOC-GUI-005.
+    return new gui::NocturneEditor (*this, apvts);
 }
 
 void NocturneProcessor::getStateInformation (juce::MemoryBlock& destData)
