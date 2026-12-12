@@ -90,7 +90,7 @@ A 4.5 kHz sine, with the stage inside the LPF's 2x path (as in the Voice) vs the
 | 1.50 | -72.4 | -46.0 |
 | 2.00 | -64.4 | -40.8 |
 
-Running it inside the 2x path is 26–30 dB cleaner. This is tested: inside < before − 15 dB at 1.5, and below −60 dB.
+Running it inside the 2x path is 24–30 dB cleaner. This is tested: inside < before − 15 dB at 1.5, and below −60 dB.
 
 ## Effect on levels
 

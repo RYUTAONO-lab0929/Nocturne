@@ -55,6 +55,13 @@ TEST_CASE ("Mixer stage: THD vs level (clean at one source, overdriven with seve
         CHECK (r.evenDb > -60.0);     // asymmetric: even harmonics present
         prev = r.thdDb;
     }
+    // Pins the knee placement (docs table: 0.7 -> -53.0 dB, 1.0 -> -29.4 dB).
+    const auto justAbove = analysis::measureStage (sr, 0.7, k);
+    CAPTURE (justAbove.thdDb, justAbove.evenDb);
+    CHECK (justAbove.thdDb > -56.0);
+    CHECK (justAbove.thdDb < -50.0);
+    CHECK (justAbove.evenDb > -59.5); // -57.5: set by the gap between the two knees
+    CHECK (justAbove.evenDb < -55.5);
     const auto two = analysis::measureStage (sr, 1.0, k); // two sources at full level, in phase
     CAPTURE (two.thdDb);
     CHECK (two.thdDb > -40.0); // audibly driven (> 1 %)
@@ -70,4 +77,13 @@ TEST_CASE ("Mixer stage: runs in the LPF's oversampled path, so its harmonics do
     CAPTURE (inside.aliasDb, before.aliasDb);
     CHECK (inside.aliasDb < before.aliasDb - 15.0);
     CHECK (inside.aliasDb < -60.0);
+}
+
+TEST_CASE ("Mixer stage: also applied on the LPF's 1x path (176.4 kHz and up)", "[mixer]")
+{
+    const int L = 16384, k = 17; // ~199 Hz at 192 kHz
+    const auto r = analysis::measureStage (192000.0, 1.0, k, true, 20000.0, L);
+    CAPTURE (r.thdDb);
+    CHECK (r.thdDb > -40.0); // same drive as at 48 kHz (-29.4 dB)
+    CHECK (r.thdDb < -20.0);
 }
