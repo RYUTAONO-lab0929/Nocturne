@@ -14,6 +14,13 @@
 //    sample (constant, identical for all oscillators, so relative phase holds).
 //    Known limitation: the slope discontinuity a reset causes in the triangle
 //    component is not BLAMP-corrected (small; see OSCILLATOR_MODEL.md).
+//  * Moving pulse edge (NOC-DSP-OSC-006): when the pulse width changes from
+//    sample to sample (LFO or audio-rate PWM), the falling edge moves relative
+//    to the phase at dt - (pw - previous pw) per sample, and its PolyBLEP uses
+//    that speed. With dt alone, an edge that creeps slowly (pw rising almost as
+//    fast as the phase) got a correction spread over many samples in the wrong
+//    shape. docs/validation/OSC_ALIASING.md. Not handled: an edge that moves
+//    backwards (pw rising faster than the phase) gets no correction.
 #pragma once
 
 #include "../core/DspMath.h"
@@ -28,6 +35,7 @@ public:
         sampleRate = sr;
         delayed = 0.0;
         wrapFraction = -1.0;
+        pwPrev = -1.0; // first process() starts from its own width
     }
     void setPhase (double p) noexcept { phase = p - std::floor (p); }
     double getPhase() const noexcept { return phase; }
@@ -76,7 +84,11 @@ public:
             lastSyncBefore = before;
         }
 
-        const double current = w.tri * triangle (dt) + w.saw * saw (dt) + w.pulse * pulse (dt, pw) + correctCurrent;
+        // Speed of the falling edge relative to the phase (cycles per sample).
+        const double dtEdge = std::max (dt - (pwPrev < 0.0 ? 0.0 : pw - pwPrev), kMinEdgeDt);
+        pwPrev = pw;
+        const double current = w.tri * triangle (dt) + w.saw * saw (dt) + w.pulse * pulse (dt, pw, std::min (dtEdge, 0.49))
+                               + correctCurrent;
         const double out = delayed + correctPrevious;
         delayed = current;
 
@@ -158,14 +170,14 @@ private:
 
     double saw (double dt) const noexcept { return 2.0 * phase - 1.0 - polyBlep (phase, dt); }
 
-    double pulse (double dt, double pw) const noexcept
+    double pulse (double dt, double pw, double dtEdge) const noexcept
     {
         double v = phase < pw ? 1.0 : -1.0;
         v += polyBlep (phase, dt);
         double t2 = phase - pw;
         if (t2 < 0.0)
             t2 += 1.0;
-        v -= polyBlep (t2, dt);
+        v -= polyBlep (t2, dtEdge);
         return v - (2.0 * pw - 1.0); // remove duty-cycle DC
     }
 
@@ -174,6 +186,8 @@ private:
     double sampleRate = 48000.0;
     double phase = 0.0;
     double delayed = 0.0;
+    double pwPrev = -1.0; // pulse width of the previous sample (-1: none yet)
+    static constexpr double kMinEdgeDt = 1e-9;
     double wrapFraction = -1.0;
     double lastSyncFraction = -1.0;
     double lastSyncBefore = 0.0;

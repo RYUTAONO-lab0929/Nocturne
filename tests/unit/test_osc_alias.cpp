@@ -1,0 +1,110 @@
+// NOC-DSP-OSC-006 (#24): oscillator aliasing measurement and the moving-edge
+// PolyBLEP for pulse-width modulation (docs/validation/OSC_ALIASING.md).
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+
+#include "../../tools/analysis/OscAlias.h"
+
+using namespace nocturne::analysis;
+using nocturne::dsp::VcoOscillator;
+
+namespace
+{
+constexpr double kSr = 48000.0;
+
+double aliasDb (Case c, double hz, int factor)
+{
+    const int m = fundamentalBins (kSr, hz);
+    return measure (render (c, kSr, m, factor), kSr, m).ratioDb;
+}
+} // namespace
+
+TEST_CASE ("Alias measurement: a pure tone reads clean, a naive saw does not", "[osc006][alias]")
+{
+    const int m = fundamentalBins (kSr, 440.0);
+    std::vector<double> sine ((size_t) kFftSize);
+    for (int i = 0; i < kFftSize; ++i)
+        sine[(size_t) i] = std::sin (kTwoPi * m * i / kFftSize);
+    const auto clean = measure (sine, kSr, m);
+    const double naive = aliasDb (Case::naiveSaw, 440.0, 1), blep = aliasDb (Case::saw, 440.0, 1);
+    CAPTURE (clean.ratioDb, naive, blep);
+    CHECK (clean.ratioDb < -150.0);              // the method's own floor
+    CHECK (std::abs (clean.fundamental - 1.0) < 1e-6); // amplitude is window-normalised
+    CHECK (naive > -30.0);                       // a step with no BLEP aliases a lot (about -21 dB)
+    CHECK (blep < naive - 15.0);                 // PolyBLEP removes most of it
+}
+
+TEST_CASE ("Oversampling the oscillators lowers sync and audio-rate FM aliasing", "[osc006][alias]")
+{
+    // The table's main claim at a high note (1760 Hz, 48 kHz): 2x and 4x
+    // (oscillators at 96 / 192 kHz, then the project's half-band decimators).
+    for (const Case c : { Case::sync, Case::fmAudio })
+    {
+        const double x1 = aliasDb (c, 1760.0, 1), x2 = aliasDb (c, 1760.0, 2), x4 = aliasDb (c, 1760.0, 4);
+        CAPTURE (caseName (c), x1, x2, x4);
+        CHECK (x2 < x1 - 15.0);
+        CHECK (x4 < x1 - 30.0);
+        CHECK (x1 > -40.0); // at 1x it really is audible-level aliasing
+    }
+}
+
+TEST_CASE ("Audio-rate PWM: the moving falling edge gets its own PolyBLEP speed", "[osc006][alias]")
+{
+    // Poly Mod -> PW 1 from an osc 2 triangle. With the edge corrected at the
+    // phase speed dt only, this read -31 dB at 1x and -49 dB at 4x (oversampling
+    // barely helped); with the edge's own speed, about -38 and -78 dB.
+    const double x1 = aliasDb (Case::pwmAudio, 440.0, 1), x4 = aliasDb (Case::pwmAudio, 440.0, 4);
+    const double slow = aliasDb (Case::pwmAudio, 110.0, 4);
+    CAPTURE (x1, x4, slow);
+    CHECK (x1 < -35.0);
+    CHECK (x4 < -70.0);
+    CHECK (slow < -75.0); // 110 Hz: the edge nearly stops (was -55 dB)
+}
+
+TEST_CASE ("Pulse with a constant width: the edge rule is unchanged, from the first sample", "[osc006][osc]")
+{
+    // With a constant width the edge speed is dt, exactly as before. The
+    // reference below is the plain two-sided PolyBLEP pulse, delayed one sample.
+    auto blep = [] (double t, double dt) {
+        if (t < dt) { t /= dt; return t + t - t * t - 1.0; }
+        if (t > 1.0 - dt) { t = (t - 1.0) / dt; return t * t + t + t + 1.0; }
+        return 0.0;
+    };
+    const double sr = 48000.0, hz = 1234.5, pw = (double) 0.3f, dt = hz / sr; // the width arrives as a float
+    VcoOscillator osc;
+    osc.prepare (sr);
+    osc.setPhase (0.25); // the first falling-edge correction lands on sample 0
+    double phase = 0.25, delayed = 0.0;
+    double maxDiff = 0.0;
+    for (int n = 0; n < 2000; ++n)
+    {
+        double v = phase < pw ? 1.0 : -1.0;
+        v += blep (phase, dt);
+        double t2 = phase - pw;
+        if (t2 < 0.0) t2 += 1.0;
+        v -= blep (t2, dt);
+        v -= 2.0 * pw - 1.0;
+        const double expected = delayed;
+        delayed = v;
+        phase += dt;
+        if (phase >= 1.0) phase -= 1.0;
+        const double got = osc.process (hz, 1.0f, (float) pw);
+        maxDiff = std::max (maxDiff, std::abs (got - (double) (float) expected));
+    }
+    CHECK (maxDiff == 0.0);
+}
+
+TEST_CASE ("Alias measurement: the test pitches keep folded aliases away from the harmonics", "[osc006][alias]")
+{
+    // Otherwise aliases are counted as signal (151 bins at 48 kHz: 65536 mod 151 = 2).
+    CHECK (foldClearance (151) <= kGuard);
+    for (const double sr : { 44100.0, 48000.0 })
+        for (const double hz : { 110.0, 440.0, 1760.0, 3520.0 })
+        {
+            const int m = fundamentalBins (sr, hz);
+            CAPTURE (sr, hz, m, foldClearance (m));
+            CHECK (foldClearance (m) > 2 * kGuard);
+            CHECK (std::abs (m * sr / kFftSize - hz) < 0.03 * hz);
+        }
+}
