@@ -227,3 +227,19 @@ Resume: open the repo in Claude Code and run
 - Filed #145: the headroom pulse record says 1.15 but simulates 1.27. It predates #144 and is likely from #140.
 - Orca: both workers still blocked by macOS privacy.
 - Next: envelope curves (#25), #145.
+
+## Iteration 34 — 2026-12-13
+- PR #147 merged (NOC-DSP-ENV-002 part 1; #25 stays open). Tests and docs only.
+- New docs/architecture/ENVELOPES.md:
+  - the A/D/R knob → time mapping (0.5 ms … 20 s, exponential), with a table;
+  - what "time" means per stage (attack to 1.0, decay to 99 %, release to 1 %);
+  - the segment shapes. All INFERRED.
+- The mapping is tested from panel value through `toSynthParams` to stage times, for both envelopes at 44.1, 48 and 96 kHz, against independently computed values.
+- The OM p.25-26 filter-envelope "response" procedure was analysed. In this model the direct and Poly Mod paths are identical in scale and shape, so the procedure only reduces the depth (pinned across quality modes). With LPF Velocity on it becomes an offset 7·fe·(A·v + B).
+- The mechanism is not invented. It waits for hardware measurement U-ENV-3, now a calibrated procedure: each path alone, then additivity. That depends on NOC-CAL-003.
+- Review:
+  - Round 1, REQUEST CHANGES: the mapping test compared the function with itself, U-ENV-3 assumed its answer, and the procedure test covered Eco only.
+  - Round 2: APPROVE.
+- The head SHA is now captured right before `--match-head-commit`: in iteration 33 the status PR merge ran with an empty value.
+- Orca: both workers still blocked by macOS privacy.
+- Next: #145 (headroom record), distortion (#26).
