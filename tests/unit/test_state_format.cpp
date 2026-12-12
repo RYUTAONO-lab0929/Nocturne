@@ -1,0 +1,310 @@
+// Tests for the parameter schema, versioned state migration and preset files (NOC-STATE-001).
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+#include <random>
+#include <set>
+#include <string>
+
+#include "state/StateFormat.h"
+
+using namespace nocturne;
+using namespace nocturne::state;
+namespace hw = nocturne::dsp::hw;
+
+namespace
+{
+std::string validPreset() { return writePresetText (defaults(), "Night Mist"); }
+
+std::string withLine (std::string text, const std::string& from, const std::string& to)
+{
+    const auto at = text.find (from);
+    REQUIRE (at != std::string::npos);
+    return text.replace (at, from.size(), to);
+}
+} // namespace
+
+TEST_CASE ("Schema: unique well-formed IDs, sane ranges, defaults from HardwareValues", "[state]")
+{
+    std::set<std::string> ids;
+    for (std::size_t i = 0; i < kParamCount; ++i)
+    {
+        const auto& p = kParams[i];
+        INFO (p.id);
+        CHECK (ids.insert (p.id).second);
+        for (const char* c = p.id; *c; ++c)
+            CHECK (detail::isIdChar (*c));
+        CHECK (p.min < p.max);
+        const float d = defaultValue (i);
+        CHECK (d >= p.min);
+        CHECK (d <= p.max);
+        if (p.kind != Kind::continuous)
+            CHECK (d == std::round (d));
+        if (p.kind == Kind::toggle)
+            CHECK ((p.min == 0.0f && p.max == 1.0f));
+        if (p.kind == Kind::choice)
+            for (int c = 0; c <= (int) p.max; ++c)
+                CHECK (p.choices[c] != nullptr);
+    }
+    CHECK (kParamCount == 48); // every ID registered before this change
+    // spot-check that defaults really come from HardwareValues
+    const hw::HardwareValues h;
+    CHECK (defaultValue (*indexOf (pid::lpfCutoff)) == h.lpfCutoff);
+    CHECK (defaultValue (*indexOf (pid::osc1Level)) == h.osc1.level);
+    CHECK (defaultValue (*indexOf (pid::aenvS)) == h.ampEnv.sustain);
+    CHECK (defaultValue (*indexOf (pid::osc2Keyboard)) == 1.0f);
+}
+
+TEST_CASE ("Schema: every entry reads and writes its own HardwareValues field", "[state]")
+{
+    // Set one parameter to a distinctive in-range value; only that parameter may change.
+    for (std::size_t i = 0; i < kParamCount; ++i)
+    {
+        INFO (kParams[i].id);
+        auto v = defaults();
+        const float target = v[i] == kParams[i].max ? kParams[i].min : kParams[i].max;
+        v[i] = target;
+        const auto back = fromHardwareValues (toHardwareValues (v));
+        for (std::size_t j = 0; j < kParamCount; ++j)
+            CHECK (back[j] == (j == i ? target : defaultValue (j)));
+    }
+}
+
+TEST_CASE ("Version 1 (engine-unit) state migrates to the same engine settings", "[state]")
+{
+    // Pre-#83 default session values plus some edited ones, in engine units.
+    const std::vector<Entry> v1 = {
+        { pid::osc1Freq, -12 },   { pid::osc1Fine, 25 },     { pid::osc1Shape, 0.25 },  { pid::osc1Pw, 0.2 },
+        { pid::osc1Level, 0.8 },  { pid::osc2Freq, 7 },      { pid::osc2Fine, -50 },    { pid::osc2Shape, 1 },
+        { pid::osc2Pw, 0.95 },    { pid::osc2Level, 0.5 },   { pid::subLevel, 0.3 },    { pid::noiseLevel, 0.1 },
+        { pid::lpfCutoff, 8000 }, { pid::lpfRes, 0.6 },      { pid::lpfEnvAmt, -0.5 },  { pid::lpfKeyTrack, 0.5 },
+        { pid::hpfCutoff, 20 },   { pid::hpfRes, 0.2 },      { pid::fenvA, 0.01 },      { pid::fenvD, 0.4 },
+        { pid::fenvS, 0.25 },     { pid::fenvR, 1.5 },       { pid::aenvA, 0.002 },     { pid::aenvD, 0.4 },
+        { pid::aenvS, 1 },        { pid::aenvR, 0.3 },       { pid::masterVolume, 0.7 }, { pid::osc1Sync, 1 },
+        { pid::pmFenvAmt, 0.4 },  { pid::pmOsc2Amt, -1 },    { pid::pmDestLpf, 1 },     { pid::slop, 0.5 },
+        { pid::lfoFreq, 2 },      { pid::lfoShape, 3 },      { pid::lfoInitialAmt, 0.4 }, { pid::lfoDestAmp, 1 },
+        { pid::osc2Keyboard, 0 },
+    };
+    const auto r = fromEntries (1, v1, Strictness::lenient);
+    REQUIRE (r.ok);
+    const auto p = hw::toSynthParams (toHardwareValues (r.values));
+    CHECK (p.osc1.semitones == -12.0f);
+    CHECK (p.osc1.fineCents == Catch::Approx (25.0f).margin (1e-3));
+    CHECK (p.osc1.shape == Catch::Approx (0.25f));
+    CHECK (p.osc1.pulseWidth == Catch::Approx (0.2f));
+    CHECK (p.osc1.level == Catch::Approx (0.8f));
+    CHECK (p.osc2.semitones == 7.0f);
+    CHECK (p.osc2.fineCents == Catch::Approx (-50.0f));
+    CHECK (p.osc2.pulseWidth == Catch::Approx (0.95f));
+    CHECK (p.subLevel == Catch::Approx (0.3f));
+    CHECK (p.lpfCutoffHz == Catch::Approx (8000.0f).epsilon (1e-4));
+    CHECK (p.lpfResonance == Catch::Approx (0.6f));
+    CHECK (p.lpfEnvAmount == Catch::Approx (-0.5f));
+    CHECK (p.lpfKeyTrack == 0.5f);
+    CHECK (p.hpfCutoffHz == Catch::Approx (20.0f).epsilon (1e-4));
+    CHECK (p.filterEnv.attack == Catch::Approx (0.01f).epsilon (1e-4));
+    CHECK (p.filterEnv.sustain == Catch::Approx (0.25f));
+    CHECK (p.filterEnv.release == Catch::Approx (1.5f).epsilon (1e-4));
+    CHECK (p.ampEnv.attack == Catch::Approx (0.002f).epsilon (1e-4));
+    CHECK (p.ampEnv.decay == Catch::Approx (0.4f).epsilon (1e-4));
+    CHECK (p.masterVolume == Catch::Approx (0.7f));
+    CHECK (p.osc1Sync);
+    CHECK (p.polyMod.filterEnvAmount == Catch::Approx (0.4f));
+    CHECK (p.polyMod.osc2Amount == Catch::Approx (-1.0f));
+    CHECK (p.polyMod.toLpf);
+    CHECK (p.slop == Catch::Approx (0.5f));
+    CHECK (p.lfo.rateHz == Catch::Approx (2.0f).epsilon (1e-4));
+    CHECK (p.lfo.shape == 3);
+    CHECK (p.lfo.initialAmount == Catch::Approx (0.4f));
+    CHECK (p.lfo.toAmp);
+    CHECK_FALSE (p.osc2Keyboard);
+    // Parameters the old state did not contain keep their defaults.
+    CHECK_FALSE (p.osc2LowFreq);
+    CHECK_FALSE (p.vintage);
+}
+
+TEST_CASE ("Version 1 values outside the new range clamp instead of failing (session state)", "[state]")
+{
+    // Old ranges reached below the new ones (e.g. LPF 20 Hz -> step 32.5 is fine,
+    // but an old 0.0005 s attack sits at the bottom, and HPF 20 kHz at the top).
+    const auto r = fromEntries (1, { { pid::aenvA, 0.0001 }, { pid::hpfCutoff, 20000 }, { pid::lfoFreq, 1000 } },
+                                Strictness::lenient);
+    REQUIRE (r.ok);
+    CHECK (r.values[*indexOf (pid::aenvA)] == 0.0f);
+    CHECK (r.values[*indexOf (pid::hpfCutoff)] == Catch::Approx (164.0f));
+    CHECK (r.values[*indexOf (pid::lfoFreq)] == 254.0f);
+}
+
+TEST_CASE ("Current-version state loads unchanged; lenient load repairs bad data", "[state]")
+{
+    auto v = defaults();
+    v[*indexOf (pid::lpfCutoff)] = 100.0f;
+    std::vector<Entry> e;
+    for (std::size_t i = 0; i < kParamCount; ++i)
+        e.push_back ({ kParams[i].id, v[i] });
+    auto r = fromEntries (kCurrentVersion, e, Strictness::lenient);
+    REQUIRE (r.ok);
+    CHECK (r.values == v);
+
+    r = fromEntries (kCurrentVersion,
+                     { { pid::lpfRes, 999 }, { "no_such_param", 1 }, { pid::slop, NAN }, { pid::lfoShape, 2.4 },
+                       { pid::subLevel, 10 }, { pid::subLevel, 20 } },
+                     Strictness::lenient);
+    REQUIRE (r.ok);
+    CHECK (r.values[*indexOf (pid::lpfRes)] == 255.0f);              // clamped
+    CHECK (r.values[*indexOf (pid::slop)] == defaultValue (*indexOf (pid::slop))); // NaN -> default
+    CHECK (r.values[*indexOf (pid::lfoShape)] == 2.0f);              // choice rounded
+    CHECK (r.values[*indexOf (pid::subLevel)] == 20.0f);             // last duplicate wins
+    CHECK (r.unknownIds == std::vector<std::string> { "no_such_param" });
+    CHECK_FALSE (fromEntries (0, {}, Strictness::lenient).ok);       // no version 0
+    CHECK (fromEntries (kCurrentVersion + 1, {}, Strictness::lenient).ok); // newer session: best effort
+}
+
+TEST_CASE ("Preset text round-trips exactly at 6 decimals", "[state]")
+{
+    auto v = defaults();
+    v[*indexOf (pid::lpfCutoff)] = 73.125f;
+    v[*indexOf (pid::osc2Fine)] = 3.5f;
+    v[*indexOf (pid::lfoShape)] = 4.0f;
+    v[*indexOf (pid::vintageMode)] = 1.0f;
+    const auto text = writePresetText (v, "Slow Fog \xE2\x80\x94 pad");
+    const auto r = parsePresetText (text);
+    REQUIRE (r.ok);
+    CHECK (r.name == "Slow Fog \xE2\x80\x94 pad");
+    CHECK (r.version == kCurrentVersion);
+    for (std::size_t i = 0; i < kParamCount; ++i)
+        CHECK (r.values[i] == Catch::Approx (v[i]).margin (1e-6));
+    CHECK (writePresetText (r.values, r.name) == text); // stable
+    // Windows line endings and a version-1 preset are accepted.
+    std::string crlf;
+    for (char c : text)
+        crlf += c == '\n' ? std::string ("\r\n") : std::string (1, c);
+    CHECK (parsePresetText (crlf).ok);
+    const auto old = parsePresetText ("NOCTURNE-PRESET 1\nname Old\nlpf_cutoff 1000\naenv_attack 0.5\n");
+    REQUIRE (old.ok);
+    CHECK (hw::cutoffHz (old.values[*indexOf (pid::lpfCutoff)]) == Catch::Approx (1000.0f).epsilon (1e-4));
+    CHECK (hw::envSeconds (old.values[*indexOf (pid::aenvA)]) == Catch::Approx (0.5f).epsilon (1e-4));
+}
+
+TEST_CASE ("Malformed preset files are rejected", "[state]")
+{
+    const auto good = validPreset();
+    REQUIRE (parsePresetText (good).ok);
+    const std::vector<std::pair<const char*, std::string>> bad = {
+        { "empty", "" },
+        { "only newlines", "\n\n\n" },
+        { "wrong magic", withLine (good, "NOCTURNE-PRESET", "NOCTURNE-PATCH") },
+        { "no version", withLine (good, "NOCTURNE-PRESET 2", "NOCTURNE-PRESET") },
+        { "version 0", withLine (good, "NOCTURNE-PRESET 2", "NOCTURNE-PRESET 0") },
+        { "newer version", withLine (good, "NOCTURNE-PRESET 2", "NOCTURNE-PRESET 3") },
+        { "version text", withLine (good, "NOCTURNE-PRESET 2", "NOCTURNE-PRESET two") },
+        { "version negative", withLine (good, "NOCTURNE-PRESET 2", "NOCTURNE-PRESET -2") },
+        { "missing name", withLine (good, "name Night Mist\n", "") },
+        { "two names", withLine (good, "name Night Mist\n", "name A\nname B\n") },
+        { "control char in name", withLine (good, "Night Mist", std::string ("Night\x01Mist")) },
+        { "name too long", withLine (good, "Night Mist", std::string (65, 'x')) },
+        { "duplicate id", good + "lpf_cutoff 10\n" },
+        { "nan", withLine (good, "lpf_cutoff 164", "lpf_cutoff nan") },
+        { "inf", withLine (good, "lpf_cutoff 164", "lpf_cutoff inf") },
+        { "huge exponent", withLine (good, "lpf_cutoff 164", "lpf_cutoff 1e9999") },
+        { "above range", withLine (good, "lpf_cutoff 164", "lpf_cutoff 165") },
+        { "below range", withLine (good, "lpf_cutoff 164", "lpf_cutoff -1") },
+        { "trailing junk", withLine (good, "lpf_cutoff 164", "lpf_cutoff 164x") },
+        { "two values", withLine (good, "lpf_cutoff 164", "lpf_cutoff 1 2") },
+        { "no value", withLine (good, "lpf_cutoff 164", "lpf_cutoff") },
+        { "empty value", withLine (good, "lpf_cutoff 164", "lpf_cutoff ") },
+        { "bare dot", withLine (good, "lpf_cutoff 164", "lpf_cutoff .") },
+        { "uppercase id", withLine (good, "lpf_cutoff 164", "LPF_cutoff 164") },
+        { "leading space", withLine (good, "lpf_cutoff 164", " lpf_cutoff 164") },
+        { "line too long", good + "x " + std::string (300, '1') + "\n" },
+        { "too large", good + std::string (70 * 1024, '\n') },
+    };
+    for (const auto& [why, text] : bad)
+    {
+        INFO (why);
+        const auto r = parsePresetText (text);
+        CHECK_FALSE (r.ok);
+        CHECK_FALSE (r.error.empty());
+    }
+    std::string many = "NOCTURNE-PRESET 2\nname x\n";
+    for (int i = 0; i < 1100; ++i)
+        many += "unknown_" + std::to_string (i) + " 1\n";
+    CHECK_FALSE (parsePresetText (many).ok); // too many lines
+}
+
+TEST_CASE ("Unknown parameters in a preset are reported, not fatal", "[state]")
+{
+    const auto r = parsePresetText (validPreset() + "future_param 3\n");
+    REQUIRE (r.ok);
+    CHECK (r.unknownIds == std::vector<std::string> { "future_param" });
+}
+
+TEST_CASE ("Number parsing is exact enough and locale-free", "[state]")
+{
+    double v = 0;
+    CHECK ((detail::parseNumber ("12.5", v) && v == 12.5));
+    CHECK ((detail::parseNumber ("-0.25", v) && v == -0.25));
+    CHECK ((detail::parseNumber ("+3", v) && v == 3.0));
+    CHECK ((detail::parseNumber ("1e2", v) && v == 100.0));
+    CHECK ((detail::parseNumber ("2.5E-1", v) && v == Catch::Approx (0.25)));
+    CHECK_FALSE (detail::parseNumber ("1,5", v));
+    CHECK_FALSE (detail::parseNumber ("1e", v));
+    CHECK_FALSE (detail::parseNumber ("--1", v));
+    CHECK_FALSE (detail::parseNumber ("0x10", v));
+    CHECK (detail::formatNumber (73.125) == "73.125");
+    CHECK (detail::formatNumber (0.0) == "0");
+    CHECK (detail::formatNumber (-0.5) == "-0.5");
+    CHECK (detail::formatNumber (164.0) == "164");
+}
+
+TEST_CASE ("Fuzz: mutated and random preset data never crashes or yields out-of-range values", "[state][fuzz]")
+{
+    std::mt19937 rng (0x4E4F43); // fixed seed: reproducible
+    const auto good = validPreset();
+    const std::string alphabet = "NOCTURNE-PRESET 0123456789.eE+-_ \n\rname\x01\xff";
+    int accepted = 0;
+    for (int iter = 0; iter < 20000; ++iter)
+    {
+        std::string s;
+        if (iter % 4 == 0)
+        {
+            const int n = (int) (rng() % 600);
+            for (int i = 0; i < n; ++i)
+                s += (iter % 8 == 0) ? static_cast<char> (rng() & 0xff) : alphabet[rng() % alphabet.size()];
+        }
+        else
+        {
+            s = good;
+            const int edits = 1 + (int) (rng() % 6);
+            for (int e = 0; e < edits && ! s.empty(); ++e)
+            {
+                const auto pos = rng() % s.size();
+                switch (rng() % 4)
+                {
+                    case 0: s[pos] = static_cast<char> (rng() & 0xff); break;
+                    case 1: s.erase (pos, 1 + rng() % 8); break;
+                    case 2: s.insert (pos, 1, alphabet[rng() % alphabet.size()]); break;
+                    default: s.resize (pos); break;
+                }
+            }
+        }
+        const auto r = parsePresetText (s);
+        if (! r.ok)
+        {
+            CHECK_FALSE (r.error.empty());
+            continue;
+        }
+        ++accepted;
+        for (std::size_t i = 0; i < kParamCount; ++i)
+        {
+            const float x = r.values[i];
+            if (! (std::isfinite (x) && x >= kParams[i].min && x <= kParams[i].max))
+                FAIL ("out-of-range value for " << kParams[i].id << " = " << x);
+            if (kParams[i].kind != Kind::continuous && x != std::round (x))
+                FAIL ("non-integer stepped value for " << kParams[i].id);
+        }
+    }
+    CHECK (accepted > 100);   // the fuzzer also exercises the accept path
+    CHECK (accepted < 20000); // and the reject path
+}
