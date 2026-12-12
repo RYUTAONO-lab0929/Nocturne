@@ -15,8 +15,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <vector>
 
+#include "DelayLine.h"
 #include "EffectsChain.h"
 
 namespace nocturne::dsp::fx
@@ -48,77 +48,41 @@ public:
     void prepare (double sampleRate, int) override
     {
         sr = sampleRate > 0.0 ? sampleRate : 48000.0;
-        size_t need = static_cast<size_t> (std::ceil (kMaxSeconds * sr)) + 4;
-        size_t n = 1;
-        while (n < need)
-            n <<= 1;
-        lineL.assign (n, 0.0f);
-        lineR.assign (n, 0.0f);
-        mask = n - 1;
-        glideCoeff = 1.0 - std::exp (-1.0 / (kGlideSeconds * sr));
+        lineL.prepare (kMaxSeconds * sr);
+        lineR.prepare (kMaxSeconds * sr);
+        glide.prepare (sr, kGlideSeconds);
         reset();
     }
 
     void reset() noexcept override
     {
-        std::fill (lineL.begin(), lineL.end(), 0.0f);
-        std::fill (lineR.begin(), lineR.end(), 0.0f);
-        write = 0;
-        primed = false; // next process() starts at the target time, no glide
+        lineL.reset();
+        lineR.reset();
+        glide.reset(); // next process() starts at the target time, no glide
     }
 
     void process (float* l, float* r, int n, const SlotParams& p, const Clock& c) noexcept override
     {
         if (lineL.empty())
             return;
-        const double target = std::clamp (timeSeconds (p, c), kMinSeconds, kMaxSeconds) * sr;
-        if (! primed)
-            current = target;
-        primed = true;
+        glide.setTarget (std::clamp (timeSeconds (p, c), kMinSeconds, kMaxSeconds) * sr);
         const float fb = feedback (p.param2);
         for (int i = 0; i < n; ++i)
         {
-            current += glideCoeff * (target - current);
-            const float dl = read (lineL, current), dr = read (lineR, current);
-            lineL[write] = flushTiny (l[i] + fb * dl);
-            lineR[write] = flushTiny (r[i] + fb * dr);
-            write = (write + 1) & mask;
+            const double d = glide.next();
+            const float dl = lineL.read (d), dr = lineR.read (d);
+            lineL.push (l[i] + fb * dl);
+            lineR.push (r[i] + fb * dr);
             l[i] = dl;
             r[i] = dr;
         }
     }
 
-    double currentDelaySamples() const noexcept { return current; }
+    double currentDelaySamples() const noexcept { return glide.value(); }
 
 private:
-    /** Values below -300 dB become exactly 0: the repeats really end, and no
-        denormals linger in the lines (src/dsp must not rely on the host's FTZ). */
-    static float flushTiny (float x) noexcept { return std::abs (x) < 1.0e-15f ? 0.0f : x; }
-
-    /** Linear interpolation `delay` samples behind the next write position. */
-    float read (const std::vector<float>& line, double delay) const noexcept
-    {
-        const double pos = static_cast<double> (write) - delay;
-        const double fl = std::floor (pos);
-        const auto i0 = static_cast<size_t> (static_cast<long long> (fl)) & mask;
-        const auto i1 = (i0 + 1) & mask;
-        const float frac = static_cast<float> (pos - fl);
-        return line[i0] + (line[i1] - line[i0]) * frac;
-    }
-
-    std::vector<float> lineL, lineR;
-    size_t mask = 0, write = 0;
-    double sr = 48000.0, current = 0.0, glideCoeff = 1.0;
-    bool primed = false;
+    DelayLine lineL, lineR;
+    DelayGlide glide;
+    double sr = 48000.0;
 };
-
-/** The effect algorithms Nocturne ships; types not implemented yet return nullptr (pass-through). */
-inline std::unique_ptr<Processor> makeEffect (Type t)
-{
-    switch (t)
-    {
-        case Type::ddl: return std::make_unique<DigitalDelay>();
-        default: return nullptr;
-    }
-}
 } // namespace nocturne::dsp::fx
