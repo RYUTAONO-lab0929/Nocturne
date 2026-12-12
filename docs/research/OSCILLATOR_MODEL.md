@@ -66,3 +66,8 @@ Tags/citations: see `REFERENCES.md`.
   - The slope discontinuity a reset introduces in the triangle component is not BLAMP-corrected.
   - If two discontinuities fall in the same sample (e.g. the slave is within one sample of its own wrap when the master resets it), the per-waveform BLEP and the sync BLEP overlap and the correction is inexact. Standard PolyBLEP limitation.
 - The sub-octave divider is clocked by both natural Osc 1 wraps and sync resets (INFERRED: a flip-flop clocked by the VCO reset edge); its value step is band-limited the same way.
+
+## Nocturne implementation notes (NOC-DSP-OSC-004)
+- Osc 2 Low Freq: Osc 2 frequency × 1/128 (7 octaves down; A3 → 1.72 Hz). Ratio INFERRED; keyboard tracking, Freq/Fine/Shape/PW, Slop, Vintage and LFO still apply.
+- Osc 2 Keyboard off: Osc 2 ignores the played note and uses C4 (MIDI 60) + its own Freq/Fine; pitch bend still applies. Base note and bend behaviour INFERRED (UNVERIFIED).
+- Both switches are per-voice pitch changes only; Osc 1, sub and sync behaviour are unchanged.

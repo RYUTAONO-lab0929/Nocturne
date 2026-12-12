@@ -995,7 +995,7 @@
       "deps": [
         "NOC-DSP-CORE-001"
       ],
-      "status": "ready",
+      "status": "in_progress",
       "background": "See docs/MASTER_PLAN.md and docs/specs/FEATURE_PARITY.md.",
       "goal": "Implement the documented LFO and destinations (Freq1, Freq2, PW1+2, Amp, LPF, HPF).",
       "refs": [
@@ -1017,7 +1017,8 @@
       "risks": [
         "See docs/research/UNKNOWN_PARAMETERS.md"
       ],
-      "issue": 27
+      "issue": 27,
+      "verification": "Baseline merged in PR #81 (CI run 48902857593, commit d5cdfc4: 48/48 tests incl. ASan/UBSan, pluginval SUCCESS). Rate within 0.1 % at 0.1-100 Hz x 44.1/48/96 kHz; shapes exact; 6 destinations verified; wheel+initial sum; key reset incl. pedal-held (INFERRED); depth 0 bit-identical to direct voice render. 15 mutants fail. Open: clock sync (needs NOC-CLOCK-001)."
     },
     {
       "id": "NOC-MOD-POLY-001",

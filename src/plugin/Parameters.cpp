@@ -100,6 +100,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         addBool (pid::lfoDestLpf, "LFO Dest LP Filter");
         addBool (pid::lfoDestHpf, "LFO Dest HP Filter");
     }
+
+    addBool (pid::osc2LowFreq, "Osc 2 Low Freq");
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { pid::osc2Keyboard, kVersion }, "Osc 2 Keyboard", true));
     return layout;
 }
 
@@ -116,7 +119,8 @@ ParameterSnapshot::ParameterSnapshot (juce::AudioProcessorValueTreeState& s)
       pmLpf (raw (s, pid::pmDestLpf)), pmHpf (raw (s, pid::pmDestHpf)), slop (raw (s, pid::slop)), vintage (raw (s, pid::vintageMode)),
       lfoFreq (raw (s, pid::lfoFreq)), lfoShape (raw (s, pid::lfoShape)), lfoAmt (raw (s, pid::lfoInitialAmt)),
       lfoF1 (raw (s, pid::lfoDestFreq1)), lfoF2 (raw (s, pid::lfoDestFreq2)), lfoPw (raw (s, pid::lfoDestPw12)),
-      lfoAmp (raw (s, pid::lfoDestAmp)), lfoLpf (raw (s, pid::lfoDestLpf)), lfoHpf (raw (s, pid::lfoDestHpf))
+      lfoAmp (raw (s, pid::lfoDestAmp)), lfoLpf (raw (s, pid::lfoDestLpf)), lfoHpf (raw (s, pid::lfoDestHpf)),
+      o2Low (raw (s, pid::osc2LowFreq)), o2Key (raw (s, pid::osc2Keyboard))
 {
 }
 
@@ -158,6 +162,8 @@ dsp::SynthParams ParameterSnapshot::read (float pitchBendSemis) const noexcept
     p.lfo.toAmp = lfoAmp->load() >= 0.5f;
     p.lfo.toLpf = lfoLpf->load() >= 0.5f;
     p.lfo.toHpf = lfoHpf->load() >= 0.5f;
+    p.osc2LowFreq = o2Low->load() >= 0.5f;
+    p.osc2Keyboard = o2Key->load() >= 0.5f;
     p.pitchBendSemis = pitchBendSemis;
     return p;
 }
