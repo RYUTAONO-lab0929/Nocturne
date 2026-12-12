@@ -23,3 +23,9 @@ Resume: open the repo in Claude Code and run
 - PR #78 merged: engine CPU benchmark + report. This Mac is an Apple **M2**, not the M1 target. Worst case 48k/128/6 voices: p99 3.6 % of the budget. Review fixed a crash on tiny durations and removed a misuse of the MEASURED tag.
 - PR #79 merged: Vintage mode (static per-voice spread of pitch, cutoff, envelopes, VCA). Writing its test exposed a pre-existing envelope bug (times latched at noteOn); fixed. Review found D/R and filter-env spread untested; fixed.
 - Still not verified: auval, Ableton Live loading, M1 CPU, in-DAW CPU.
+
+## Iteration 5 — 2026-12-12
+- PR #83 merged (NOC-RES-002, closes #7): plug-in parameters in DOCUMENTED hardware program ranges; one JUCE-free tested mapping (`HardwareMapping.h`, curves INFERRED); `docs/specs/PARAMETER_MAPPING.md`; 24 matrix rows IMPLEMENTED_BASELINE. NOC-DSP-OSC-004 verification recorded (PR #82).
+- Independent review APPROVE; nits fixed (fine span DOCUMENTED, engine cutoff clamps documented, 3 surviving mutants killed). CI 48906536790 green: 61/61, pluginval SUCCESS.
+- Note: development-build states saved before #83 load with wrong values (pre-release, hint 1).
+- Next: NOC-STATE-001 (preset format + migration), NOC-CLOCK-001, LFO sync (#27), NOC-REL-001.
