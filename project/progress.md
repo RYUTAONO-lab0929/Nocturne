@@ -87,3 +87,10 @@ Resume: open the repo in Claude Code and run
 - Own slip: the stereo-offset test first had the lag direction backwards (code was right).
 - Review round 1: four surviving mutants (R reads L line, R off by one, reset keeps depth, smoothing time untested) — tests added. Round 2 APPROVE; its leftover note (lineR reset unchecked) also closed. CI 48937676209 green.
 - Next: NOC-FX-PH (#40) or NOC-DSP-LPF-002 (#22).
+
+## Iteration 16 — 2026-12-12
+- PR #108 merged (NOC-FX-PH, closes #40): phasers 1/2/3 — first-order all-pass chains sharing one break frequency, output (1−fb)/2·(v + chain(v)); PH1 6 stages fb 0.7, PH2 6 stages fb 0.3, PH3 4 stages no feedback, lower sweep, both channels in step. Sine LFO 0.05–10 Hz, exponential sweep. Values INFERRED; PH3 stage count UNVERIFIED.
+- Distinct, measured from the impulse response: notches at the theoretical frequencies (3/3/2), resonance gains 0.174/0.474/0.707 matching (1−fb)√2/(2√(1+fb²)); delays and still chorus are flat at the phaser notches.
+- Own slips: first peak bound (2.0) was wrong — all-pass chains keep energy, not peaks (measured ≈ 2.1); first silence test mistook PH1's real resonant tail for a denormal problem.
+- Review round 1: the unit delay in the feedback loop made PH1's highs depend on the sample rate (0.245 at 44.1k vs 0.796 at 96k) — fixed by solving the loop exactly (the chain is affine in its input); three surviving mutants (right channel's coefficient, per-block smoothing, flush threshold) — tests added. Round 2 APPROVE; its nit (tiny signals only at 1e-9) closed with 1e-13. CI 48940775957 green.
+- Next: NOC-FX-FL (flangers) or NOC-DSP-LPF-002 (#22).
