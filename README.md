@@ -14,7 +14,13 @@ cmake --preset release && cmake --build --preset release
 # plug-ins: build/release/Nocturne_artefacts/Release/{VST3,AU,Standalone}
 cmake --preset dsp-only && cmake --build --preset dsp-only && ctest --preset dsp-only
 ```
-Install/update scripts (`scripts/install.sh`, `scripts/update.sh`) are tracked in milestone M9.
+### Install (your user account only, no sudo)
+```bash
+./scripts/build.sh release
+./scripts/install.sh      # VST3 + AU into ~/Library/Audio/Plug-Ins, app into ~/Applications
+./scripts/uninstall.sh    # removes them again (kept in a backup folder, presets untouched)
+```
+The previous version is kept in `~/Library/Application Support/Nocturne/backups/` (newest 3), and a failed install restores it. Local builds are ad-hoc signed, not notarized: they run on the Mac that built them. `scripts/update.sh` (download a release) is still to come (M9).
 
 ## Layout
 `src/dsp` JUCE-free engine · `src/plugin` JUCE wrapper · `tests/` Catch2 tests · `tools/` render & analysis · `docs/research` Prophet-6 study · `docs/specs` parity/parameter matrices · `project/` live status.

@@ -59,6 +59,10 @@ jobs:
         run: |
           cmake --build --preset release --target nocturne_plugin_tests
           ./build/release/nocturne_plugin_tests_artefacts/Release/nocturne_plugin_tests
+      - name: Install/uninstall scripts (temporary HOME)
+        run: |
+          tests/scripts/test_install.sh
+          tests/scripts/test_install.sh "$PWD/build/release/Nocturne_artefacts/Release"
       - name: Render smoke test
         run: |
           cmake --build --preset release --target nocturne_render
