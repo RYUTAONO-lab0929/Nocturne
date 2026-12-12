@@ -200,3 +200,15 @@ Resume: open the repo in Claude Code and run
 - Tests: 14 new. Two near-equivalent mutants survive (≤ 0.4 dB), as documented. Local ASan 282/282, plug-in 305/305; CI green.
 - Orca: both workers still blocked by macOS privacy (git cannot read ~/Desktop/Nocturne/.git).
 - Next: per-voice mixer spread (#19 part 3), HPF Velocity, then the next MASTER_PLAN items.
+
+## Iteration 32 — 2026-12-13
+- PR #142 merged (NOC-DSP-VCA-001 part 3; #20 closed). The HPF gets its own Env Amount (bipolar, on the shared filter envelope), Key Amount (Off/Half/Full) and Velocity (scales only the HPF env amount), all built like the LPF's (OM p.23; ranges and curves INFERRED).
+- Three appended parameter IDs: `hpf_env_amount`, `hpf_key_track`, `hpf_velocity`. Their defaults (centre, Off, off) keep old sessions' sound bit-for-bit.
+- Tests: 7 new `[hpf]` cases, plus the state-format and plug-in wiring pins. Mutants (wiring, mapping, snap, envelope source, glide) are all caught.
+- Review:
+  - Round 1, REQUEST CHANGES: the filter envelope held at 1 in every test, so a static offset or the amp envelope in its place passed. Fixed with a decaying-envelope test and a mid-note glide test.
+  - Round 2: APPROVE. One doc reference nit fixed.
+- Parity rows for the bipolar env amount, velocity and key tracking per filter are now DONE_BASELINE.
+- Local: DSP 295, ASan 293, plug-in 317. CI green.
+- Orca: both workers still blocked by macOS privacy.
+- Next: HPF/LPF ordering (#23), envelope curves (#25). The mixer spread (#19) waits for data.
