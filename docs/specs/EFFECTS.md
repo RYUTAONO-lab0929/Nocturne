@@ -40,8 +40,13 @@ Shipped algorithms come from `fx::makeEffect` (`src/dsp/effects/Effects.h`; shar
 - INFERRED (ranges UNVERIFIED): free time 10 ms · 50^p1 (10 … 500 ms; synced lengths may reach 1 s); treble loss tied to the delay time like a BBD clock — cutoff 6 kHz · √(20 ms / time), limited to 1–9 kHz, one one-pole filter before the line and one after it, so every repeat is darker; tanh saturation of the line input (signal + feedback), so feedback up to 0.98 never exceeds full scale and loud repeats compress — unity gain holds for small signals only (full-scale input ≈ −2.4 dB); the exp-mapped one-pole filters are slightly brighter near Nyquist at 44.1 kHz than at 192 kHz; 50 ms glide (the cutoff follows the target time, not the gliding one). Clock noise and companding hiss are not modelled.
 - Tests (`tests/unit/test_bbd_delay.cpp`): curves; echo at the delay time with unity DC gain and a smooth two-stage rise; second echo scaled by the feedback and darker; **same synced time as the digital delay but a much darker, lower echo** (acceptance "distinct from siblings" for both delays); longer delay darker; 10 s of ±4 noise at max feedback stays finite, ≤ 1, no denormals; exact silence after ~17 s at the shortest time; channel independence; resets (mid-echo and right after input); factory.
 
+### Chorus (`CHO`, NOC-FX-CHO)
+- DOCUMENTED (OM p.29, p.32): vintage chorus; Param 1 = rate, Param 2 = depth.
+- INFERRED (values UNVERIFIED): one modulated delay per channel around 7 ms, swing up to ±5 ms (linear in Param 2, smoothed over 20 ms, full depth at once after a reset); triangle LFO 0.1–10 Hz (exponential in Param 1); right channel a quarter cycle behind the left; no feedback, no filtering; output fully wet (Mix blends). Clock Sync is ignored (sync is for delays, research §3). At 10 Hz and full depth the pitch swings about ±20 % (≈ ±3 semitones) and turns sharply at the triangle's corners — an extreme setting, kept.
+- Tests (`tests/unit/test_chorus.cpp`, delay read back exactly from a ramp input): curves; swing ±5 ms around 7 ms, half depth = half swing; one cycle per 1/rate; quarter-cycle stereo offset; zero depth = single 7 ms echo; **distinct from the delays**: a steady 1 kHz tone keeps < 0.01 % non-sine energy through the fixed delays but > 10 % through the chorus (sidebands); sync ignored; extremes finite and within the input peak; depth smoothing; start depth; reset.
+
 ## Not yet
-The other algorithms (NOC-FX-CHO, PH, FL, RING, HALL, ROOM, PLATE, SPRING).
+The other algorithms (NOC-FX-PH, FL, RING, HALL, ROOM, PLATE, SPRING).
 
 ## Tests
 `tests/unit/test_effects_chain.cpp`: slot type rules, bit-exact bypass (incl. after a fade, −0.0, NaN effect), pass-through of Off/unimplemented while On, mix law at 0/0.25/0.5/1, series order, ramped mix/On/type changes, resets on enable and type change, block splitting, sanitised panel values, exact ramp length, delay sync divisions and halving.
