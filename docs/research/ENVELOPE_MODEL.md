@@ -24,6 +24,7 @@ The manual has a section on changing the Filter Envelope's response curve [OM p.
 - **DOCUMENTED**: the procedure and the fact that the interplay changes the perceived responsiveness [OM p.25-26].
 - **UNVERIFIED**: the underlying mechanism. The manual does not say a curve parameter exists; the NRPN table has no envelope-curve parameter [OM p.79-80].
 - **INFERRED (hypothesis E1)**: the effect comes from the same filter envelope reaching the LPF through two paths (direct env amount, and Poly Mod Filter Env → LP) with independent bipolar depths. If the two paths had identical scaling they would merely sum; a perceptible change of "curve" implies the paths differ (e.g., Poly Mod path through a different scaling/exponential converter, or different response timing). Nocturne should implement both paths independently so the trick reproduces naturally. Do NOT add a dedicated curve knob for parity.
+- **Status (NOC-DSP-ENV-002, #25)**: both paths exist, but with identical scaling and shape, so the procedure reduces to a smaller env amount (tested). The mechanism that would make the paths differ is not modelled until U-ENV-3 is measured: docs/architecture/ENVELOPES.md §3.
 
 ## 2. Documented ranges (NRPN, OM p.79)
 
