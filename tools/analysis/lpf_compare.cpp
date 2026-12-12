@@ -148,5 +148,6 @@ int main()
     row<lpf::TptNl> ("tptnl");
     row<lpf::Newton> ("newton");
     row<lpf::Ode> ("ode");
+    row<NewtonLowpass> ("newton2x");
     newtonIterations();
 }

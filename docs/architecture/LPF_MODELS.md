@@ -1,6 +1,10 @@
 # LPF model comparison (NOC-DSP-LPF-002)
 
-Status: **part 1 — candidates and comparison.** Part 2 will put the chosen model into the voice, replacing `LadderLowpass`, and will decide on oversampling together with NOC-DSP-OSC-006.
+Status:
+
+- **Part 1 (merged, #119):** the three candidates and the comparison.
+- **Part 2a:** `NewtonLowpass`, the selected model at 2× oversampling (see "Part 2a" at the end of this doc).
+- **Part 2b:** puts it into the voice, replacing `LadderLowpass`.
 
 None of the candidates is claimed to be the Prophet-6 filter. All three are the same generic textbook structure. It was chosen because [docs/research/FILTER_MODEL.md](../research/FILTER_MODEL.md) records the topology as a 4-pole cascade with global negative feedback, in the Prophet-5 lineage (INFERRED, not a circuit trace). Calibration against hardware is NOC-CAL-*.
 
@@ -115,3 +119,32 @@ Part 2 still has to decide:
 - **Oversampling**: at least 2×, per FILTER_MODEL.md, decided with NOC-DSP-OSC-006 (#24). At 48 kHz, Newton's mode-locking above about 6 kHz is audible as stepped pitch, and 2× removes it in the tested range.
 - **Pitch compensation**: scale the cutoff by 1/0.851 so the self-oscillation lands on the knob value, or leave the knob as the small-signal cutoff. This is a voicing choice, because the Prophet-6 calibration is UNVERIFIED.
 - **Headroom**: the self-oscillation level is 0.69, against the baseline's 0.28, so the VCA and mixer need headroom (NOC-DSP-MIX-001).
+
+## Part 2a: `NewtonLowpass`, 2× oversampling, and the pitch decision
+
+`NewtonLowpass` (in `src/dsp/filters/LpfModels.h`) runs the Newton model at twice the host rate. The resampler is `Oversampler2x` in `src/dsp/filters/HalfBand.h`.
+
+**The resampler.** It is a linear-phase FIR half-band: 95 taps, a Kaiser-windowed sinc with β = 8, computed when the object is constructed, so there is no allocation. At a 96 kHz high rate (simulation, as in the tables above; reproduced by `lpf_compare`):
+
+| | Result |
+|---|---|
+| Pass band | 0.00 dB to 21 kHz, −0.08 dB at 22 kHz |
+| Base Nyquist (24 kHz) | −6.02 dB |
+| Stop band | −84.8 dB at 28 kHz, below −90 dB from 30 kHz |
+| Latency | exactly 47 base-rate samples (0.98 ms at 48 kHz) |
+
+**Why 2×.** At 1× the model has two problems. Above about 6 kHz at 48 kHz its self-oscillation mode-locks to the sample period. And the odd harmonics from its tanh stages fold back into the audio band.
+
+| Effect | At 1× | At 2× (`NewtonLowpass`) |
+|---|---|---|
+| Self-oscillation, f/fc at 48 kHz | locks above about 6 kHz | 0.852 at 6 and 10 kHz, 0.843 at 15 kHz; 44.1 kHz behaves the same |
+| Alias of a 3 × 7 kHz input, open filter, 35 kHz harmonic folding to 13 kHz | −67 dB | −135 dB |
+| Same input, 49 kHz harmonic folding to 1 kHz | −83 dB | −121 dB |
+
+The alias levels are relative to the fundamental, and all of these are tested. The choice of 2× for this filter is INFERRED: it is the smallest factor that removes both problems. The whole-engine study of 1×, 2×, 4× and 8× is still NOC-DSP-OSC-006 (#24), and `HalfBand` is written so that study can reuse it.
+
+**Cost.** About 350 ns per sample per voice (Newton runs twice, plus about 96 multiply-adds for the resampling), against 33 ns for the current baseline. With 6 voices at 48 kHz that is roughly 10 % of one core. Part 2b measures this inside the engine with `nocturne_bench` (NOC-PERF-001).
+
+**Pitch compensation: not applied** (INFERRED; a voicing choice). The cutoff value stays the small-signal cutoff. The filter's −12 dB point (four poles) and its resonance peak below self-oscillation sit at that frequency. The HPF and the parameter mapping use the same meaning (`docs/specs/PARAMETER_MAPPING.md`). Keyboard tracking still works, because the self-oscillation is a fixed ratio of the cutoff: 0.851, about 2.8 semitones below it. Calibration against hardware (NOC-CAL-*) may revisit this.
+
+**Latency.** Each voice's filter output lags its input by 47 samples (about 1 ms). The amp envelope is applied after the filter, so a note's attack meets audio that is 1 ms late. Part 2b checks the effect on fast attacks, and decides whether the plug-in reports the latency to the host.

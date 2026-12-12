@@ -31,6 +31,8 @@
 #include <array>
 #include <cmath>
 
+#include "HalfBand.h"
+
 namespace nocturne::dsp::lpf
 {
 inline constexpr double kPi = 3.141592653589793;
@@ -311,3 +313,45 @@ private:
     std::array<double, 4> y {};
 };
 } // namespace nocturne::dsp::lpf
+
+namespace nocturne::dsp
+{
+/** The selected LPF (docs/architecture/LPF_MODELS.md): the Newton model run at
+    twice the sample rate, with half-band resampling. At 2x its
+    self-oscillation keeps the 0.851 f/fc ratio to at least 10 kHz (at 1x it
+    mode-locks to the sample period above ~6 kHz), and harmonics of the tanh
+    stages above the base Nyquist are filtered before decimation.
+    Cutoff is the small-signal cutoff, clamped to [10 Hz, 0.45 * base rate];
+    it is not rescaled for the self-oscillation pitch (see the doc). */
+class NewtonLowpass
+{
+public:
+    void prepare (double sampleRate) noexcept
+    {
+        baseRate = sampleRate > 0.0 ? sampleRate : 48000.0;
+        core.prepare (2.0 * baseRate);
+        os.reset();
+    }
+    void reset() noexcept
+    {
+        core.reset();
+        os.reset();
+    }
+
+    float process (float in, double cutoffHz, float resonance) noexcept
+    {
+        const double fc = std::clamp (std::isfinite (cutoffHz) ? cutoffHz : 10.0, 10.0, 0.45 * baseRate);
+        const double x = std::isfinite (in) ? (double) in : 0.0;
+        const double y = os.process (x, [&] (double v) { return (double) core.process ((float) v, fc, resonance); });
+        return static_cast<float> (lpf::flush (y));
+    }
+
+    long getFallbacks() const noexcept { return core.getFallbacks(); }
+    static constexpr int latencySamples() noexcept { return Oversampler2x::latencySamples(); }
+
+private:
+    double baseRate = 48000.0;
+    lpf::Newton core;
+    Oversampler2x os;
+};
+} // namespace nocturne::dsp
