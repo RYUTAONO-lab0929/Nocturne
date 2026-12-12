@@ -16,9 +16,11 @@ public:
     static constexpr int kNumVoices = 6;
 
     /** Gain of the 6-voice sum before Master Volume (NOC-DSP-MIX-001 part 1,
-        docs/architecture/HEADROOM.md): -11 dB, chosen so that the loudest
-        non-resonant patch (all four sources at full level, filter open) played
-        as a 6-note chord peaks at about full scale with Master Volume at 1.
+        docs/architecture/HEADROOM.md): -11 dB, a nominal staging choice. The
+        reference is a 6-note chord with all four sources at full level (saw,
+        filter open), which peaks at about full scale with Master Volume at 1.
+        It does NOT keep every patch below full scale: pulse voicings, high
+        resonance and effects still exceed it (see the doc; output stage #20).
         INFERRED gain staging, not a hardware measurement. */
     static constexpr float kVoiceBusGain = 0.2818f;
 
@@ -264,7 +266,6 @@ private:
     std::array<bool, kNumVoices> sustained {};
     SynthParams params;
     Smoother volume;
-
     uint64_t clock = 0;
     bool sustainDown = false;
 };

@@ -47,7 +47,8 @@ TEST_CASE ("The processor reports the voice LPF latency to the host, and its aud
         for (int i = 0; i < 256; ++i)
         {
             const float v = std::abs (buf.getSample (0, i));
-            if (first < 0 && v > 1e-2f)
+            // Thresholds relative to the voice level (the engine applies the bus gain).
+            if (first < 0 && v > 1e-2f * dsp::SynthEngine::kVoiceBusGain)
                 first = i;
             if (i < latency - 4)
                 before = std::max (before, v);
@@ -55,7 +56,7 @@ TEST_CASE ("The processor reports the voice LPF latency to the host, and its aud
         CAPTURE (sr, first, before);
         CHECK (first >= latency - 4);
         CHECK (first <= latency + 8);
-        CHECK (before < 1e-3f);
+        CHECK (before < 1e-3f * dsp::SynthEngine::kVoiceBusGain);
         p.releaseResources();
     }
 }

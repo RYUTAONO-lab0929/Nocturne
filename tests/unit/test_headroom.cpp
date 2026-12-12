@@ -13,9 +13,11 @@ using namespace nocturne::dsp;
 
 namespace
 {
-/** Peak of the engine output over 2 s (after a 0.2 s onset) with the given
-    notes held at velocity 1. */
-double enginePeak (const std::function<void (SynthParams&)>& patch, const std::vector<int>& notes, float master)
+/** Peak of the engine output over `seconds` (after a 0.2 s onset) with the
+    given notes held at velocity 1. Free-running VCO phases keep realigning,
+    so peaks need long windows (10 s). */
+double enginePeak (const std::function<void (SynthParams&)>& patch, const std::vector<int>& notes, float master,
+                   int seconds = 10)
 {
     SynthEngine e;
     e.prepare (48000.0, 512);
@@ -27,7 +29,7 @@ double enginePeak (const std::function<void (SynthParams&)>& patch, const std::v
         e.noteOn (n, 1.0f);
     std::vector<float> l (512), r (512);
     double peak = 0.0;
-    for (int b = 0; b < 48000 * 2 / 512; ++b)
+    for (int b = 0; b < 48000 * seconds / 512; ++b)
     {
         std::fill (l.begin(), l.end(), 0.0f);
         e.render (l.data(), r.data(), 512);
@@ -46,24 +48,32 @@ void allSourcesOpen (SynthParams& p)
     p.lpfCutoffHz = 20000.0f;
 }
 
-void resonantPolyMod (SynthParams& p)
+void pulseLowVoicing (SynthParams& p) // found in review: the loudest non-resonant case so far
 {
-    p.osc1.level = p.osc2.level = 1.0f;
-    p.lpfCutoffHz = 300.0f;
-    p.lpfResonance = 1.0f;
-    p.polyMod.osc2Amount = 1.0f;
-    p.polyMod.toLpf = true;
+    allSourcesOpen (p);
+    p.osc1.shape = p.osc2.shape = 1.0f;
+    p.osc1.pulseWidth = p.osc2.pulseWidth = 0.2f;
+    p.osc2.semitones = 7.0f;
+}
+
+void hpfResonant (SynthParams& p) // found in review: the loudest resonant case so far
+{
+    allSourcesOpen (p);
+    p.osc1.shape = p.osc2.shape = 1.0f;
+    p.hpfCutoffHz = 100.0f;
+    p.hpfResonance = 1.0f;
 }
 } // namespace
 
-TEST_CASE ("Headroom: the loudest non-resonant chord peaks at about full scale with Master Volume at 1", "[headroom]")
+TEST_CASE ("Headroom: the reference chord peaks at full scale (+-1 dB) with Master Volume at 1", "[headroom]")
 {
-    // Defines the voice-bus gain: all four sources at full level, filter open,
-    // six voices (simulated 3.54 before the bus gain).
+    // Defines the nominal voice-bus gain: all four sources at full level (saw),
+    // filter open, six voices (simulated 3.76 over 10 s before the bus gain).
+    // A nominal reference, not a bound on every patch (see below).
     const double peak = enginePeak (allSourcesOpen, kChord, 1.0f);
     CAPTURE (peak);
-    CHECK (peak > 0.85);
-    CHECK (peak < 1.1);
+    CHECK (peak > 0.891); // -1 dB
+    CHECK (peak < 1.122); // +1 dB
 }
 
 TEST_CASE ("Headroom: the default patch leaves room for chords", "[headroom]")
@@ -75,15 +85,18 @@ TEST_CASE ("Headroom: the default patch leaves room for chords", "[headroom]")
     CHECK (one > 0.05); // and one note is still clearly audible (about -21 dBFS)
 }
 
-TEST_CASE ("Headroom: resonant audio-rate Poly Mod chords stay below full scale at the default Master Volume", "[headroom]")
+TEST_CASE ("Headroom: known cases above full scale stay as documented (open: output stage, #20)", "[headroom]")
 {
-    // The loudest case found (Osc 2 -> LPF at res 1, six voices: 4.08 before
-    // the bus gain). At Master Volume 1 it exceeds full scale by about 1 dB;
-    // that remainder belongs to the output-stage decision (VCA-001, #20).
-    SynthParams defaults;
-    const double atDefault = enginePeak (resonantPolyMod, kChord, defaults.masterVolume);
-    const double atFull = enginePeak (resonantPolyMod, kChord, 1.0f);
-    CAPTURE (atDefault, atFull);
-    CHECK (atDefault < 1.0);
-    CHECK (atFull < 1.3);
+    // Characterisation, not acceptance: these exceed full scale today and are
+    // listed in docs/architecture/HEADROOM.md and project/blockers.md. The
+    // ranges keep that record true: a fix (#20) or a level change must update
+    // the doc and these bounds together.
+    const std::vector<int> low { 24, 31, 36, 43, 48, 55 }, cluster { 40, 41, 42, 43, 44, 45 };
+    const double pulse = enginePeak (pulseLowVoicing, low, 1.0f);
+    const double hpf = enginePeak (hpfResonant, cluster, 1.0f);
+    CAPTURE (pulse, hpf);
+    CHECK (pulse > 1.4); // simulated 1.71 (+4.6 dBFS)
+    CHECK (pulse < 2.0);
+    CHECK (hpf > 4.0); // simulated 5.12 (+14.2 dBFS)
+    CHECK (hpf < 6.5);
 }
