@@ -357,3 +357,76 @@ TEST_CASE ("Distortion: half-band upsampler rejects images by >= 95 dB up to 0.4
         CHECK (rejectionDb > 95.0); // measured 99.4-103.7 dB
     }
 }
+
+TEST_CASE ("Distortion: harmonics follow the static curve up to high frequencies", "[dist]")
+{
+    // The reference is the static curve's Fourier series, by direct numerical
+    // integration (independent of the oversampling and ADAA). The linear part
+    // and the ADAA residual must describe the same instant; misaligned by half a
+    // high-rate sample, H1 came out +1.5 dB at 10 kHz and +2.8 dB at 15 kHz.
+    auto staticHarmonic = [] (double g, double amp, int k) {
+        const int n = 1 << 14;
+        double sum = 0.0;
+        for (int i = 0; i < n; ++i)
+        {
+            const double th = kTwoPi * i / n;
+            sum += std::tanh (g * amp * std::sin (th)) / std::tanh (g) * std::sin (k * th);
+        }
+        return std::abs (2.0 * sum / n);
+    };
+    struct Case
+    {
+        double sr, hz, amount, amp;
+    };
+    const Case cases[] = { { 48000.0, 1000.0, 1.0, 1.0 }, { 48000.0, 6000.0, 1.0, 1.0 },  { 48000.0, 10000.0, 1.0, 1.0 },
+                           { 48000.0, 15000.0, 1.0, 1.0 }, { 44100.0, 15000.0, 1.0, 1.0 }, { 48000.0, 15000.0, 1.0, 0.5 },
+                           { 96000.0, 15000.0, 1.0, 1.0 } };
+    for (const auto& c : cases)
+    {
+        const int m = fundamentalBins (c.sr, c.hz);
+        const double g = c.amount * Distortion::kMaxDrive;
+        const auto h = harmonics (renderSine (c.sr, c.amount, c.amp, m), m, 3);
+        const double h1Db = 20.0 * std::log10 (h[1] / staticHarmonic (g, c.amp, 1));
+        CAPTURE (c.sr, c.hz, c.amp, h1Db);
+        CHECK (std::abs (h1Db) < 0.3);
+        if (3.0 * c.hz < 20000.0)
+        {
+            const double h3Db = 20.0 * std::log10 (h[3] / staticHarmonic (g, c.amp, 3));
+            CAPTURE (h3Db);
+            CHECK (std::abs (h3Db) < 0.3);
+        }
+    }
+}
+
+TEST_CASE ("Distortion: a mono bus is processed once, like the left of a stereo pair", "[dist]")
+{
+    const auto in = noise (2048, 0.5f, 11);
+    Distortion mono, stereo;
+    for (auto* d : { &mono, &stereo })
+    {
+        d->setAmount (0.8);
+        d->prepare (48000.0);
+    }
+    auto m = in, l = in, r = in;
+    mono.process (m.data(), m.data(), 2048);
+    stereo.process (l.data(), r.data(), 2048);
+    CHECK (std::memcmp (m.data(), l.data(), 2048 * sizeof (float)) == 0);
+    double diff = 0.0;
+    for (int i = 0; i < 2048; ++i)
+        diff = std::max (diff, (double) std::abs (m[(size_t) i] - in[(size_t) i]));
+    CHECK (diff > 0.05); // and it was processed
+}
+
+TEST_CASE ("Distortion: prepare starts at the current amount (no fade-in)", "[dist]")
+{
+    // A constant 0.1 into full drive settles at f(0.1) = tanh (0.5) / tanh (5)
+    // = 0.4623 within a few samples. Fading in over 480 samples, 200 samples in
+    // it would still be well below that.
+    Distortion d;
+    d.setAmount (1.0);
+    d.prepare (48000.0);
+    CHECK_FALSE (d.isBypassed());
+    std::vector<float> l (200, 0.1f), r (200, 0.1f);
+    d.process (l.data(), r.data(), 200);
+    CHECK (l.back() == Catch::Approx (std::tanh (0.5) / std::tanh (5.0)).epsilon (1e-3));
+}

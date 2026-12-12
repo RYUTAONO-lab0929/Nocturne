@@ -11,15 +11,14 @@
 //
 // Aliasing. The curve runs at 4x the base rate (two 2x stages of polyphase
 // IIR half-band filters, low latency, no host latency report) and each 4x
-// sample uses first-order antiderivative antialiasing (ADAA) on the curve's
-// nonlinear part only: f(x) = c x + r(x), with c x passed through directly and
-// r averaged over the step through its antiderivative.
+// sample uses first-order antiderivative antialiasing (ADAA), followed by a
+// fixed 5-tap EQ that cancels ADAA's droop inside the base band.
 //
 // Amount 0. The output is the input, bit for bit. Turning the knob up from 0
 // (or back down to 0) crossfades between the input and the processed signal
-// over kFadeMs, since the filters add a small phase shift. The filters keep
-// running while bypassed (without the curve) so the crossfade starts from
-// settled state.
+// over kFadeMs, since the filters add a small phase shift. While bypassed
+// nothing runs; leaving bypass starts the filters from rest, and their
+// start-up transient enters at the fade's first, tiny weights.
 //
 // No allocation, no JUCE. Each channel is independent.
 #pragma once
@@ -123,13 +122,28 @@ private:
     Path upA, upB, dnA, dnB;
 };
 
-/** The curve f(x) = tanh (g x) / tanh (g) split as c x + r(x), with ADAA on r. */
+/** The curve f(x) = tanh (g x) / tanh (g) with first-order ADAA, then a fixed
+    5-tap EQ for ADAA's droop.
+
+    First-order ADAA returns the average of f over each high-rate step: f
+    filtered by a one-sample box, half a sample late. For the linear part of
+    the signal that box is exactly the two-point average, gain cos (w/2),
+    -0.56 dB at 20 kHz in a 44.1 kHz base rate. The symmetric 5-tap EQ
+    matches 1 / cos (w/2) through the w^4 term: within 0.01 dB up to the base
+    Nyquist (w = pi/4 at 4x). Treating the whole curve the same way keeps its
+    linear and nonlinear parts aligned (splitting them misaligns by half a
+    sample: +2.8 dB at 15 kHz, docs/architecture/DISTORTION.md). The ADAA step
+    is computed on the residual r = f - c x (the linear part's average is
+    exact), which keeps it well conditioned. Total delay: 2.5 high-rate samples. */
 class AdaaTanh
 {
 public:
+    static constexpr double kEq0 = 1.390625, kEq1 = -0.21875, kEq2 = 0.0234375;
+
     void reset() noexcept
     {
         xPrev = 0.0;
+        ys.fill (0.0);
         rPrevIntegral = 0.0;
         gPrevIntegral = -1.0;
     }
@@ -142,15 +156,6 @@ public:
     }
 
     double linearGain() const noexcept { return c; }
-
-    /** Bypass: follow the input without the curve (cheap); the next process()
-        recomputes the stored antiderivative. */
-    double follow (double x) noexcept
-    {
-        xPrev = x;
-        gPrevIntegral = -1.0;
-        return x;
-    }
     double curve (double x) const noexcept { return std::tanh (g * x) / tg; }
 
     double process (double x) noexcept
@@ -163,19 +168,23 @@ public:
         const double ri = residualIntegral (x);
         const double d = x - xPrev;
         const double r = std::abs (d) > 1e-5 ? (ri - rPrevIntegral) / d : residual (0.5 * (x + xPrev));
+        const double avg = c * 0.5 * (x + xPrev) + r; // average of f over the step
         xPrev = x;
         rPrevIntegral = ri;
-        return c * x + r;
+        for (size_t k = ys.size() - 1; k > 0; --k)
+            ys[k] = ys[k - 1];
+        ys[0] = avg;
+        return kEq0 * ys[2] + kEq1 * (ys[1] + ys[3]) + kEq2 * (ys[0] + ys[4]);
     }
 
 private:
     static double logCosh (double u) noexcept
     {
         const double a = std::abs (u);
-        if (a < 1.0) // cosh u - 1 = 2 sinh^2 (u/2): no cancellation at small drive
+        if (a < 1.0) // cosh u - 1 = 2 sinh^2 (u/2): ln cosh stays accurate at small u
         {
-            const double s = std::sinh (0.5 * a);
-            return std::log1p (2.0 * s * s);
+            const double sh = std::sinh (0.5 * a);
+            return std::log1p (2.0 * sh * sh);
         }
         return a + std::log1p (std::exp (-2.0 * a)) - 0.6931471805599453;
     }
@@ -183,7 +192,9 @@ private:
     double residualIntegral (double x) const noexcept { return logCosh (g * x) / (g * tg) - 0.5 * c * x * x; }
 
     double g = 1.0, tg = std::tanh (1.0), c = 1.0 / std::tanh (1.0);
-    double xPrev = 0.0, rPrevIntegral = 0.0, gPrevIntegral = -1.0;
+    double xPrev = 0.0;
+    std::array<double, 5> ys {};
+    double rPrevIntegral = 0.0, gPrevIntegral = -1.0;
 };
 
 class Distortion
@@ -204,12 +215,7 @@ public:
 
     void reset() noexcept
     {
-        for (auto& ch : channels)
-        {
-            ch.outer.reset();
-            ch.inner.reset();
-            ch.shaper.reset();
-        }
+        resetChannels();
         drive = target * kMaxDrive;
         fadePos = target > 0.0 ? fadeLength : 0;
         wet = fadePos == 0 ? 0.0 : 1.0;
@@ -236,7 +242,11 @@ public:
             const double g = std::max (drive, kMinDrive);
             // Counted in samples so the fade ends exactly (0 and 1 are exact).
             if (target > 0.0 && fadePos < fadeLength)
+            {
+                if (fadePos == 0) // leaving bypass: start the filters from rest
+                    resetChannels();
                 ++fadePos;
+            }
             else if (target == 0.0 && fadePos > 0)
                 --fadePos;
             wet = fadePos == fadeLength ? 1.0 : (double) fadePos / fadeLength;
@@ -248,6 +258,16 @@ public:
     }
 
 private:
+    void resetChannels() noexcept
+    {
+        for (auto& ch : channels)
+        {
+            ch.outer.reset();
+            ch.inner.reset();
+            ch.shaper.reset();
+        }
+    }
+
     struct Channel
     {
         IirHalfBand2x outer, inner;
@@ -258,12 +278,7 @@ private:
     {
         const double x = std::isfinite (in) ? (double) in : 0.0;
         if (wet == 0.0)
-        {
-            // Bypass: the input, bit for bit. The filters keep running (without
-            // the curve, so cheaply) so a later fade-in starts from settled state.
-            ch.outer.process (x, [&] (double u) { return ch.inner.process (u, [&] (double v) { return ch.shaper.follow (v); }); });
-            return in;
-        }
+            return in; // bypass: the input, bit for bit, and no work
         ch.shaper.setDrive (g);
         const double y = ch.outer.process (x, [&] (double u) {
             return ch.inner.process (u, [&] (double v) { return ch.shaper.process (v); });
