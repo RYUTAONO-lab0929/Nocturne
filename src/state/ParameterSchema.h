@@ -85,6 +85,8 @@ inline constexpr const char* fxBMix = "fx_b_mix";
 inline constexpr const char* fxBParam1 = "fx_b_param1";
 inline constexpr const char* fxBParam2 = "fx_b_param2";
 inline constexpr const char* fxBSync = "fx_b_sync";
+// NOC-DSP-OSC-006 part 3 (#24): a Nocturne setting, not a hardware control, appended
+inline constexpr const char* oscQuality = "osc_quality";
 } // namespace pid
 
 namespace state
@@ -113,6 +115,7 @@ struct ParamSpec
 namespace detail
 {
 inline constexpr const char* kKeyAmount[] = { "Off", "Half", "Full" };
+inline constexpr const char* kOscQuality[] = { "Eco", "Normal", "High" };
 inline constexpr const char* kLfoShapes[] = { "Triangle", "Sawtooth", "Reverse Sawtooth", "Square", "Random" };
 // Effect type names in fx::Type order (manual order, OM p.29-30); slot A uses the first 10.
 inline constexpr const char* kFxTypes[] = { "Off", "BBD Delay", "Digital Delay", "Chorus", "Phaser 1", "Phaser 2",
@@ -193,6 +196,8 @@ inline constexpr ParamSpec kParams[] = {
     { pid::aenvAmount, "Amp Env Amount", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (ampEnvAmount) },
     { pid::aenvVelocity, "Amp Velocity", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (ampVelocity) },
     { pid::lpfVelocity, "LPF Velocity", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (lpfVelocity) },
+    // Oscillator oversampling (docs/validation/OSC_ALIASING.md); not part of the hardware.
+    { pid::oscQuality, "Oscillator Quality", 0, 2, Kind::choice, detail::kOscQuality, NOCTURNE_FIELD (oscQuality) },
 };
 #undef NOCTURNE_FIELD
 

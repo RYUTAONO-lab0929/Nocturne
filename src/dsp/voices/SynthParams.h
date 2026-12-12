@@ -22,6 +22,11 @@ struct SynthParams
     bool osc1Sync = false;     // hard sync: Osc 1 (slave) reset by Osc 2 (master), OM p.19
     bool osc2LowFreq = false;  // Osc 2 Low Freq (OM p.19): drops Osc 2 to LFO rates
     bool osc2Keyboard = true;  // Osc 2 Keyboard (OM p.19): off = ignore notes, fixed base pitch
+    /** Oscillator quality (NOC-DSP-OSC-006 part 3, not a hardware control):
+        0 Eco (oscillators at the host rate), 1 Normal (about 96 kHz),
+        2 High (about 192 kHz). See Voice::oscFactorFor and OSC_ALIASING.md.
+        The DSP default is Eco (the engine as before); the plug-in's default is Normal. */
+    int oscQuality = 0;
     /** Poly Mod (DOCUMENTED OM pp.36-37): per-voice sources Filter Env and Osc 2,
         each with a bipolar amount (-1..1), routed to shared on/off destinations.
         Full-scale depths per destination are INFERRED (see MODULATION_MODEL.md). */

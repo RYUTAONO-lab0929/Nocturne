@@ -1,7 +1,8 @@
 // nocturne_bench — real-time CPU benchmark for the JUCE-free engine (NOC-PERF-001).
 // Measures every audio block while 6 voices play and reports wall-clock and
 // thread-CPU percentiles as a fraction of the block's real-time budget.
-// usage: nocturne_bench [sampleRate=48000] [blockSize=128] [seconds=20] [--worst|--typical] [--json out.json]
+// usage: nocturne_bench [sampleRate=48000] [blockSize=128] [seconds=20] [--worst|--typical] [--quality 0|1|2] [--json out.json]
+// --quality: oscillator quality (0 Eco, the default here; 1 Normal; 2 High), NOC-DSP-OSC-006 part 3.
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
@@ -44,7 +45,7 @@ double percentile (const std::vector<double>& sorted, double q)
 int usage (const char* msg)
 {
     std::fprintf (stderr,
-                  "error: %s\nusage: nocturne_bench [sampleRate] [blockSize] [seconds] [--worst|--typical] [--json out.json]\n",
+                  "error: %s\nusage: nocturne_bench [sampleRate] [blockSize] [seconds] [--worst|--typical] [--quality 0|1|2] [--json out.json]\n",
                   msg);
     return 2;
 }
@@ -54,6 +55,7 @@ int main (int argc, char** argv)
 {
     double sr = 48000.0, blockD = 128.0, seconds = 20.0;
     bool worst = true;
+    int quality = 0;
     const char* jsonPath = nullptr;
     int positional = 0;
     for (int i = 1; i < argc; ++i)
@@ -62,6 +64,12 @@ int main (int argc, char** argv)
             worst = true;
         else if (! std::strcmp (argv[i], "--typical"))
             worst = false;
+        else if (! std::strcmp (argv[i], "--quality"))
+        {
+            if (i + 1 >= argc || std::strlen (argv[i + 1]) != 1 || argv[i + 1][0] < '0' || argv[i + 1][0] > '2')
+                return usage ("--quality needs 0, 1 or 2");
+            quality = argv[++i][0] - '0';
+        }
         else if (! std::strcmp (argv[i], "--json"))
         {
             if (i + 1 >= argc || argv[i + 1][0] == '-')
@@ -102,6 +110,7 @@ int main (int argc, char** argv)
     p.lpfCutoffHz = 2000.0f;
     p.lpfResonance = 0.5f;
     p.ampEnv = { 0.01f, 0.5f, 1.0f, 0.5f };
+    p.oscQuality = quality;
     if (worst)
     {
         // every per-sample path that exists on this branch is active
@@ -148,8 +157,8 @@ int main (int argc, char** argv)
     const double budget = 1.0e6 * block / sr;
     const double p50 = percentile (us, 0.50), p99 = percentile (us, 0.99), mx = us.back();
     const double c50 = percentile (cpu, 0.50), c99 = percentile (cpu, 0.99), cmx = cpu.back();
-    std::printf ("config: %.0f Hz, block %d, 6 voices, %s, %d blocks, budget %.1f us\n", sr, block,
-                 worst ? "worst-case" : "typical", blocks, budget);
+    std::printf ("config: %.0f Hz, block %d, 6 voices, %s, quality %d, %d blocks, budget %.1f us\n", sr, block,
+                 worst ? "worst-case" : "typical", quality, blocks, budget);
     std::printf ("wall clock | p50 %.1f us (%.1f%%) | p99 %.1f us (%.1f%%) | max %.1f us (%.1f%%)\n", p50,
                  100 * p50 / budget, p99, 100 * p99 / budget, mx, 100 * mx / budget);
     std::printf ("thread CPU | p50 %.1f us (%.1f%%) | p99 %.1f us (%.1f%%) | max %.1f us (%.1f%%)\n", c50,
@@ -157,11 +166,11 @@ int main (int argc, char** argv)
     if (json)
     {
         const int w = std::fprintf (json,
-                                    "{\"sample_rate\":%.0f,\"block\":%d,\"voices\":6,\"mode\":\"%s\",\"blocks\":%d,"
+                                    "{\"sample_rate\":%.0f,\"block\":%d,\"voices\":6,\"mode\":\"%s\",\"quality\":%d,\"blocks\":%d,"
                                     "\"budget_us\":%.3f,\"p50_us\":%.3f,\"p99_us\":%.3f,\"max_us\":%.3f,"
                                     "\"p99_fraction\":%.5f,\"cpu_p50_us\":%.3f,\"cpu_p99_us\":%.3f,"
                                     "\"cpu_max_us\":%.3f,\"cpu_p99_fraction\":%.5f}\n",
-                                    sr, block, worst ? "worst" : "typical", blocks, budget, p50, p99, mx, p99 / budget,
+                                    sr, block, worst ? "worst" : "typical", quality, blocks, budget, p50, p99, mx, p99 / budget,
                                     c50, c99, cmx, c99 / budget);
         const int c = std::fclose (json);
         if (w < 0 || c != 0)

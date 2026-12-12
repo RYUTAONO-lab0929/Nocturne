@@ -182,20 +182,54 @@ These are **lower bounds**. Running the oscillator section at N× also runs its 
 - **Audio-rate FM gains least at high notes.** The exponential sweep pushes the instantaneous frequency well above f0.
 - **Other host rates.** A host at 88.2–96 kHz with the oscillators at 1x runs them at the same rate as 2x at 44.1–48 kHz. Its aliasing in 0–20 kHz is then comparable, but not identical: there is no oscillator decimator, and the 20–48 kHz band is not filtered by one.
 
-## Recommendation for the quality modes (not implemented here)
+## Quality modes (NOC-DSP-OSC-006 part 3, implemented)
 
-The modes go in a later part of #24. They need an appended parameter and a voice change. Proposed rule: keep the **oscillator rate** at about 96 kHz in Normal and about 192 kHz in High.
+Parameter `osc_quality` (appended; a Nocturne setting, not a hardware control): **Eco**, **Normal** (plug-in default) and **High**. In the DSP library, `SynthParams::oscQuality` defaults to Eco, so the engine stays as before for code that does not set it.
 
-| Mode | 44.1–48 kHz | 88.2–96 kHz | 176.4–192 kHz | Extra oscillator cost per voice at 48 kHz (lower bound) |
-|---|---|---|---|---|
-| Eco | 1x | 1x | 1x | 0 |
-| Normal (default) | 2x | 1x | 1x | about +8–13 % |
-| High | 4x | 2x | 1x | about +34–44 % |
+The rule keeps the **oscillator rate** at about 96 kHz in Normal and about 192 kHz in High (`Voice::oscFactorFor`, tested):
 
-8x is not proposed. It roughly doubles the cost again for about 18 dB more, below the level where Normal leaves the common high-note cases.
+| Mode | 44.1–48 kHz | 88.2–96 kHz | 176.4–192 kHz |
+|---|---|---|---|
+| Eco | 1x | 1x | 1x |
+| Normal (default) | 2x | 1x | 1x |
+| High | 4x | 2x | 1x |
 
-**Design notes for that part:**
-- **Normal at 44.1–48 kHz.** The voice already upsamples its mix to 2x for the LPF (NOC-DSP-LPF-002). With the oscillators at 2x, the mix can go straight into the 2x LPF, and the LPF's upsampling half-band is no longer needed.
-- **High at 44.1–48 kHz.** The oscillators run at 4x, so a 4 → 2 decimator is needed before the 2x LPF.
-- **Normal at 88.2–96 kHz.** The oscillators run at 1x, so the LPF keeps its upsampler.
-- **Not covered here.** Aliasing from the mixer and LPF nonlinearities at the oscillator rate (see `docs/architecture/LPF_MODELS.md`).
+From 176.4 kHz every mode is the Eco engine, bit for bit (tested).
+
+**How it runs** (`Voice`, `NewtonLowpass::processAtCoreRate`, `BandLimit4to2`):
+- **The oscillator section** (both oscillators, sync, Poly Mod, the sub) runs N steps per sample. The controls, envelopes, LFO and drift stay at the host rate.
+  - Noise is drawn once per sample and held over the steps. This keeps the same values and level in every mode; the hold costs about 2 dB at 20 kHz.
+  - Poly Mod to the filters uses the mean of the steps.
+- **At 2x**, the steps go straight to the LPF core, which already runs at 2x. They are first band-limited to the host Nyquist by the same half-band the upsampler uses.
+  - So the core sees the same band and the same latency as in Eco.
+  - Without that band limit, the core's own nonlinearity folds the oscillators' ultrasonic harmonics back: about −66 dB for a full-level saw, measured while building this. A test keeps it.
+- **At 4x**, a 189-tap filter at 4x does the same band limit and decimates to 2x, with the same latency.
+- **Same latency in every mode.**
+  - The oscillators' one-step output delay is padded to a whole host sample.
+  - The plug-in's reported latency does not change with the mode.
+  - The modes are aligned to the sample: below 6 kHz they differ by about −50 dB (tested).
+- **A change reaches a voice only while it is idle.** A held note keeps its mode, so switching causes no click.
+
+**In the engine** (one voice through the LPF, open at 20 kHz, 48 kHz; non-harmonic power vs harmonics, dB; tested at the 15 dB steps):
+
+| Case | Eco | Normal | High |
+|---|---|---|---|
+| saw 425 Hz, full level | −49.4 | −70.2 | −89.2 |
+| two saws (osc 2 +12 st), both full: mixer stage driven | −46.0 | −66.8 | −80.6 |
+| hard sync 1.8 kHz (osc 1 at 2.71×) | −35.8 | −57.4 | −75.8 |
+
+**CPU** (`nocturne_bench --worst --quality N`, 6 voices, block 128, thread CPU p50; dev M2, other work running, about ±3 %):
+
+| Host rate | Eco | Normal | High |
+|---|---|---|---|
+| 48 kHz | 341 µs (12.8 %) | 363 µs (13.6 %), +6 % | 551 µs (20.7 %), +61 % |
+| 96 kHz | 336 µs (25.2 %) | same as Eco (1x) | 360 µs (27.0 %), +7 % |
+
+- **Normal costs less than the earlier lower bound** (+8–13 %). Feeding the 2x core directly replaces the upsampler.
+- **High costs more than the earlier estimate** (+34–44 %), for two reasons:
+  - the whole oscillator section, including Poly Mod's exp2 and the sub, runs 4 times;
+  - the 4x band limit adds its own cost.
+
+8x is not offered. It would double the cost again for about 18 dB more.
+
+**Not covered here.** Aliasing from the LPF core itself at 2x with a hot or resonant input (see `docs/architecture/LPF_MODELS.md`). The modes do not change the core's rate.

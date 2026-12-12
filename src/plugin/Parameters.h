@@ -38,5 +38,6 @@ private:
     std::atomic<float>* fxOn;
     FxSlot fxA, fxB;
     std::atomic<float> *ampAmt, *ampVel, *lpfVel;
+    std::atomic<float>* oscQuality;
 };
 } // namespace nocturne

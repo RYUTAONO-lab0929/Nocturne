@@ -347,13 +347,13 @@ public:
         baseRate = sampleRate > 0.0 ? sampleRate : 48000.0;
         twoX = baseRate < kOneXRate;
         core.prepare (twoX ? 2.0 * baseRate : baseRate);
-        core.reset();
-        os.reset();
+        reset();
     }
     void reset() noexcept
     {
         core.reset();
         os.reset();
+        inBand.reset();
     }
 
     float process (float in, double cutoffHz, float resonance) noexcept
@@ -379,6 +379,31 @@ public:
         return static_cast<float> (lpf::flush (y));
     }
 
+    /** Input already at the core rate (two samples per base sample, NOC-DSP-OSC-006
+        part 3): for oscillators oversampled to the core's 2x rate. Only when
+        isOversampled(). The input is first band-limited to the base Nyquist by
+        the half-band at 2x: the core then sees the same band and latency as
+        through process()'s upsampler (kCentre samples at 2x), so a voice can
+        switch between the two without moving its controls. Without that band
+        limit the core's own nonlinearity folds the oscillators' ultrasonic
+        harmonics back (about -66 dB at full level, measured in the PR).
+        AlignLatency = false: the caller has already band-limited and delayed it. */
+    template <bool AlignLatency = true, typename Pre>
+    float processAtCoreRate (double hiEven, double hiOdd, double cutoffHz, float resonance, Pre&& pre) noexcept
+    {
+        const double fc = lpf::clampFc (cutoffHz, baseRate);
+        const double k = lpf::feedbackK (resonance);
+        const double g = std::tan (lpf::kPi * fc / (2.0 * baseRate));
+        double e = lpf::safeInput (hiEven), o = lpf::safeInput (hiOdd);
+        if constexpr (AlignLatency)
+        {
+            e = inBand.filter (e);
+            o = inBand.filter (o);
+        }
+        const double y = os.processDown (e, o, [&] (double v) { return core.step (pre (v), g, k); });
+        return static_cast<float> (lpf::flush (y));
+    }
+
     long getFallbacks() const noexcept { return core.getFallbacks(); }
     /** Latency at 2x (host rates below kOneXRate, 176.4 kHz): 47 base samples. */
     static constexpr int latencySamples() noexcept { return Oversampler2x::latencySamples(); }
@@ -396,5 +421,8 @@ private:
     bool twoX = true;
     lpf::Newton core;
     Oversampler2x os;
+    /** processAtCoreRate's input filter: the half-band at 2x, i.e. the same
+        band limit (base Nyquist) and latency as the upsampler in process(). */
+    HalfBand inBand;
 };
 } // namespace nocturne::dsp
