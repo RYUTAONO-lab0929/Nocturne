@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-12",
   "level": "pre-A",
-  "iteration": 7,
+  "iteration": 8,
   "toolchain": {
     "os": "macOS 26.6 arm64",
     "clang": "Apple clang 21.0.0",
@@ -16,9 +16,9 @@
     "standalone": "ok (local + CI build)"
   },
   "tests": {
-    "dsp_unit": "81/81 pass",
-    "asan_ubsan": "81/81 pass",
-    "plugin_integration": "6 cases pass (CI)",
+    "dsp_unit": "86/86 pass",
+    "asan_ubsan": "86/86 pass",
+    "plugin_integration": "7 cases / 139 assertions pass (CI)",
     "pluginval_vst3_strict10": "SUCCESS (local + CI)"
   },
   "in_progress": [
@@ -26,8 +26,7 @@
     "NOC-MOD-LFO-001 (clock sync open, #27)"
   ],
   "next": [
-    "NOC-MOD-LFO-001 sync (#27)",
-    "NOC-REL-001"
+    "NOC-REL-001 (#66)"
   ],
   "ableton_verified": false,
   "ci": "GitHub Actions macos-15-arm64 green on main",

@@ -40,3 +40,8 @@ Resume: open the repo in Claude Code and run
 - PR #88 merged (NOC-CLOCK-001, closes #47): `dsp/sequencing/HostClock.h` follows host tempo/PPQ/play state, free-runs when stopped, per-consumer `StepTracker`; processBlock feeds the play head. Timing identical for block sizes 32–2048 and vs an independent reference. `docs/specs/CLOCK.md`; parity row PARTIAL.
 - Independent review took three rounds: tempo ramps lost/duplicated steps, sub-sample steps untested, tiny-step stall, step-size change burst/stall — all fixed with tests before merge. CI 48916086066 green.
 - Next: LFO clock sync (#27), NOC-REL-001 (#66).
+
+## Iteration 8 — 2026-12-12
+- PR #90 merged (closes #27): LFO clock sync. New `lfo_sync` parameter (appended, ID 49). Synced phase = host PPQ / division, so cycles sit on the host grid and follow loops/seeks; Freq selects 19 divisions (8 bars … 1/64, INFERRED, MODULATION_MODEL.md §1.1); no key reset while synced; Random redraws per cycle number.
+- Review round 1 found Random redrawn mid-cycle by small backward host corrections (tempo ramps) and an untested knob→period mapping; both fixed with tests before merge. CI 48919126740 green.
+- Next: NOC-REL-001 (#66).
