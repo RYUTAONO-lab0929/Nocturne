@@ -273,7 +273,7 @@ TEST_CASE ("processBlock before prepareToPlay with Effects On does not crash or 
     }
 }
 
-TEST_CASE ("Shipped effects (BBD, digital delay, chorus): audible when On, bit-exact dry when Off", "[plugin][fx][ddl][bbd]")
+TEST_CASE ("Shipped effects (BBD, digital delay, chorus): audible when On, bit-exact dry when Off", "[plugin][fx][ddl][bbd][cho]")
 {
     juce::ScopedJuceInitialiser_GUI init;
     for (float type : { 1.0f, 2.0f, 3.0f }) // BBD, Digital Delay, Chorus
@@ -283,7 +283,7 @@ TEST_CASE ("Shipped effects (BBD, digital delay, chorus): audible when On, bit-e
     for (auto* p : { &dry, &on, &off })
     {
         prepare (*p, 2);
-        setParam (*p, pid::fxAType, type); // 1 = BBD, 2 = Digital Delay
+        setParam (*p, pid::fxAType, type); // 1 = BBD, 2 = Digital Delay, 3 = Chorus
         setParam (*p, pid::fxAMix, 127.0f);
         setParam (*p, pid::fxAParam1, 20.0f); // short time: echoes inside the 2048 rendered samples
         setParam (*p, pid::fxAParam2, 64.0f);

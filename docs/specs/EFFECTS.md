@@ -42,7 +42,7 @@ Shipped algorithms come from `fx::makeEffect` (`src/dsp/effects/Effects.h`; shar
 
 ### Chorus (`CHO`, NOC-FX-CHO)
 - DOCUMENTED (OM p.29, p.32): vintage chorus; Param 1 = rate, Param 2 = depth.
-- INFERRED (values UNVERIFIED): one modulated delay per channel around 7 ms, swing up to ±5 ms (linear in Param 2, smoothed over 20 ms, full depth at once after a reset); triangle LFO 0.1–10 Hz (exponential in Param 1); right channel a quarter cycle behind the left; no feedback, no filtering; output fully wet (Mix blends). Clock Sync is ignored (sync is for delays, research §3).
+- INFERRED (values UNVERIFIED): one modulated delay per channel around 7 ms, swing up to ±5 ms (linear in Param 2, smoothed over 20 ms, full depth at once after a reset); triangle LFO 0.1–10 Hz (exponential in Param 1); right channel a quarter cycle behind the left; no feedback, no filtering; output fully wet (Mix blends). Clock Sync is ignored (sync is for delays, research §3). At 10 Hz and full depth the pitch swings about ±20 % (≈ ±3 semitones) and turns sharply at the triangle's corners — an extreme setting, kept.
 - Tests (`tests/unit/test_chorus.cpp`, delay read back exactly from a ramp input): curves; swing ±5 ms around 7 ms, half depth = half swing; one cycle per 1/rate; quarter-cycle stereo offset; zero depth = single 7 ms echo; **distinct from the delays**: a steady 1 kHz tone keeps < 0.01 % non-sine energy through the fixed delays but > 10 % through the chorus (sidebands); sync ignored; extremes finite and within the input peak; depth smoothing; start depth; reset.
 
 ## Not yet

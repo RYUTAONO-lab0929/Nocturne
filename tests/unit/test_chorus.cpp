@@ -27,7 +27,8 @@ SlotParams params (Type t, float p1, float p2, bool sync = false)
 
 /** Feeds a slow ramp (x = kSlope * n) through the effect; on a ramp a linear-
     interpolated delay line returns exactly x - kSlope * delay, so the delay in
-    samples can be read back from the output: d = n - y / kSlope. */
+    samples can be read back from the output: d = n - y / kSlope. The right
+    channel gets the inverted ramp, so a channel reading the other's line shows. */
 struct Delays
 {
     std::vector<double> left, right;
@@ -37,14 +38,17 @@ Delays measureDelays (Processor& fx, const SlotParams& p, int n)
     fx.prepare (kSr, 256);
     std::vector<float> l ((size_t) n), r ((size_t) n);
     for (int i = 0; i < n; ++i)
-        l[(size_t) i] = r[(size_t) i] = static_cast<float> (kSlope * i);
+    {
+        l[(size_t) i] = static_cast<float> (kSlope * i);
+        r[(size_t) i] = -l[(size_t) i];
+    }
     for (int s = 0; s < n; s += 256)
         fx.process (l.data() + s, r.data() + s, std::min (256, n - s), p, {});
     Delays d;
     for (int i = 0; i < n; ++i)
     {
         d.left.push_back (i - l[(size_t) i] / kSlope);
-        d.right.push_back (i - r[(size_t) i] / kSlope);
+        d.right.push_back (i + r[(size_t) i] / kSlope);
     }
     return d;
 }
@@ -250,4 +254,42 @@ TEST_CASE ("Chorus starts at the set depth after prepare/reset (no fade-in)", "[
     const auto d = measureDelays (c, params (Type::chorus, 0.0f, 1.0f), 1000);
     const double expected = 0.007 * kSr + 0.005 * kSr * Chorus::triangle (720.0 * 0.1 / kSr); // ~97.4 samples
     CHECK (d.left[720] == Catch::Approx (expected).margin (0.5));
+}
+
+TEST_CASE ("Chorus: each channel's delay is exact (right reads its own line, a quarter cycle later)", "[fx][cho]")
+{
+    Chorus c;
+    const auto d = measureDelays (c, params (Type::chorus, 0.0f, 1.0f), 1000);
+    const double ph = 720.0 * 0.1 / kSr; // slowest rate
+    CHECK (d.left[720] == Catch::Approx (0.007 * kSr + 0.005 * kSr * Chorus::triangle (ph)).margin (0.05));
+    CHECK (d.right[720] == Catch::Approx (0.007 * kSr + 0.005 * kSr * Chorus::triangle (ph + 0.75)).margin (0.05));
+}
+
+TEST_CASE ("Chorus: depth glides with a ~20 ms time constant; reset starts at the new depth", "[fx][cho]")
+{
+    Chorus c;
+    c.prepare (kSr, 256);
+    std::vector<float> l (1), r (1);
+    int n = 0;
+    auto step = [&] (float p2) {
+        l[0] = static_cast<float> (kSlope * n);
+        r[0] = -l[0];
+        c.process (l.data(), r.data(), 1, params (Type::chorus, 0.0f, p2), {});
+        return n++ - l[0] / kSlope;
+    };
+    for (int i = 0; i < 1000; ++i)
+        step (0.0f); // depth 0 (line filled)
+    double d = 0.0;
+    for (int i = 0; i < 960; ++i) // then full depth for 20 ms
+        d = step (1.0f);
+    const double grown = 1.0 - std::exp (-960.0 / (0.020 * kSr)); // ~63 %
+    const double ph = (n - 1) * 0.1 / kSr;
+    CHECK (d == Catch::Approx (0.007 * kSr + 0.005 * kSr * grown * Chorus::triangle (ph)).margin (1.0));
+
+    // After a reset, the next depth applies at once (no glide from the old one).
+    c.reset();
+    n = 0;
+    for (int i = 0; i <= 720; ++i)
+        d = step (0.5f);
+    CHECK (d == Catch::Approx (0.007 * kSr + 0.0025 * kSr * Chorus::triangle (720.0 * 0.1 / kSr)).margin (0.05));
 }
