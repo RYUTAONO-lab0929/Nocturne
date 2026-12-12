@@ -247,14 +247,15 @@ TEST_CASE ("BBD: channels independent, reset clears every stage", "[fx][bbd]")
     CHECK (rest == 0.0f);
 }
 
-TEST_CASE ("Shipped effects: the factory makes both delays; the rest pass through", "[fx][bbd][ddl]")
+TEST_CASE ("Shipped effects: the factory makes the delays and the chorus; the rest pass through", "[fx][bbd][ddl]")
 {
     CHECK (dynamic_cast<DigitalDelay*> (makeEffect (Type::ddl).get()) != nullptr);
     CHECK (dynamic_cast<BbdDelay*> (makeEffect (Type::bbd).get()) != nullptr);
+    CHECK (dynamic_cast<Chorus*> (makeEffect (Type::chorus).get()) != nullptr);
     for (int t = 0; t < kTypeCount; ++t)
     {
         const auto type = static_cast<Type> (t);
-        if (type != Type::ddl && type != Type::bbd)
+        if (type != Type::ddl && type != Type::bbd && type != Type::chorus)
             CHECK (makeEffect (type) == nullptr);
     }
 }
