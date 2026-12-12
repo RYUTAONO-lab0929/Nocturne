@@ -122,7 +122,13 @@ struct HardwareValues
     // before these existed: no HPF env amount (centre), no key tracking, no velocity.
     float hpfEnvAmount = 127.0f, hpfKeyAmount = 0.0f;
     bool hpfVelocity = false;
+    // NOC-DSP-DIST-001 (OM p.48): distortion amount 0-127. Default 0 keeps the
+    // sound of states saved before it existed (bit-exact bypass).
+    float distortion = 0.0f;
 };
+
+/** Panel distortion amount 0-127 -> fx::Distortion amount 0-1 (linear, INFERRED, U-DIST-1). */
+inline float distortionAmount (float v) noexcept { return std::isfinite (v) ? unit (v, 127.0f) : 0.0f; }
 
 /** Panel units -> one effects slot (types outside the slot's list become Off in the chain). */
 inline fx::SlotParams toFxSlot (const HardwareValues::FxSlot& s) noexcept

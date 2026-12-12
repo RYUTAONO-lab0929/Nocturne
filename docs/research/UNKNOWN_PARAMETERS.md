@@ -32,7 +32,7 @@ Nothing here can be filled from official documents. Each item lists the measurem
 | U-AT-1 | AT | Depth scaling per destination; 8 curve shapes | Pressure sweeps |
 | U-VEL-1 | Vel | 8 velocity curve shapes; depth into filter/VCA | Velocity sweeps |
 | U-GLD-1 | Glide | Rate range for FR/FT modes | Pitch tracking |
-| U-DIST-1 | Distortion | Transfer curve, gain range, tone, stereo | THD/IMD vs amount |
+| U-DIST-1 | Distortion | Transfer curve, gain range, tone, stereo. Baseline guess: odd tanh curve, drive x1 to x5, no tone filter, channels independent (`docs/architecture/DISTORTION.md`) | THD and harmonic levels (odd vs even) vs amount at several input levels; IMD; L/R crosstalk; level at full drive |
 | U-FX-1 | FX | Delay time ranges for bbd/ddl; feedback max; BBD tone | Impulse responses |
 | U-FX-2 | FX | Chorus/phaser/flanger rate & depth ranges; FL1/FL2 parameter meaning | Sweep params with noise input |
 | U-FX-3 | FX | Reverb RT60 ranges, ER behaviour, spring tone | Impulse responses |

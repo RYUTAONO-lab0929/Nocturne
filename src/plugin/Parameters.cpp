@@ -81,7 +81,8 @@ ParameterSnapshot::ParameterSnapshot (juce::AudioProcessorValueTreeState& s)
       fxB { raw (s, pid::fxBType), raw (s, pid::fxBMix), raw (s, pid::fxBParam1), raw (s, pid::fxBParam2), raw (s, pid::fxBSync) },
       ampAmt (raw (s, pid::aenvAmount)), ampVel (raw (s, pid::aenvVelocity)), lpfVel (raw (s, pid::lpfVelocity)),
       oscQuality (raw (s, pid::oscQuality)),
-      hpfEnvAmt (raw (s, pid::hpfEnvAmt)), hpfKey (raw (s, pid::hpfKeyTrack)), hpfVel (raw (s, pid::hpfVelocity))
+      hpfEnvAmt (raw (s, pid::hpfEnvAmt)), hpfKey (raw (s, pid::hpfKeyTrack)), hpfVel (raw (s, pid::hpfVelocity)),
+      dist (raw (s, pid::distortion))
 {
 }
 
@@ -145,5 +146,10 @@ void ParameterSnapshot::applyEffects (dsp::fx::EffectsChain& chain) const noexce
     chain.setSlot (0, slot (fxA));
     chain.setSlot (1, slot (fxB));
     chain.setEnabled (fxOn->load() >= 0.5f);
+}
+
+float ParameterSnapshot::distortionAmount() const noexcept
+{
+    return hw::distortionAmount (dist->load());
 }
 } // namespace nocturne

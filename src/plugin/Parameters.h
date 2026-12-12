@@ -26,6 +26,8 @@ public:
     dsp::SynthParams read (float pitchBendSemis) const noexcept;
     /** Pushes the effects parameters into the chain (call on the audio thread). */
     void applyEffects (dsp::fx::EffectsChain& chain) const noexcept;
+    /** Distortion amount 0-1 for fx::Distortion (NOC-DSP-DIST-001). */
+    float distortionAmount() const noexcept;
 
 private:
     struct Osc { std::atomic<float>* freq; std::atomic<float>* fine; std::atomic<float>* shape; std::atomic<float>* pw; std::atomic<float>* level; };
@@ -40,5 +42,6 @@ private:
     std::atomic<float> *ampAmt, *ampVel, *lpfVel;
     std::atomic<float>* oscQuality;
     std::atomic<float> *hpfEnvAmt, *hpfKey, *hpfVel;
+    std::atomic<float>* dist;
 };
 } // namespace nocturne

@@ -209,6 +209,21 @@ TEST_CASE ("Plug-in passes the HPF env amount, key amount and velocity to the en
     CHECK (! changed.lpfVelocity);
 }
 
+TEST_CASE ("Plug-in reads the distortion amount (default 0)", "[plugin][state][dist]")
+{
+    // NOC-DSP-DIST-001: distortion 0-127 -> ParameterSnapshot::distortionAmount 0-1.
+    JuceSession session;
+    NocturneProcessor p;
+    ParameterSnapshot snap (p.getState());
+    CHECK (snap.distortionAmount() == 0.0f);
+    auto* param = p.getState().getParameter (pid::distortion);
+    REQUIRE (param != nullptr);
+    param->setValueNotifyingHost (param->convertTo0to1 (127.0f));
+    CHECK (snap.distortionAmount() == Catch::Approx (1.0f));
+    param->setValueNotifyingHost (param->convertTo0to1 (63.5f));
+    CHECK (snap.distortionAmount() == Catch::Approx (0.5f).margin (1e-3));
+}
+
 TEST_CASE ("Plug-in passes Oscillator Quality to the engine (default Normal)", "[plugin][state][quality]")
 {
     // NOC-DSP-OSC-006 part 3: osc_quality -> ParameterSnapshot -> SynthParams::oscQuality.

@@ -22,6 +22,7 @@ Plug-in parameters use the **Prophet-6 program value ranges** (DOCUMENTED, OM p.
 | lpf_key_amt | lpf_key_track | 0/1/2 | 0 (Off) | 0 / 0.5 / 1 octave per octave | Off / Half / Full (DOCUMENTED); was a 0–1 float before this change |
 | hpf_env_amt | hpf_env_amount | 0–254 | 127 | amount = (v − 127)/127 | bipolar, centre 127 = 0; same env range as the LPF's (INFERRED); NOC-DSP-VCA-001 part 3 |
 | hpf_key_amt | hpf_key_track | 0/1/2 | 0 (Off) | 0 / 0.5 / 1 octave per octave | Off / Half / Full (DOCUMENTED), as the LPF's |
+| distortion | distortion | 0–127 | 0 | amount = v/127; drive g = 5 · amount | curve tanh(g x)/tanh(g); 0 = bit-exact bypass; range and curve INFERRED (U-DIST-1); NOC-DSP-DIST-001, `docs/architecture/DISTORTION.md` |
 | hpf_velocity | hpf_velocity | 0/1 | 0 (off) | HPF env amount × velocity when on | as LPF Velocity (curve INFERRED), docs/architecture/VCA.md |
 | fenv_* / aenv_* attack, decay, release | same IDs | 0–127 | A 17, D 80, R 77 | s = 0.0005 × 40000^(v/127) | exponential 0.5 ms … 20 s; range UNVERIFIED |
 | fenv_sustain / aenv_sustain | same IDs | 0–127 | 0 / 127 | level = v/127 | linear |

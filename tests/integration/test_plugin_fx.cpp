@@ -6,6 +6,7 @@
 #include <cstring>
 #include <vector>
 
+#include "dsp/output/OutputStage.h"
 #include "dsp/params/HardwareMapping.h"
 #include "plugin/PluginProcessor.h"
 
@@ -188,6 +189,57 @@ TEST_CASE ("Effects Off: processor output is bit-identical to the voices rendere
         CHECK (std::memcmp (out.getReadPointer (0), l.data(), 256 * sizeof (float)) == 0);
         if (channels > 1)
             CHECK (std::memcmp (out.getReadPointer (1), r.data(), 256 * sizeof (float)) == 0);
+    }
+}
+
+TEST_CASE ("Distortion: the voices go through fx::Distortion before the effects", "[plugin][fx][dist]")
+{
+    // NOC-DSP-DIST-001: distortion 127 -> the summed voices processed by
+    // fx::Distortion at amount 1, then the output stage; bit for bit against the
+    // engine and a standalone Distortion. Default 0 is covered by the test above.
+    juce::ScopedJuceInitialiser_GUI init;
+    for (int channels : { 2, 1 })
+    {
+        INFO ("channels " << channels);
+        NocturneProcessor p;
+        setParam (p, pid::distortion, 127.0f); // before prepare: no fade-in
+        prepare (p, channels);
+        CHECK_FALSE (p.getDistortion().isBypassed());
+        const auto out = render (p, channels, 1);
+
+        state::ParamValues values {};
+        for (std::size_t i = 0; i < state::kParamCount; ++i)
+            values[i] = p.getState().getRawParameterValue (state::kParams[i].id)->load();
+        const auto params = dsp::hw::toSynthParams (state::toHardwareValues (values));
+        dsp::SynthEngine e;
+        e.prepare (48000.0, 256);
+        e.setParams (params);
+        std::vector<float> l (256, 0.0f), r (256, 0.0f);
+        float* rp = channels > 1 ? r.data() : l.data();
+        const float vel = juce::MidiMessage::noteOn (1, 60, 0.8f).getFloatVelocity();
+        e.noteOn (60, vel);
+        e.setParams (params);
+        e.render (l.data(), rp, 17);
+        e.noteOn (67, vel);
+        e.setParams (params);
+        e.render (l.data() + 17, rp + 17, 256 - 17);
+        const std::vector<float> dry = l;
+        fx::Distortion d;
+        d.setAmount (1.0);
+        d.prepare (48000.0);
+        d.process (l.data(), rp, 256);
+        dsp::OutputStage::process (l.data(), 256);
+        if (channels > 1)
+            dsp::OutputStage::process (r.data(), 256);
+
+        CHECK (out.getMagnitude (0, 0, 256) > 0.001f);
+        CHECK (std::memcmp (out.getReadPointer (0), l.data(), 256 * sizeof (float)) == 0);
+        if (channels > 1)
+            CHECK (std::memcmp (out.getReadPointer (1), r.data(), 256 * sizeof (float)) == 0);
+        double diff = 0.0; // and it is not the dry signal
+        for (int i = 0; i < 256; ++i)
+            diff = std::max (diff, (double) std::abs (out.getReadPointer (0)[i] - dry[(size_t) i]));
+        CHECK (diff > 0.01);
     }
 }
 

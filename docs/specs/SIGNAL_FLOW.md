@@ -86,7 +86,7 @@ Evidence tags per `docs/research/REFERENCES.md`. `[D]` = DOCUMENTED, `[I]` = INF
  +--------------------------------------------------+
         v
  +--------------------------------------------------+
- | STEREO ANALOG DISTORTION, amount [D p.48]         |
+ | STEREO ANALOG DISTORTION, amount [D p.48]         |  Nocturne: fx::Distortion, after volume
  +--------------------------------------------------+
         |  order DISTORTION -> FX : hypothesis [U]  (test U-OUT-3)
         v

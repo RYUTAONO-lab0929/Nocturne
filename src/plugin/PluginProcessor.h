@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "Parameters.h"
+#include "dsp/effects/Distortion.h"
 #include "dsp/effects/Effects.h"
 #include "dsp/output/OutputStage.h"
 #include "dsp/sequencing/HostClock.h"
@@ -46,6 +47,7 @@ public:
     const dsp::HostClock& getClock() const noexcept { return clock; }
     const dsp::SynthEngine& getEngine() const noexcept { return engine; }
     const dsp::fx::EffectsChain& getEffects() const noexcept { return effects; }
+    const dsp::fx::Distortion& getDistortion() const noexcept { return distortion; }
     /** The context the effects got in the last processBlock. Tests only: it is
         written on the audio thread without synchronisation. */
     const dsp::fx::Clock& getLastFxClock() const noexcept { return lastFxClock; }
@@ -60,6 +62,7 @@ private:
     ParameterSnapshot snapshot;
     dsp::SynthEngine engine;
     dsp::HostClock clock;
+    dsp::fx::Distortion distortion; // voice bus, before the effects (OM p.48; order U-OUT-3)
     dsp::fx::EffectsChain effects; // after the voices (OM p.28)
     dsp::fx::Clock lastFxClock;     // context the effects last saw
     dsp::fx::Factory fxFactory { dsp::fx::makeEffect }; // shipped algorithms
