@@ -19,7 +19,9 @@ struct SynthParams
 {
     OscParams osc1;
     OscParams osc2 { 0.0f, 0.0f, 0.5f, 0.5f, 0.0f };
-    bool osc1Sync = false;   // hard sync: Osc 1 (slave) reset by Osc 2 (master), OM p.19
+    bool osc1Sync = false;     // hard sync: Osc 1 (slave) reset by Osc 2 (master), OM p.19
+    bool osc2LowFreq = false;  // Osc 2 Low Freq (OM p.19): drops Osc 2 to LFO rates
+    bool osc2Keyboard = true;  // Osc 2 Keyboard (OM p.19): off = ignore notes, fixed base pitch
     /** Poly Mod (DOCUMENTED OM pp.36-37): per-voice sources Filter Env and Osc 2,
         each with a bipolar amount (-1..1), routed to shared on/off destinations.
         Full-scale depths per destination are INFERRED (see MODULATION_MODEL.md). */

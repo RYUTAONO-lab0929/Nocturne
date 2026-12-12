@@ -60,6 +60,8 @@ inline constexpr const char* lfoDestPw12 = "lfo_dest_pw12";
 inline constexpr const char* lfoDestAmp = "lfo_dest_amp";
 inline constexpr const char* lfoDestLpf = "lfo_dest_lpf";
 inline constexpr const char* lfoDestHpf = "lfo_dest_hpf";
+inline constexpr const char* osc2LowFreq = "osc2_low_freq";
+inline constexpr const char* osc2Keyboard = "osc2_keyboard";
 } // namespace pid
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
@@ -77,6 +79,6 @@ private:
     std::atomic<float> *sub, *noise, *cut, *res, *envAmt, *key, *hpCut, *hpRes;
     std::atomic<float> *fa, *fd, *fs, *fr, *aa, *ad, *as, *ar, *vol, *sync;
     std::atomic<float> *pmEnv, *pmOsc2, *pmFreq1, *pmShape1, *pmPw1, *pmLpf, *pmHpf, *slop, *vintage;
-    std::atomic<float> *lfoFreq, *lfoShape, *lfoAmt, *lfoF1, *lfoF2, *lfoPw, *lfoAmp, *lfoLpf, *lfoHpf;
+    std::atomic<float> *lfoFreq, *lfoShape, *lfoAmt, *lfoF1, *lfoF2, *lfoPw, *lfoAmp, *lfoLpf, *lfoHpf, *o2Low, *o2Key;
 };
 } // namespace nocturne

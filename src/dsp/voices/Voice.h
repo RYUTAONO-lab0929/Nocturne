@@ -35,6 +35,12 @@ public:
     static constexpr float kPolyModPwUnits = 0.45f;      // PW 1: +-0.45 duty cycle
     static constexpr double kPolyModFilterOctaves = 7.0; // LPF / HPF cutoff: +-7 octaves
 
+    // Osc 2 Low Freq / Keyboard off (OM p.19). Both values INFERRED (UNVERIFIED):
+    // Low Freq = 7 octaves down (A3 -> 1.72 Hz); Keyboard off = C4 as base note,
+    // with pitch bend still applied.
+    static constexpr double kOsc2LowFreqRatio = 1.0 / 128.0;
+    static constexpr double kOsc2KeyOffNote = 60.0;
+
     // LFO full-depth ranges (INFERRED, not documented; calibrate in M10).
     static constexpr double kLfoFreqOctaves = 1.0;   // Freq 1 / Freq 2: +-1 octave
     static constexpr float kLfoPwUnits = 0.45f;      // PW 1+2: +-0.45 duty cycle
@@ -134,7 +140,11 @@ public:
 
         const double baseNote = static_cast<double> (note) + p.pitchBendSemis;
         const double f1Base = midiToHz (baseNote + p.osc1.semitones + p.osc1.fineCents * 0.01);
-        const double f2Base = midiToHz (baseNote + p.osc2.semitones + p.osc2.fineCents * 0.01);
+        // Osc 2 Keyboard off: ignores the played note, sits at kOsc2KeyOffNote
+        // (+ bend, still modulatable). Low Freq: scaled by kOsc2LowFreqRatio (1/128).
+        const double osc2Note = (p.osc2Keyboard ? baseNote : kOsc2KeyOffNote + p.pitchBendSemis)
+                                + p.osc2.semitones + p.osc2.fineCents * 0.01;
+        const double f2Base = midiToHz (osc2Note) * (p.osc2LowFreq ? kOsc2LowFreqRatio : 1.0);
         const double keyOct = (note - 60) / 12.0 * p.lpfKeyTrack;
 
         for (int i = 0; i < n; ++i)

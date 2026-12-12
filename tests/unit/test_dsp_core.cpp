@@ -1433,3 +1433,112 @@ TEST_CASE ("Engine with LFO depth 0 renders exactly like the voices without an L
     }
     CHECK (same);
 }
+
+namespace
+{
+double osc2Frequency (int note, bool lowFreq, bool keyboard, float bend = 0.0f, double seconds = 0.5,
+                      float semis = 0.0f, float fine = 0.0f)
+{
+    Voice voice;
+    voice.prepare (48000.0, 0x1234u);
+    SynthParams p;
+    p.osc1.level = 0.0f;
+    p.osc2.level = 1.0f;
+    p.osc2LowFreq = lowFreq;
+    p.osc2Keyboard = keyboard;
+    p.osc2.semitones = semis;
+    p.osc2.fineCents = fine;
+    p.pitchBendSemis = bend;
+    p.lpfCutoffHz = 20000.0f;
+    p.hpfCutoffHz = 0.1f; // minimum (the SVF clamps at 5 Hz)
+    p.osc2.shape = 0.0f;  // triangle: survives the 5 Hz HPF with clean zero crossings
+                          // (a saw at < 1 Hz is reduced to ramps near zero)
+    p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.1f };
+    voice.start (note, 1.0f, 1);
+    std::vector<float> y ((size_t) (48000 * seconds), 0.0f);
+    voice.render (p, y.data(), (int) y.size());
+    const std::vector<float> w (y.begin() + (long) y.size() / 10, y.end());
+    return estimateFrequency (w, 48000.0);
+}
+} // namespace
+
+TEST_CASE ("Osc 2 Low Freq drops Osc 2 to sub-audio rates, still tracking the keyboard", "[osc2]")
+{
+    for (int note : { 45, 57, 69 })
+    {
+        const double normal = osc2Frequency (note, false, true);
+        const double low = osc2Frequency (note, true, true, 0.0f, 12.0);
+        INFO ("note " << note << " normal=" << normal << " low=" << low);
+        CHECK (std::abs (cents (normal, midiToHz (note))) < 1.0);
+        CHECK (std::abs (cents (low, midiToHz (note) / 128.0)) < 2.0);
+        CHECK (low < 20.0); // sub-audio
+    }
+}
+
+TEST_CASE ("Osc 2 Keyboard off holds Osc 2 at its base pitch for every note", "[osc2]")
+{
+    const double base = midiToHz (60.0);
+    for (int note : { 30, 57, 90 })
+    {
+        const double off = osc2Frequency (note, false, false);
+        INFO ("note " << note << " key-off freq=" << off);
+        CHECK (std::abs (cents (off, base)) < 1.0);
+    }
+    // Osc 2's own Freq / Fine set the fixed pitch: C4 + 7 st + 25 ct, for any note.
+    for (int note : { 30, 90 })
+    {
+        const double f = osc2Frequency (note, false, false, 0.0f, 0.5, 7.0f, 25.0f);
+        INFO ("note " << note << " key-off +7st +25ct freq=" << f);
+        CHECK (std::abs (cents (f, midiToHz (67.25))) < 1.0);
+    }
+    // Low Freq combined with Osc 2 tuning: (A3 + 12 st) / 128
+    CHECK (std::abs (cents (osc2Frequency (57, true, true, 0.0f, 12.0, 12.0f), midiToHz (69.0) / 128.0)) < 2.0);
+    // Bend still applies (INFERRED), and keyboard on still tracks.
+    CHECK (std::abs (cents (osc2Frequency (90, false, false, 2.0f), midiToHz (62.0))) < 1.0);
+    CHECK (std::abs (cents (osc2Frequency (90, false, true), midiToHz (90.0))) < 1.0);
+    // Osc 1 is unaffected by the Osc 2 switches.
+    Voice voice;
+    voice.prepare (48000.0, 0x1234u);
+    SynthParams p;
+    p.osc2.level = 0.0f;
+    p.osc1.level = 1.0f;
+    p.osc2Keyboard = false;
+    p.osc2LowFreq = true;
+    p.lpfCutoffHz = 20000.0f;
+    voice.start (69, 1.0f, 1);
+    std::vector<float> y (24000, 0.0f);
+    voice.render (p, y.data(), 24000);
+    CHECK (std::abs (cents (estimateFrequency (std::vector<float> (y.begin() + 2400, y.end()), 48000.0), 440.0)) < 1.0);
+}
+
+TEST_CASE ("Low Freq Osc 2 as a Poly Mod source gives slow vibrato on Osc 1", "[osc2][polymod]")
+{
+    // Osc 2 at LFO rate -> Freq 1: Osc 1 pitch swings slowly (DOCUMENTED use case, OM p.19).
+    Voice voice;
+    voice.prepare (48000.0, 0x1234u);
+    SynthParams p;
+    p.osc1.level = 1.0f;
+    p.osc2.level = 0.0f;
+    p.osc2.shape = 0.0f; // triangle
+    p.osc2LowFreq = true;
+    p.osc2Keyboard = false;
+    p.osc2.semitones = -12.0f; // C3/128 ~= 1.02 Hz
+    p.polyMod.osc2Amount = 0.05f; // +-0.2 octave
+    p.polyMod.toFreq1 = true;
+    p.lpfCutoffHz = 20000.0f;
+    voice.start (69, 1.0f, 1);
+    std::vector<float> y (96000, 0.0f);
+    voice.render (p, y.data(), 96000);
+    double lo = 1e9, hi = 0;
+    for (int w = 0; w < 40; ++w) // 50 ms windows over 2 s
+    {
+        const std::vector<float> seg (y.begin() + w * 2400, y.begin() + (w + 1) * 2400);
+        const double f = estimateFrequency (seg, 48000.0);
+        lo = std::min (lo, f);
+        hi = std::max (hi, f);
+    }
+    const double swing = cents (hi, lo);
+    INFO ("pitch swing over 2 s = " << swing << " cents (expected ~ 2 x 0.2 oct = 480)");
+    CHECK (swing > 350.0);
+    CHECK (swing < 520.0);
+}
