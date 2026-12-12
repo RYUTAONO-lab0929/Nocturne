@@ -180,3 +180,46 @@ TEST_CASE ("Filter order: both orders stay finite and bounded at the extremes", 
                 CHECK (peak < 4.0);
             }
 }
+
+TEST_CASE ("Filter order: a change during a note waits for the voice to be idle", "[filter-order]")
+{
+    // Switching resets the HPF and the control delays; done mid-note it would
+    // silence the voice for 47 samples. So, like the quality, it is deferred.
+    SynthParams p;
+    bandPass (p);
+    p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.02f };
+    Voice v, twin;
+    for (Voice* x : { &v, &twin })
+    {
+        x->prepare (48000.0, 0x1234u);
+        x->start (45, 1.0f, 1);
+    }
+    std::vector<float> a (2400, 0.0f), b (2400, 0.0f);
+    v.render (p, a.data(), 1200);
+    twin.render (p, b.data(), 1200);
+    v.setFilterOrder (Order::lpfThenHpf);  // mid-note: deferred
+    twin.setFilterOrder (Order::hpfThenLpf); // the order it has: nothing to do
+    CHECK (v.getFilterOrder() == Order::hpfThenLpf);
+    v.render (p, a.data() + 1200, 1200);
+    twin.render (p, b.data() + 1200, 1200);
+    CHECK (maxDiff (a, b) == 0.0); // no gap, no change
+    // Release; once idle the request applies. The twin switches only then:
+    // the next notes must match exactly.
+    v.release();
+    twin.release();
+    std::vector<float> tail (9600, 0.0f), tail2 (9600, 0.0f);
+    v.render (p, tail.data(), 9600);
+    twin.render (p, tail2.data(), 9600);
+    REQUIRE (! v.isActive());
+    REQUIRE (! twin.isActive());
+    v.render (p, tail.data(), 1); // an idle render applies the request
+    twin.render (p, tail2.data(), 1);
+    CHECK (v.getFilterOrder() == Order::lpfThenHpf);
+    twin.setFilterOrder (Order::lpfThenHpf);
+    std::vector<float> c (4800, 0.0f), d (4800, 0.0f);
+    v.start (45, 1.0f, 2);
+    twin.start (45, 1.0f, 2);
+    v.render (p, c.data(), 4800);
+    twin.render (p, d.data(), 4800);
+    CHECK (maxDiff (c, d) == 0.0);
+}

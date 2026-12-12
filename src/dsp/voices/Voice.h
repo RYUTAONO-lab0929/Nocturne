@@ -56,13 +56,17 @@ public:
     enum class FilterOrder { hpfThenLpf, lpfThenHpf };
     static constexpr FilterOrder kDefaultFilterOrder = FilterOrder::hpfThenLpf;
 
-    /** Takes effect at once; call it before prepare() or while the voice is idle
-        (it resets the HPF and re-primes the control delays). */
+    /** Like the quality, the order reaches a voice only while it is idle: set
+        during a note it waits for the voice to go idle or for the next note
+        from idle (switching resets the HPF and re-primes the control delays,
+        which would silence a sounding note for 47 samples). */
     void setFilterOrder (FilterOrder o) noexcept
     {
-        filterOrder = o;
-        configureFilterOrder();
+        requestedOrder = o;
+        if (! isActive())
+            applyFilterOrder();
     }
+    /** The order in use (a request made during a note shows after it). */
     FilterOrder getFilterOrder() const noexcept { return filterOrder; }
 
     void prepare (double sr, uint32_t seed) noexcept
@@ -112,6 +116,7 @@ public:
         if (! isActive())
         {
             applyQuality(); // a quality change reaches a voice only while it is idle
+            applyFilterOrder(); // so does an order change
             // An idle voice still holds the LPF resampler's history of its
             // last note (the amp envelope comes after the filter): clear it so
             // the new note does not start with ~1 ms of the old one. A steal of
@@ -154,6 +159,7 @@ public:
         if (! isActive())
         {
             applyQuality();
+            applyFilterOrder();
             for (auto& s : smooth)
                 s.snap (s.getTarget());
             return;
@@ -408,6 +414,14 @@ private:
     /** Before the LPF the HPF runs at the LPF core's rate with the LPF's
         control delay (23 + 0.5); after it, at the base rate with the full
         latency (47). */
+    void applyFilterOrder() noexcept
+    {
+        if (requestedOrder == filterOrder)
+            return;
+        filterOrder = requestedOrder;
+        configureFilterOrder();
+    }
+
     void configureFilterOrder() noexcept
     {
         const bool first = hpfFirst();
@@ -525,7 +539,7 @@ private:
     ControlDelay<LpControl, kLpfCoreDelay> lpCtl;
     LpControl lpCtlPrev;
     HpControl hpCtlPrev;
-    FilterOrder filterOrder = kDefaultFilterOrder;
+    FilterOrder filterOrder = kDefaultFilterOrder, requestedOrder = kDefaultFilterOrder;
     ControlDelay<HpControl, kLpfDelay> hpCtl;
     ControlDelay<float, kLpfDelay> gainCtl;
     bool controlsPrimed = false;

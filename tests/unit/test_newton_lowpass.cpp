@@ -453,6 +453,8 @@ TEST_CASE ("Voice: LPF and HPF cutoff modulation act on the audio they were comp
     {
         // Before the LPF the HPF's controls are delayed 23.5 samples (to the
         // LPF core's input), after it 47: either way the output changes at 47.
+        // Onsets pinned to the sample (simulated): 1 sample late moves a fast
+        // HPF sweep by about -24 dB (PR #144 review).
         for (const auto order : { Voice::FilterOrder::hpfThenLpf, Voice::FilterOrder::lpfThenHpf })
         {
             const auto y = renderFilterStep (false, 1250.0, order);
@@ -465,8 +467,9 @@ TEST_CASE ("Voice: LPF and HPF cutoff modulation act on the audio they were comp
                     onset = k - 2000;
             CAPTURE ((int) order, closed, open, onset);
             CHECK (closed < 0.1 * open);
-            CHECK (onset >= d);      // not before the audio it was computed for ...
-            CHECK (onset <= d + 3);  // ... and not later either
+            // H1 shows 1 sample later at this threshold (the HPF's first effect
+            // passes the LPF core before it reaches 1e-3; at 1e-5 both are 47).
+            CHECK (onset == (order == Voice::FilterOrder::hpfThenLpf ? d + 1 : d));
         }
     }
 }
