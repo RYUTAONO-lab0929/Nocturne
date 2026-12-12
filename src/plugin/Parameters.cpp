@@ -83,6 +83,23 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     // Vintage mode is a global setting on the hardware (ADD p.5; storage UNVERIFIED).
     // Here it is saved with the plug-in state like every other parameter.
     addBool (pid::vintageMode, "Vintage Mode");
+
+    // LFO (NOC-MOD-LFO-001). Rate range INFERRED (0.05-500 Hz); clock sync later (NOC-CLOCK-001).
+    {
+        NormalisableRange<float> rate (0.05f, 500.0f);
+        rate.setSkewForCentre (2.0f);
+        layout.add (makeFloat (pid::lfoFreq, "LFO Frequency", rate, 2.0f, "Hz"));
+        layout.add (std::make_unique<juce::AudioParameterChoice> (
+            juce::ParameterID { pid::lfoShape, kVersion }, "LFO Shape",
+            juce::StringArray { "Triangle", "Sawtooth", "Reverse Sawtooth", "Square", "Random" }, 0));
+        layout.add (makeFloat (pid::lfoInitialAmt, "LFO Initial Amount", NormalisableRange<float> (0.0f, 1.0f), 0.0f));
+        addBool (pid::lfoDestFreq1, "LFO Dest Freq 1");
+        addBool (pid::lfoDestFreq2, "LFO Dest Freq 2");
+        addBool (pid::lfoDestPw12, "LFO Dest PW 1+2");
+        addBool (pid::lfoDestAmp, "LFO Dest Amp");
+        addBool (pid::lfoDestLpf, "LFO Dest LP Filter");
+        addBool (pid::lfoDestHpf, "LFO Dest HP Filter");
+    }
     return layout;
 }
 
@@ -96,7 +113,10 @@ ParameterSnapshot::ParameterSnapshot (juce::AudioProcessorValueTreeState& s)
       as (raw (s, pid::aenvS)), ar (raw (s, pid::aenvR)), vol (raw (s, pid::masterVolume)),
       sync (raw (s, pid::osc1Sync)), pmEnv (raw (s, pid::pmFenvAmt)), pmOsc2 (raw (s, pid::pmOsc2Amt)),
       pmFreq1 (raw (s, pid::pmDestFreq1)), pmShape1 (raw (s, pid::pmDestShape1)), pmPw1 (raw (s, pid::pmDestPw1)),
-      pmLpf (raw (s, pid::pmDestLpf)), pmHpf (raw (s, pid::pmDestHpf)), slop (raw (s, pid::slop)), vintage (raw (s, pid::vintageMode))
+      pmLpf (raw (s, pid::pmDestLpf)), pmHpf (raw (s, pid::pmDestHpf)), slop (raw (s, pid::slop)), vintage (raw (s, pid::vintageMode)),
+      lfoFreq (raw (s, pid::lfoFreq)), lfoShape (raw (s, pid::lfoShape)), lfoAmt (raw (s, pid::lfoInitialAmt)),
+      lfoF1 (raw (s, pid::lfoDestFreq1)), lfoF2 (raw (s, pid::lfoDestFreq2)), lfoPw (raw (s, pid::lfoDestPw12)),
+      lfoAmp (raw (s, pid::lfoDestAmp)), lfoLpf (raw (s, pid::lfoDestLpf)), lfoHpf (raw (s, pid::lfoDestHpf))
 {
 }
 
@@ -129,6 +149,15 @@ dsp::SynthParams ParameterSnapshot::read (float pitchBendSemis) const noexcept
     p.polyMod.toHpf = pmHpf->load() >= 0.5f;
     p.slop = slop->load();
     p.vintage = vintage->load() >= 0.5f;
+    p.lfo.rateHz = lfoFreq->load();
+    p.lfo.shape = static_cast<int> (lfoShape->load() + 0.5f);
+    p.lfo.initialAmount = lfoAmt->load();
+    p.lfo.toFreq1 = lfoF1->load() >= 0.5f;
+    p.lfo.toFreq2 = lfoF2->load() >= 0.5f;
+    p.lfo.toPw12 = lfoPw->load() >= 0.5f;
+    p.lfo.toAmp = lfoAmp->load() >= 0.5f;
+    p.lfo.toLpf = lfoLpf->load() >= 0.5f;
+    p.lfo.toHpf = lfoHpf->load() >= 0.5f;
     p.pitchBendSemis = pitchBendSemis;
     return p;
 }

@@ -51,6 +51,15 @@ inline constexpr const char* pmDestLpf = "polymod_dest_lpf";
 inline constexpr const char* pmDestHpf = "polymod_dest_hpf";
 inline constexpr const char* slop = "slop";
 inline constexpr const char* vintageMode = "vintage_mode";
+inline constexpr const char* lfoFreq = "lfo_freq";
+inline constexpr const char* lfoShape = "lfo_shape";
+inline constexpr const char* lfoInitialAmt = "lfo_initial_amt";
+inline constexpr const char* lfoDestFreq1 = "lfo_dest_freq1";
+inline constexpr const char* lfoDestFreq2 = "lfo_dest_freq2";
+inline constexpr const char* lfoDestPw12 = "lfo_dest_pw12";
+inline constexpr const char* lfoDestAmp = "lfo_dest_amp";
+inline constexpr const char* lfoDestLpf = "lfo_dest_lpf";
+inline constexpr const char* lfoDestHpf = "lfo_dest_hpf";
 } // namespace pid
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
@@ -68,5 +77,6 @@ private:
     std::atomic<float> *sub, *noise, *cut, *res, *envAmt, *key, *hpCut, *hpRes;
     std::atomic<float> *fa, *fd, *fs, *fr, *aa, *ad, *as, *ar, *vol, *sync;
     std::atomic<float> *pmEnv, *pmOsc2, *pmFreq1, *pmShape1, *pmPw1, *pmLpf, *pmHpf, *slop, *vintage;
+    std::atomic<float> *lfoFreq, *lfoShape, *lfoAmt, *lfoF1, *lfoF2, *lfoPw, *lfoAmp, *lfoLpf, *lfoHpf;
 };
 } // namespace nocturne

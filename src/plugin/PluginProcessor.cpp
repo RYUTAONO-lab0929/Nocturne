@@ -37,6 +37,8 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m) noexcept
         engine.allSoundOff();
     else if (m.isPitchWheel())
         pitchBendSemis = static_cast<float> ((m.getPitchWheelValue() - 8192) / 8192.0 * pitchBendRange);
+    else if (m.isController() && m.getControllerNumber() == 1) // mod wheel -> LFO depth (OM p.58)
+        engine.setModWheel (static_cast<float> (m.getControllerValue()) / 127.0f);
 }
 
 void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)

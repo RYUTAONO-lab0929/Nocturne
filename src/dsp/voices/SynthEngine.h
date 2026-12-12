@@ -1,9 +1,11 @@
 // Nocturne engine — 6-voice polyphonic engine, JUCE-free.
 #pragma once
 
+#include <algorithm>
 #include <array>
 
 #include "Voice.h"
+#include "../modulation/Lfo.h"
 
 namespace nocturne::dsp
 {
@@ -19,6 +21,9 @@ public:
         for (int v = 0; v < kNumVoices; ++v)
             voices[(size_t) v].prepare (sr, 0x1234u + 7919u * (uint32_t) v);
         volume.reset (sr, 0.02, params.masterVolume);
+        lfo.prepare (sr, 0xC0FFEEu);
+        lfoDepth.reset (sr, 0.005 / 4.6, lfoDepthTarget());
+        depthPrimed = false;
         clock = 0;
         sustainDown = false;
         sustained.fill (false);
@@ -28,6 +33,10 @@ public:
     {
         params = p;
         volume.setTarget (p.masterVolume);
+        lfoDepth.setTarget (lfoDepthTarget());
+        if (! depthPrimed) // first parameters after prepare(): start at the target, no 5 ms fade-in
+            lfoDepth.snap (lfoDepthTarget());
+        depthPrimed = true;
     }
     const SynthParams& getParams() const noexcept { return params; }
 
@@ -38,6 +47,13 @@ public:
             noteOff (note);
             return;
         }
+        // Key reset: the LFO cycle restarts unless other notes are held (OM p.35).
+        // INFERRED: notes kept by the sustain pedal count as held (gate still on).
+        bool anyHeld = false;
+        for (auto& voice : voices)
+            anyHeld = anyHeld || voice.isGateOn();
+        if (! anyHeld)
+            lfo.reset();
         const int v = pickVoice (note);
         sustained[(size_t) v] = false;
         voices[(size_t) v].start (note, velocity, ++clock);
@@ -56,6 +72,13 @@ public:
                     voice.release();
             }
         }
+    }
+
+    /** Mod wheel 0..1 adds LFO depth to the selected destinations (OM p.58). */
+    void setModWheel (float amount) noexcept
+    {
+        modWheel = clamp (amount, 0.0f, 1.0f);
+        lfoDepth.setTarget (lfoDepthTarget());
     }
 
     void setSustain (bool down) noexcept
@@ -93,14 +116,50 @@ public:
         return c;
     }
     const Voice& getVoice (int i) const noexcept { return voices[(size_t) i]; }
+    double getLfoPhase() const noexcept { return lfo.getPhase(); }
 
     /** Renders mono-summed voices into L and R (overwrites). n <= maxBlockSize is not required. */
     void render (float* left, float* right, int n) noexcept
     {
         for (int i = 0; i < n; ++i)
             left[i] = 0.0f;
-        for (auto& v : voices)
-            v.render (params, left, n);
+        // The LFO always runs, so its phase is continuous. While the depth is
+        // exactly 0 for the whole block (the common case), voices render the
+        // block in one call, exactly as without an LFO; otherwise they render in
+        // 64-sample chunks reading a per-sample LFO array.
+        const auto shape = static_cast<Lfo::Shape> (std::clamp (params.lfo.shape, 0, 4));
+        const bool bipolar = Lfo::isBipolar (shape);
+        if (lfoDepth.getTarget() <= kDepthOff && lfoDepth.value() <= kDepthOff)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                lfo.process (shape, params.lfo.rateHz);
+                lfoDepth.next();
+            }
+            for (auto& v : voices)
+                v.render (params, left, n);
+        }
+        else
+        {
+            for (int start = 0; start < n; start += kLfoChunk)
+            {
+                const int len = std::min (kLfoChunk, n - start);
+                bool active = false;
+                for (int i = 0; i < len; ++i)
+                {
+                    const float raw = lfo.process (shape, params.lfo.rateHz);
+                    const float dRaw = lfoDepth.next();
+                    const float d = dRaw > kDepthOff ? dRaw : 0.0f; // smoother never reaches 0 exactly
+                    active = active || d > 0.0f;
+                    lfoValue[(size_t) i] = raw * d;
+                    const float uni = bipolar ? 0.5f * (raw + 1.0f) : raw;
+                    lfoAmp[(size_t) i] = 1.0f - d * (1.0f - uni);
+                }
+                const LfoBlock block = active ? LfoBlock { lfoValue.data(), lfoAmp.data() } : LfoBlock {};
+                for (auto& v : voices)
+                    v.render (params, left + start, len, block);
+            }
+        }
         for (int i = 0; i < n; ++i)
         {
             const float s = sanitize (left[i] * volume.next());
@@ -138,8 +197,18 @@ private:
         return best;
     }
 
+    /** Depth = initial amount + mod wheel, clamped (combination law INFERRED). */
+    float lfoDepthTarget() const noexcept { return clamp (params.lfo.initialAmount + modWheel, 0.0f, 1.0f); }
+
+    static constexpr int kLfoChunk = 64;
+    static constexpr float kDepthOff = 1.0e-5f;
     double sampleRate = 48000.0;
     int maxBlock = 512;
+    Lfo lfo;
+    Smoother lfoDepth;
+    float modWheel = 0.0f;
+    bool depthPrimed = false;
+    std::array<float, kLfoChunk> lfoValue {}, lfoAmp {};
     std::array<Voice, kNumVoices> voices;
     std::array<bool, kNumVoices> sustained {};
     SynthParams params;
