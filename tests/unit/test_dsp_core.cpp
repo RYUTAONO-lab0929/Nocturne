@@ -1436,7 +1436,8 @@ TEST_CASE ("Engine with LFO depth 0 renders exactly like the voices without an L
 
 namespace
 {
-double osc2Frequency (int note, bool lowFreq, bool keyboard, float bend = 0.0f, double seconds = 0.5)
+double osc2Frequency (int note, bool lowFreq, bool keyboard, float bend = 0.0f, double seconds = 0.5,
+                      float semis = 0.0f, float fine = 0.0f)
 {
     Voice voice;
     voice.prepare (48000.0, 0x1234u);
@@ -1445,6 +1446,8 @@ double osc2Frequency (int note, bool lowFreq, bool keyboard, float bend = 0.0f, 
     p.osc2.level = 1.0f;
     p.osc2LowFreq = lowFreq;
     p.osc2Keyboard = keyboard;
+    p.osc2.semitones = semis;
+    p.osc2.fineCents = fine;
     p.pitchBendSemis = bend;
     p.lpfCutoffHz = 20000.0f;
     p.hpfCutoffHz = 0.1f; // minimum (the SVF clamps at 5 Hz)
@@ -1481,6 +1484,15 @@ TEST_CASE ("Osc 2 Keyboard off holds Osc 2 at its base pitch for every note", "[
         INFO ("note " << note << " key-off freq=" << off);
         CHECK (std::abs (cents (off, base)) < 1.0);
     }
+    // Osc 2's own Freq / Fine set the fixed pitch: C4 + 7 st + 25 ct, for any note.
+    for (int note : { 30, 90 })
+    {
+        const double f = osc2Frequency (note, false, false, 0.0f, 0.5, 7.0f, 25.0f);
+        INFO ("note " << note << " key-off +7st +25ct freq=" << f);
+        CHECK (std::abs (cents (f, midiToHz (67.25))) < 1.0);
+    }
+    // Low Freq combined with Osc 2 tuning: (A3 + 12 st) / 128
+    CHECK (std::abs (cents (osc2Frequency (57, true, true, 0.0f, 12.0, 12.0f), midiToHz (69.0) / 128.0)) < 2.0);
     // Bend still applies (INFERRED), and keyboard on still tracks.
     CHECK (std::abs (cents (osc2Frequency (90, false, false, 2.0f), midiToHz (62.0))) < 1.0);
     CHECK (std::abs (cents (osc2Frequency (90, false, true), midiToHz (90.0))) < 1.0);

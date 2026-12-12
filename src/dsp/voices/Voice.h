@@ -141,7 +141,7 @@ public:
         const double baseNote = static_cast<double> (note) + p.pitchBendSemis;
         const double f1Base = midiToHz (baseNote + p.osc1.semitones + p.osc1.fineCents * 0.01);
         // Osc 2 Keyboard off: ignores the played note, sits at kOsc2KeyOffNote
-        // (+ bend, still modulatable). Low Freq: shifted kOsc2LowFreqOctaves down.
+        // (+ bend, still modulatable). Low Freq: scaled by kOsc2LowFreqRatio (1/128).
         const double osc2Note = (p.osc2Keyboard ? baseNote : kOsc2KeyOffNote + p.pitchBendSemis)
                                 + p.osc2.semitones + p.osc2.fineCents * 0.01;
         const double f2Base = midiToHz (osc2Note) * (p.osc2LowFreq ? kOsc2LowFreqRatio : 1.0);
