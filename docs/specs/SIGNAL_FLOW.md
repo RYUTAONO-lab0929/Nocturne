@@ -102,7 +102,7 @@ Evidence tags per `docs/research/REFERENCES.md`. `[D]` = DOCUMENTED, `[I]` = INF
         v
  Master Volume (global, not programmable) [D p.15] --> L/R out, headphones [D p.12]
    (Nocturne: dsp::MasterVolume after the effects, then dsp::OutputStage; #150)
- Global Stereo/Mono [D p.17]
+ Global Stereo/Mono [D p.17]   (Nocturne: stereo_mono; Mono centres the voices, effects stay stereo [U-OUT-4])
 ```
 
 Notes:
