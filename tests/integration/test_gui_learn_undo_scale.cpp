@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 #include <vector>
 
 #include "gui/GoldKnob.h"
@@ -634,6 +635,20 @@ TEST_CASE ("Resize: fixed aspect ratio, 75-200 %, the panel layout unchanged", "
     }
     editor->setBoundsConstrained ({ 0, 0, 1700, 1270 });
     CHECK (editor->getScale() == 1.25f);
+
+    // A size set past the constrainer (off the ratio): the panel scales to fit
+    // the smaller side, undistorted, and stays inside the editor.
+    for (auto [w, h, expected] : { std::tuple { 3000, 1016, 1.0f }, std::tuple { 1360, 3000, 1.0f },
+                                   std::tuple { 2040, 1100, 1100.0f / 1016.0f } })
+    {
+        INFO ("setSize " << w << " x " << h);
+        editor->setSize (w, h);
+        CHECK (std::abs (editor->getScale() - expected) < 1.0e-6f);
+        CHECK (panel.getTransform().mat00 == panel.getTransform().mat11);
+        const auto covered = editor->getLocalArea (&panel, panel.getLocalBounds().toFloat());
+        CHECK (covered.getRight() <= (float) w + 0.01f);
+        CHECK (covered.getBottom() <= (float) h + 0.01f);
+    }
 }
 
 TEST_CASE ("Resize: the size is saved with the state and restored", "[gui][scale][state]")
