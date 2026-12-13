@@ -1,0 +1,96 @@
+// Nocturne — lock-free hand-over of the sequence between the message thread
+// and the audio thread (NOC-SEQ-002, #49). JUCE-free, allocation-free.
+//
+// The sequence (64 steps x 6 notes) is program data, not automatable
+// parameters, so it cannot ride on the parameter atomics. Two single-producer
+// single-consumer triple buffers carry whole copies:
+//   toAudio    state / preset loads (message side writes, audio thread reads
+//              at the start of a block);
+//   fromAudio  sequences changed by recording (audio thread writes after a
+//              block, message side reads for saving).
+// Neither side ever waits for the other or allocates. Each copy carries the
+// epoch of the load it is based on, so a recording made before a load cannot
+// overwrite the loaded sequence on the message side.
+//
+// Writers of toAudio must be serialised by the caller (the processor holds a
+// mutex on the message side; the audio thread never takes it).
+#pragma once
+
+#include <array>
+#include <atomic>
+#include <cstdint>
+
+#include "Sequencer.h"
+
+namespace nocturne::dsp
+{
+/** Classic triple buffer: the writer fills its own slot and swaps it into the
+    middle; the reader swaps the middle out when it holds something new. One
+    writer thread and one reader thread at a time. */
+template <typename T>
+class TripleBuffer
+{
+public:
+    /** Writer: fill writeSlot(), then publish(). */
+    T& writeSlot() noexcept { return slots[(size_t) writeIndex]; }
+    void publish() noexcept
+    {
+        writeIndex = static_cast<std::uint8_t> (middle.exchange (static_cast<std::uint8_t> (writeIndex | kFresh),
+                                                                 std::memory_order_acq_rel)
+                                                & kIndexMask);
+    }
+
+    /** Reader: true when a newer value was published; it is then in readSlot(). */
+    bool acquire() noexcept
+    {
+        if ((middle.load (std::memory_order_relaxed) & kFresh) == 0)
+            return false;
+        readIndex = static_cast<std::uint8_t> (middle.exchange (readIndex, std::memory_order_acq_rel) & kIndexMask);
+        return true;
+    }
+    const T& readSlot() const noexcept { return slots[(size_t) readIndex]; }
+
+private:
+    static constexpr std::uint8_t kFresh = 0x4, kIndexMask = 0x3;
+    std::array<T, 3> slots {};
+    std::atomic<std::uint8_t> middle { 1 };
+    std::uint8_t writeIndex = 0; // writer only
+    std::uint8_t readIndex = 2;  // reader only
+    static_assert (std::atomic<std::uint8_t>::is_always_lock_free);
+};
+
+struct SeqSlot
+{
+    SeqPattern pattern;
+    std::uint32_t epoch = 0;
+};
+
+class SequenceExchange
+{
+public:
+    // Message side (serialised by the caller).
+    void post (const SeqPattern& p, std::uint32_t epoch) noexcept
+    {
+        auto& s = toAudio.writeSlot();
+        s.pattern = p;
+        s.epoch = epoch;
+        toAudio.publish();
+    }
+    /** Newest recorded sequence, if any since the last call. */
+    const SeqSlot* collect() noexcept { return fromAudio.acquire() ? &fromAudio.readSlot() : nullptr; }
+
+    // Audio thread.
+    /** Newest loaded sequence, if any since the last call. */
+    const SeqSlot* receive() noexcept { return toAudio.acquire() ? &toAudio.readSlot() : nullptr; }
+    void publish (const SeqPattern& p, std::uint32_t epoch) noexcept
+    {
+        auto& s = fromAudio.writeSlot();
+        s.pattern = p;
+        s.epoch = epoch;
+        fromAudio.publish();
+    }
+
+private:
+    TripleBuffer<SeqSlot> toAudio, fromAudio;
+};
+} // namespace nocturne::dsp

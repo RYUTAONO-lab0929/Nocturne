@@ -13,6 +13,7 @@
 #include "../core/DspMath.h"
 #include "../effects/EffectsChain.h"
 #include "../sequencing/Arpeggiator.h"
+#include "../sequencing/Sequencer.h"
 #include "../voices/SynthParams.h"
 
 namespace nocturne::dsp::hw
@@ -169,6 +170,13 @@ struct HardwareValues
     float arpOctaves = 0.0f;
     float clockValue = 6.0f;
     bool hold = false;
+    // NOC-SEQ-002 (#49): sequencer Play (NRPN 168, stored with the program; off
+    // by default) and the Record / Rest-Tie / Step Back actions (never stored).
+    // Read by toSeqSettings, not toSynthParams.
+    bool seqOn = false;
+    bool seqRecord = false;
+    bool seqRestTie = false;
+    bool seqStepBack = false;
 };
 
 /** Glide Rate 0-127 -> seconds (INFERRED, U-GLD-1): 0 = instant, otherwise
@@ -215,6 +223,20 @@ inline ArpSettings toArpSettings (const HardwareValues& h) noexcept
     a.clockValue = index (h.clockValue, kArpClockValueCount - 1, 6);
     a.hold = h.hold;
     return a;
+}
+
+/** Hardware units -> sequencer settings (NOC-SEQ-002): the clock value is
+    the arpeggiator's (shared, OM p.46); Unison makes keys transpose (OM p.43). */
+inline SeqSettings toSeqSettings (const HardwareValues& h) noexcept
+{
+    SeqSettings s;
+    s.play = h.seqOn;
+    s.record = h.seqRecord;
+    s.restTie = h.seqRestTie;
+    s.stepBack = h.seqStepBack;
+    s.unison = h.unisonOn;
+    s.clockValue = toArpSettings (h).clockValue;
+    return s;
 }
 
 /** Hardware units -> engine parameters. */

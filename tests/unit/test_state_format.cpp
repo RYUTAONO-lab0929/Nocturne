@@ -47,7 +47,7 @@ TEST_CASE ("Schema: unique well-formed IDs, sane ranges, defaults from HardwareV
             for (int c = 0; c <= (int) p.max; ++c)
                 CHECK (p.choices[c] != nullptr);
     }
-    CHECK (kParamCount == 99); // 48 original, + lfo_sync, + 11 effects IDs, + 3 VCA-001 IDs, + osc_quality, + 3 HPF IDs, + distortion, + 8 MOD-EXP IDs, + 3 glide IDs, + pan_spread, + 2 unison IDs, + key_mode, + stereo_mono, + vel_curve, at_curve, + 7 chord memory IDs, + chord_learn, + 5 arpeggiator IDs (all appended)
+    CHECK (kParamCount == 103); // 48 original, + lfo_sync, + 11 effects IDs, + 3 VCA-001 IDs, + osc_quality, + 3 HPF IDs, + distortion, + 8 MOD-EXP IDs, + 3 glide IDs, + pan_spread, + 2 unison IDs, + key_mode, + stereo_mono, + vel_curve, at_curve, + 7 chord memory IDs, + chord_learn, + 5 arpeggiator IDs, + 4 sequencer IDs (all appended)
     CHECK (std::string (kParams[48].id) == "lfo_sync"); // earlier IDs keep their positions
     CHECK (std::string (kParams[49].id) == "fx_on");
     CHECK (std::string (kParams[59].id) == "fx_b_sync");
@@ -87,7 +87,22 @@ TEST_CASE ("Schema: unique well-formed IDs, sane ranges, defaults from HardwareV
         for (int i = 0; i < 5; ++i)
             CHECK (std::string (kParams[94 + i].id) == arp[i]);
     }
-    CHECK (std::string (kParams[kParamCount - 1].id) == "hold"); // new IDs only at the end
+    {
+        const char* seq[] = { "seq_on", "seq_record", "seq_rest_tie", "seq_step_back" };
+        for (int i = 0; i < 4; ++i)
+            CHECK (std::string (kParams[99 + i].id) == seq[i]);
+    }
+    CHECK (std::string (kParams[kParamCount - 1].id) == "seq_step_back"); // new IDs only at the end
+    CHECK (defaultValue (*indexOf (pid::seqOn)) == 0.0f); // off: old states keep their sound
+    CHECK (kParams[*indexOf (pid::seqOn)].automatable);
+    for (const char* id : { pid::seqRecord, pid::seqRestTie, pid::seqStepBack, pid::chordLearn })
+    {
+        INFO (id);
+        CHECK (defaultValue (*indexOf (id)) == 0.0f);
+        CHECK_FALSE (kParams[*indexOf (id)].automatable); // actions, not sound
+        CHECK (isActionParam (*indexOf (id)));
+    }
+    CHECK_FALSE (isActionParam (*indexOf (pid::seqOn)));
     CHECK (defaultValue (*indexOf (pid::arpOn)) == 0.0f); // off: old states keep their sound
     CHECK (defaultValue (*indexOf (pid::hold)) == 0.0f);
     CHECK (defaultValue (*indexOf (pid::chordSize)) == 0.0f); // no chord: old Chord-mode states keep their sound
@@ -336,11 +351,11 @@ TEST_CASE ("Malformed preset files are rejected", "[state]")
         { "empty", "" },
         { "only newlines", "\n\n\n" },
         { "wrong magic", withLine (good, "NOCTURNE-PRESET", "NOCTURNE-PATCH") },
-        { "no version", withLine (good, "NOCTURNE-PRESET 2", "NOCTURNE-PRESET") },
-        { "version 0", withLine (good, "NOCTURNE-PRESET 2", "NOCTURNE-PRESET 0") },
-        { "newer version", withLine (good, "NOCTURNE-PRESET 2", "NOCTURNE-PRESET 3") },
-        { "version text", withLine (good, "NOCTURNE-PRESET 2", "NOCTURNE-PRESET two") },
-        { "version negative", withLine (good, "NOCTURNE-PRESET 2", "NOCTURNE-PRESET -2") },
+        { "no version", withLine (good, "NOCTURNE-PRESET 3", "NOCTURNE-PRESET") },
+        { "version 0", withLine (good, "NOCTURNE-PRESET 3", "NOCTURNE-PRESET 0") },
+        { "newer version", withLine (good, "NOCTURNE-PRESET 3", "NOCTURNE-PRESET 4") },
+        { "version text", withLine (good, "NOCTURNE-PRESET 3", "NOCTURNE-PRESET two") },
+        { "version negative", withLine (good, "NOCTURNE-PRESET 3", "NOCTURNE-PRESET -2") },
         { "missing name", withLine (good, "name Night Mist\n", "") },
         { "two names", withLine (good, "name Night Mist\n", "name A\nname B\n") },
         { "control char in name", withLine (good, "Night Mist", std::string ("Night\x01Mist")) },
@@ -374,7 +389,7 @@ TEST_CASE ("Malformed preset files are rejected", "[state]")
         CHECK_FALSE (r.error.empty());
     }
     // Line limit boundary: exactly kMaxLines lines load, one more is rejected.
-    std::string many = "NOCTURNE-PRESET 2\nname x\n";
+    std::string many = "NOCTURNE-PRESET 2\nname x\n"; // version 2: no sequence lines
     for (std::size_t i = 2; i < kMaxLines; ++i)
         many += "u" + std::to_string (i) + " 1\n";
     CHECK (parsePresetText (many).ok);
