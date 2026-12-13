@@ -9,6 +9,8 @@
 // --quality: oscillator quality (0 Eco, the default here; 1 Normal; 2 High).
 // --fx-a/--fx-b: off bbd ddl chorus phaser1 phaser2 phaser3 ringmod flanger1 flanger2
 //                (B also hall room plate spring); defaults chorus / hall. full/unison only.
+// --fx-a/--fx-b/--dist are rejected for typical/worst (engine-only scenarios).
+// Each JSON row records the 1-minute load average after it ran (load_avg_1m).
 // --suite: run a fixed matrix (scenarios x quality, then every effect type) at the
 //          given rate/block; --json then writes one JSON array.
 #include <cerrno>
@@ -70,7 +72,7 @@ void printResult (const Result& r)
                  100 * r.cpu.max / b, 100 * r.wall.p99 / b, 100 * r.wall.max / b);
 }
 
-void writeJson (FILE* f, const Result& r)
+void writeJson (FILE* f, const Result& r, double load)
 {
     const auto& c = r.config;
     const bool chain = c.scenario == Scenario::full || c.scenario == Scenario::unison;
@@ -80,11 +82,11 @@ void writeJson (FILE* f, const Result& r)
                   "\"fx_a\":\"%s\",\"fx_b\":\"%s\",\"distortion\":%.3f,\"blocks\":%d,\"budget_us\":%.3f,"
                   "\"mean_us\":%.3f,\"p50_us\":%.3f,\"p99_us\":%.3f,\"max_us\":%.3f,\"p99_fraction\":%.5f,"
                   "\"cpu_mean_us\":%.3f,\"cpu_p50_us\":%.3f,\"cpu_p99_us\":%.3f,\"cpu_max_us\":%.3f,"
-                  "\"cpu_mean_fraction\":%.5f,\"cpu_p99_fraction\":%.5f,\"cpu_max_fraction\":%.5f}",
+                  "\"cpu_mean_fraction\":%.5f,\"cpu_p99_fraction\":%.5f,\"cpu_max_fraction\":%.5f,\"load_avg_1m\":%.2f}",
                   c.sampleRate, c.block, nocturne::bench::scenarioName (c.scenario), c.quality,
                   chain ? nocturne::bench::fxName (c.fxA) : "off", chain ? nocturne::bench::fxName (c.fxB) : "off",
                   chain ? c.distortion : 0.0, r.blocks, b, r.wall.mean, r.wall.p50, r.wall.p99, r.wall.max, r.wall.p99 / b,
-                  r.cpu.mean, r.cpu.p50, r.cpu.p99, r.cpu.max, r.cpu.mean / b, r.cpu.p99 / b, r.cpu.max / b);
+                  r.cpu.mean, r.cpu.p50, r.cpu.p99, r.cpu.max, r.cpu.mean / b, r.cpu.p99 / b, r.cpu.max / b, load);
 }
 
 /** Fixed matrix for --suite: every scenario at every quality, then every effect
@@ -131,6 +133,7 @@ int main (int argc, char** argv)
     cfg.scenario = Scenario::worst; // historical default
     double blockD = 128.0, seconds = 20.0;
     bool runSuite = false;
+    bool chainOptions = false; // --fx-a / --fx-b / --dist given
     const char* jsonPath = nullptr;
     int positional = 0;
     for (int i = 1; i < argc; ++i)
@@ -161,11 +164,13 @@ int main (int argc, char** argv)
             if (! hasNext || ! nocturne::bench::parseFx (argv[++i], t) || ! nocturne::dsp::fx::allowedInSlot (slot, t))
                 return usage ("unknown effect type for this slot (reverbs only in B)");
             (slot == 0 ? cfg.fxA : cfg.fxB) = t;
+            chainOptions = true;
         }
         else if (! std::strcmp (a, "--dist"))
         {
             if (! hasNext || ! parseNumber (argv[++i], cfg.distortion) || cfg.distortion < 0 || cfg.distortion > 1)
                 return usage ("--dist needs a number 0..1");
+            chainOptions = true;
         }
         else if (! std::strcmp (a, "--json"))
         {
@@ -186,6 +191,8 @@ int main (int argc, char** argv)
     if (cfg.sampleRate < 8000 || cfg.sampleRate > 384000 || blockD < 1 || blockD > 8192 || blockD != std::floor (blockD)
         || seconds <= 0)
         return usage ("out of range (8000..384000 Hz, integer block 1..8192, seconds > 0)");
+    if (chainOptions && ! runSuite && cfg.scenario != Scenario::full && cfg.scenario != Scenario::unison)
+        return usage ("--fx-a, --fx-b and --dist need --scenario full or unison (typical and worst are engine only)");
     cfg.block = (int) blockD;
     const double blocksD = seconds * cfg.sampleRate / cfg.block;
     if (blocksD < 1.0 || blocksD > 1.0e8)
@@ -204,6 +211,7 @@ int main (int argc, char** argv)
     const std::vector<Config> configs = runSuite ? suite (cfg) : std::vector<Config> { cfg };
     std::printf ("%.0f Hz, block %d, 6 voices, %d timed blocks per row (%.1f s of audio), budget %.1f us per block\n",
                  cfg.sampleRate, cfg.block, blocks, seconds, 1.0e6 * cfg.block / cfg.sampleRate);
+    std::printf ("load average (1 min) at start: %.1f\n", nocturne::bench::loadAverage1m());
     std::printf ("rt = thread-CPU time / block duration (real-time ratio); thread QoS user-interactive: %s\n",
                  qos ? "yes" : "no");
     bool failed = false;
@@ -221,7 +229,7 @@ int main (int argc, char** argv)
         }
         if (json)
         {
-            writeJson (json, r);
+            writeJson (json, r, nocturne::bench::loadAverage1m());
             std::fputs (runSuite && k + 1 < configs.size() ? ",\n" : "\n", json);
         }
     }

@@ -22,6 +22,13 @@ active at the end or the output is silent or non-finite.
 | `full` | `worst` + LFO and aftertouch to every destination, glide, Slop 1 + Vintage, Pan Spread, filter key tracking and HPF env/resonance, then the plug-in's whole output chain in `processBlock` order: distortion (0.6) -> effects A + B (default chorus + hall, mix 0.5) -> Master Volume -> output stage. |
 | `unison` | `full` with Unison on: one note stacked on all 6 voices. |
 
+What the rig does *not* time: `processBlock`'s per-block bookkeeping (`setParams` from the
+parameter snapshot, `setTransport`, `applyEffects`, the MIDI loop). The rig sets parameters and
+effects once before the timed blocks. That work is a few hundred bytes of copying and a handful
+of smoother targets per block, small next to 6 voices x 128 samples of filter work; an in-DAW
+measurement (follow-up 7) would include it. The rig does set flush-to-zero for the whole run,
+as `processBlock` does with `juce::ScopedNoDenormals`.
+
 Every scenario runs at any oscillator quality (`--quality 0|1|2` = Eco / Normal / High).
 The plug-in's default is Normal (1); the tool's default stays Eco (0) so old commands give comparable numbers.
 
@@ -36,6 +43,9 @@ cmake --preset dsp-only && cmake --build --preset dsp-only --target nocturne_ben
 # the fixed matrix (every scenario x quality, then every effect type alone) as one JSON array
 ./build/dsp-only/nocturne_bench 48000 128 10 --suite --json out.json
 ```
+
+`--fx-a`, `--fx-b` and `--dist` are rejected with `typical` / `worst` (engine only); `--suite` picks its own.
+Each JSON row also records `load_avg_1m`, the 1-minute load average right after the row ran.
 
 Effect names: `off bbd ddl chorus phaser1 phaser2 phaser3 ringmod flanger1 flanger2` (A and B), `hall room plate spring` (B only).
 
@@ -98,26 +108,47 @@ In Instruments use *Invert Call Tree* and *Hide System Libraries* off (libm's `t
 
 ## CPU guard (ctest)
 
-`perf.cpu_guard_48k_128_6voices` renders the `full` scenario (Normal quality, chorus + hall,
-distortion 0.6) at 48 kHz / 128 for 1 s of audio, 3 times, and fails if the **best mean
-thread-CPU real-time ratio** is not below **0.5**.
+`perf.cpu_guard_48k_128_6voices` is a **floor against dropout-level regressions** (the patch
+getting about 2x more expensive), not a detector for 30–50 % regressions. Those need A/B runs
+of `nocturne_bench` (mean / p50, same machine, back to back).
 
-Why this metric and limit cannot flake on CI noise, yet can fail:
-- Thread CPU excludes time the thread was descheduled, so a loaded runner does not add the
-  other jobs' time. The mean (not p99) is insensitive to a few slow blocks, and the best of
-  3 runs discards a run that was hit by a burst of contention.
-- 0.5 is the MASTER_PLAN budget (p99 ≤ 50 %), applied to the mean, so the guard is looser
-  than the target, never stricter. On the dev Apple M2 the guard reads 0.23–0.26 even with
-  the load average at 55–65 (six parallel build jobs), so a slower GitHub `macos-15` M1 VM
-  has about 2x headroom.
-- It fails when the full patch gets about 2x more expensive, which would also break the
-  real-time target. Mutation check (2026-12-13): a temporary busy loop of 2000 float adds per
-  sample in the render path took the guard to 0.693 and ctest reported it as **Failed**;
-  reverting it passed again.
-- It is enforced only in optimised builds without sanitizers (`NOCTURNE_PERF_GUARD_ENFORCE`,
-  set by CMake for Release / RelWithDebInfo / MinSizeRel when `NOCTURNE_SANITIZERS` is off). A
-  Debug (-O0) build reads about 1.8 on the same machine, so the `asan` preset reports the test
-  as *skipped* (exit 77) instead of passing or failing on meaningless timings.
+What it does: it renders the `full` scenario (Normal quality, chorus + hall, distortion 0.6,
+flush-to-zero on) at 48 kHz / 128 for 1 s of audio. After every block it runs a fixed
+reference workload (a dependent chain of libm `tanh` / `exp2` and FMAs, about 200 µs on the
+M2's performance cores) on the same thread. Per repetition it computes the **relative cost** =
+render thread-CPU time / reference thread-CPU time. It repeats this 7 times and fails if the
+best relative cost is **9 or more**. The absolute real-time ratio is printed but not checked.
+
+Why relative, not absolute: thread CPU time still counts slow cycles. On the same M2 the
+absolute ratio of the same code read 0.30–0.33 on performance cores and 0.42–0.85 when the
+process was forced onto efficiency cores with `taskpolicy -c background` (the reviewer saw up
+to 1.03). On a GitHub `macos-15` VM the host decides where the vCPUs run. The reference runs
+microseconds after each block on the same core, so clock speed and core migration cancel out.
+The performance-vs-efficiency core difference does not cancel: the render uses a wide core
+better than the latency-bound reference does.
+
+Calibration (dev M2, 2026-12-13, load average 25–120 from parallel builds of other branches):
+
+| core placement | relative cost (7 runs) | absolute ratio | result |
+|---|---|---|---|
+| performance (QoS user-interactive, default) | 3.3–4.5 | 0.30–0.33 | pass |
+| efficiency (`taskpolicy -c background`) | 5.8–6.1 | 0.42–0.85 | pass |
+| mutant, performance: +2000 float adds per sample | 10.0–10.4 | — | **fail** |
+| mutant, efficiency | 11.0 | — | **fail** |
+
+The limit of 9 is 1.5x above the worst efficiency-core value seen and 2–2.7x above the
+performance-core value. The best of 7 drops a repetition hit by contention, which slows the
+cache-heavy render more than the register-only reference. This is what was observed on one
+machine under heavy load; it is not a proof. A host that slows the render much more than the
+reference could still trip it. If that happens on CI, read the printed relative costs before
+touching the limit. The 2026-12-13 mutation check used a temporary busy loop of 2000 float
+adds per sample in the rig's render path: ctest reported **Failed** on performance and
+efficiency cores, and it passed again once the loop was removed.
+
+The guard is enforced only in optimised builds without sanitizers (`NOCTURNE_PERF_GUARD_ENFORCE`,
+set by CMake for Release / RelWithDebInfo / MinSizeRel when `NOCTURNE_SANITIZERS` is off).
+Anywhere else it exits 77 before measuring anything, and ctest reports it as *skipped*: a
+Debug (-O0) build is about 7x slower, so its timings say nothing about the release build.
 
 Run only the guard: `ctest --preset dsp-only -L performance --output-on-failure`.
 
@@ -128,47 +159,52 @@ Run only the guard: `ctest --preset dsp-only -L performance --output-on-failure`
 - Machine: Apple M2 (4 performance + 4 efficiency cores), 16 GB, macOS 26.6.
 - Build: `dsp-only` preset (Release, `-O3 -DNDEBUG`), Apple clang 21.0.0, arm64. Code: branch
   `feature/63-cpu-benchmark` on main 5ed6f81.
-- **Machine state: heavily loaded.** Load average 32–52 during the run (several parallel
-  compiles on 8 cores). p50 is about 1.4x the quiet-machine figure of the 2026-12-12 report
-  (worst / Eco p50 488 µs vs 334 µs), and p99 is inflated far more. Treat p99 here as a
+- **Machine state: heavily loaded.** 1-minute load average 18–58 during the run (parallel
+  compiles of other branches on 8 cores); each row's value is in the `load` column and in the
+  JSON (`load_avg_1m`). p50 is about 1.2x the quiet-machine figure of the 2026-12-12 report
+  (worst / Eco p50 394 µs vs 334 µs), and p99 is inflated more. Treat p99 here as a
   pessimistic upper bound and re-run on a quiet machine before quoting it as the target result.
+- Flush-to-zero on, as in `processBlock`.
 - Raw JSON: [`docs/validation/bench/2026-12-13-apple-m2-full/`](../validation/bench/2026-12-13-apple-m2-full/).
 
-Thread CPU per block, µs (share of the real-time budget). 10 s of audio per row (3750 blocks at 48 kHz / 128).
+Thread CPU per block, µs (share of the real-time budget). 10 s of audio per row (3750 blocks at 48 kHz / 128); `load` = 1-minute load average after the row.
 
-| scenario | quality | rate | block | budget µs | mean | p50 | p99 | max |
-|---|---|---|---|---|---|---|---|---|
-| typical | Eco | 48000 | 128 | 2667 | 371 (13.9%) | 368 (13.8%) | 422 (15.8%) | 811 (30.4%) |
-| typical | Normal | 48000 | 128 | 2667 | 402 (15.1%) | 400 (15.0%) | 450 (16.9%) | 888 (33.3%) |
-| typical | High | 48000 | 128 | 2667 | 537 (20.1%) | 532 (19.9%) | 626 (23.5%) | 1168 (43.8%) |
-| worst | Eco | 48000 | 128 | 2667 | 584 (21.9%) | 488 (18.3%) | 882 (33.1%) | 1068 (40.0%) |
-| worst | Normal | 48000 | 128 | 2667 | 676 (25.4%) | 560 (21.0%) | 970 (36.4%) | 1045 (39.2%) |
-| worst | High | 48000 | 128 | 2667 | 719 (27.0%) | 680 (25.5%) | 1255 (47.1%) | 1348 (50.5%) |
-| full | Eco | 48000 | 128 | 2667 | 657 (24.6%) | 600 (22.5%) | 1022 (38.3%) | 1106 (41.5%) |
-| **full** | **Normal** | **48000** | **128** | 2667 | **736 (27.6%)** | **644 (24.2%)** | **1129 (42.3%)** | 1419 (53.2%) |
-| full | High | 48000 | 128 | 2667 | 923 (34.6%) | 846 (31.7%) | 1434 (53.8%) | 1538 (57.7%) |
-| unison | Eco | 48000 | 128 | 2667 | 711 (26.7%) | 583 (21.9%) | 1077 (40.4%) | 1371 (51.4%) |
-| unison | Normal | 48000 | 128 | 2667 | 797 (29.9%) | 660 (24.7%) | 1162 (43.6%) | 1233 (46.2%) |
-| unison | High | 48000 | 128 | 2667 | 878 (32.9%) | 826 (31.0%) | 1442 (54.1%) | 1533 (57.5%) |
-| full | Normal | 48000 | 32 | 667 | 201 (30.1%) | 163 (24.5%) | 304 (45.6%) | 403 (60.5%) |
-| full | Normal | 48000 | 512 | 10667 | 3306 (31.0%) | 3172 (29.7%) | 4477 (42.0%) | 4786 (44.9%) |
-| full | Normal | 96000 | 128 | 1333 | 740 (55.5%) | 604 (45.3%) | 1040 (78.0%) | 1139 (85.4%) |
-| full | Normal | 192000 | 128 | 667 | 437 (65.6%) | 363 (54.4%) | 652 (97.8%) | 776 (116.4%) |
+| scenario | quality | rate | block | budget µs | mean | p50 | p99 | max | load |
+|---|---|---|---|---|---|---|---|---|---|
+| typical | Eco | 48000 | 128 | 2667 | 372 (13.9%) | 367 (13.8%) | 423 (15.9%) | 806 (30.2%) | 19 |
+| typical | Normal | 48000 | 128 | 2667 | 402 (15.1%) | 397 (14.9%) | 458 (17.2%) | 954 (35.8%) | 18 |
+| typical | High | 48000 | 128 | 2667 | 565 (21.2%) | 552 (20.7%) | 1108 (41.5%) | 1331 (49.9%) | 18 |
+| worst | Eco | 48000 | 128 | 2667 | 553 (20.7%) | 394 (14.8%) | 885 (33.2%) | 948 (35.6%) | 20 |
+| worst | Normal | 48000 | 128 | 2667 | 590 (22.1%) | 429 (16.1%) | 1000 (37.5%) | 1096 (41.1%) | 20 |
+| worst | High | 48000 | 128 | 2667 | 821 (30.8%) | 595 (22.3%) | 1347 (50.5%) | 1446 (54.2%) | 21 |
+| full | Eco | 48000 | 128 | 2667 | 669 (25.1%) | 494 (18.5%) | 1071 (40.2%) | 1200 (45.0%) | 24 |
+| **full** | Normal | 48000 | 128 | 2667 | **725 (27.2%)** | **566 (21.2%)** | **1180 (44.3%)** | 1293 (48.5%) | 25 |
+| full | High | 48000 | 128 | 2667 | 944 (35.4%) | 797 (29.9%) | 1508 (56.6%) | 1590 (59.6%) | 27 |
+| unison | Eco | 48000 | 128 | 2667 | 594 (22.3%) | 539 (20.2%) | 1043 (39.1%) | 1194 (44.8%) | 29 |
+| unison | Normal | 48000 | 128 | 2667 | 858 (32.2%) | 718 (26.9%) | 1182 (44.3%) | 1249 (46.9%) | 30 |
+| unison | High | 48000 | 128 | 2667 | 853 (32.0%) | 839 (31.5%) | 1456 (54.6%) | 1619 (60.7%) | 30 |
+| full | Normal | 48000 | 32 | 667 | 148 (22.3%) | 148 (22.2%) | 173 (26.0%) | 222 (33.4%) | 41 |
+| full | Normal | 48000 | 512 | 10667 | 2377 (22.3%) | 2392 (22.4%) | 2560 (24.0%) | 2911 (27.3%) | 38 |
+| full | Normal | 96000 | 128 | 1333 | 555 (41.6%) | 556 (41.7%) | 626 (46.9%) | 998 (74.8%) | 35 |
+| full | Normal | 192000 | 128 | 667 | 317 (47.6%) | 317 (47.5%) | 357 (53.5%) | 491 (73.6%) | 34 |
 
 Per-effect rows (`--suite`, every type alone in its slot) are in the JSON. On this loaded
-machine their differences (p50 486–659 µs) are inside the run-to-run noise, so they do not
-rank the effects; the profile below does.
+machine their differences (p50 633–848 µs, tracking the load from 26 to 58 more than the
+effect type) are inside the run-to-run noise, so they do not rank the effects; the profile
+below does.
 
 **Reading.** At the target point (48 kHz / 128 / 6 voices / Normal) the full chain is at
-p50 24 % and p99 42 % of the buffer *on a loaded M2* — under the 50 % target, but without the
-wide margin the engine-only numbers suggested. High quality and 96 / 192 kHz exceed 50 % at
-p99 under this load; MASTER_PLAN sets no target for them, but they are the first places
-a user on a busy machine would hear dropouts. A quiet-machine and an M1 run are still owed.
+p50 21 % and p99 44 % of the buffer *on a loaded M2*: under the 50 % target, but without the
+wide margin the engine-only numbers suggested. High quality exceeds 50 % at p99 under this
+load (57 %), and 192 kHz is at p50 48 % / p99 54 %; MASTER_PLAN sets no target for them, but
+they are the first places a user on a busy machine would hear dropouts. (An earlier run at
+load 32–52 put 96 kHz at p99 78 % and 192 kHz at 98 %: the high-rate rows move most with
+load.) A quiet-machine and an M1 run are still owed.
 
 ## Hot spots (profile, 2026-12-13)
 
 `sample`, 10 s at 1 ms, `full` / Normal / chorus + hall / distortion 0.6 at 48 kHz / 128,
-symbolised `-O3` build, same loaded M2. 8458 samples in the render path:
+symbolised `-O3` build, same loaded M2, taken before the rig set flush-to-zero (the voice output is not denormal in this patch, so the shares should not move; not re-profiled). 8458 samples in the render path:
 
 | where | share | notes |
 |---|---|---|

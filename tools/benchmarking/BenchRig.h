@@ -16,10 +16,15 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <vector>
 
+#include <stdlib.h>
 #include <time.h>
+#if defined(__x86_64__) || defined(_M_X64)
+    #include <xmmintrin.h>
+#endif
 #if defined(__APPLE__)
     #include <pthread.h>
     #include <sys/qos.h>
@@ -117,6 +122,46 @@ inline bool preferPerformanceCores() noexcept
 #else
     return false;
 #endif
+}
+
+/** Flush denormals to zero for the scope, as the plug-in's processBlock does with
+    juce::ScopedNoDenormals (arm64 FPCR.FZ, bit 24; x86 MXCSR FTZ + DAZ). Tool and
+    test code only: src/dsp itself does not touch the FP environment. */
+class ScopedFlushToZero
+{
+public:
+    ScopedFlushToZero() noexcept
+    {
+#if defined(__aarch64__)
+        asm volatile ("mrs %0, fpcr" : "=r"(saved));
+        const uint64_t on = saved | (uint64_t (1) << 24);
+        asm volatile ("msr fpcr, %0" : : "r"(on));
+#elif defined(__x86_64__) || defined(_M_X64)
+        saved = _mm_getcsr();
+        _mm_setcsr ((unsigned) saved | 0x8040u);
+#endif
+    }
+    ~ScopedFlushToZero()
+    {
+#if defined(__aarch64__)
+        asm volatile ("msr fpcr, %0" : : "r"(saved));
+#elif defined(__x86_64__) || defined(_M_X64)
+        _mm_setcsr ((unsigned) saved);
+#endif
+    }
+    ScopedFlushToZero (const ScopedFlushToZero&) = delete;
+    ScopedFlushToZero& operator= (const ScopedFlushToZero&) = delete;
+
+private:
+    uint64_t saved = 0;
+};
+
+/** 1-minute load average, or -1 if unavailable (recorded with results: a busy
+    machine inflates p99, see docs/perf/BENCHMARK.md). */
+inline double loadAverage1m() noexcept
+{
+    double l[1] {};
+    return getloadavg (l, 1) == 1 ? l[0] : -1.0;
 }
 
 inline double threadCpuUs() noexcept
@@ -245,6 +290,7 @@ inline Result measure (const Config& cfg, int blocks, int warmUp = 200)
     res.config = cfg;
     res.blocks = blocks;
     res.budgetUs = 1.0e6 * cfg.block / cfg.sampleRate;
+    const ScopedFlushToZero ftz; // before the rig, so prepare() and every block see it
     Rig rig (cfg);
     std::vector<double> cpu, wall;
     cpu.reserve ((size_t) blocks);
