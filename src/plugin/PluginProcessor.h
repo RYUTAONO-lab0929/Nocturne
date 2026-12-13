@@ -5,6 +5,7 @@
 #include "Parameters.h"
 #include "dsp/effects/Distortion.h"
 #include "dsp/effects/Effects.h"
+#include "dsp/output/MasterVolume.h"
 #include "dsp/output/OutputStage.h"
 #include "dsp/sequencing/HostClock.h"
 #include "dsp/voices/SynthEngine.h"
@@ -64,6 +65,7 @@ private:
     dsp::HostClock clock;
     dsp::fx::Distortion distortion; // voice bus, before the effects (OM p.48; order U-OUT-3)
     dsp::fx::EffectsChain effects; // after the voices (OM p.28)
+    dsp::MasterVolume masterVolume; // at the outputs, after the effects (OM p.15, #150)
     dsp::fx::Clock lastFxClock;     // context the effects last saw
     dsp::fx::Factory fxFactory { dsp::fx::makeEffect }; // shipped algorithms
     std::vector<float> fxMonoScratch; // second channel for a mono output bus

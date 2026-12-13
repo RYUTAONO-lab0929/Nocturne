@@ -17,7 +17,9 @@ NocturneProcessor::NocturneProcessor()
 void NocturneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, samplesPerBlock);
+    engine.setApplyMasterVolume (false); // Master Volume is applied at the outputs below
     engine.setParams (snapshot.read (pitchBendSemis));
+    masterVolume.prepare (sampleRate, engine.getParams().masterVolume);
     // Below 176.4 kHz every voice's LPF runs at 2x with a linear-phase
     // half-band, so all audio is 47 samples late; from 176.4 kHz up it runs at
     // 1x with no latency (NOC-DSP-OSC-006). Report it so hosts compensate.
@@ -148,6 +150,12 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
                 left[start + i] = 0.5f * (left[start + i] + fxMonoScratch[(size_t) i]);
         }
     }
+
+    // Master Volume at the outputs (OM p.15, NOC-DSP-VOL-001): after the
+    // distortion and effects, so it sets the level only, not their drive.
+    // Before the output stage, so lowering it keeps a patch under the knee.
+    masterVolume.setTarget (engine.getParams().masterVolume);
+    masterVolume.process (left, right, numSamples);
 
     // Output stage last (NOC-DSP-VCA-001, docs/architecture/HEADROOM.md):
     // identity below -1 dBFS, rounds peaks above it off toward full scale.

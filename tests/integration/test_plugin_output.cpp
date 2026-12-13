@@ -255,3 +255,69 @@ TEST_CASE ("Plug-in Key Mode: Low plays the lowest held key in unison", "[plugin
     CAPTURE (hz);
     CHECK (std::abs (hz - 220.0) < 1.0);
 }
+
+TEST_CASE ("Master Volume sets the output level only: it does not drive the distortion", "[plugin][output][volume]")
+{
+    // NOC-DSP-VOL-001 (#150): Master Volume is at the outputs (OM p.15), after
+    // the distortion. Halving it halves the output, sample for sample, with the
+    // distortion at full: the harmonic content does not change. (Before, it sat
+    // before the distortion, so at half volume the distortion was driven less.)
+    JuceSession session;
+    for (const int channels : { 2, 1 })
+    {
+        INFO ("channels " << channels);
+        auto run = [channels] (float volume) {
+            NocturneProcessor p;
+            allSourcesOpen (p);
+            setParam (p, pid::distortion, 127.0f);
+            setParam (p, pid::masterVolume, volume);
+            return renderHeld (p, channels, kChord, 1);
+        };
+        const auto full = run (0.5f), half = run (0.25f);
+        REQUIRE (peakAfterOnset (full, 0) < dsp::OutputStage::kKnee); // the output stage stays out of it
+        REQUIRE (peakAfterOnset (full, 0) > 0.1f);
+        float diff = 0.0f;
+        for (int ch = 0; ch < channels; ++ch)
+            for (int i = 0; i < full.getNumSamples(); ++i)
+                diff = std::max (diff, std::abs (half.getSample (ch, i) - 0.5f * full.getSample (ch, i)));
+        CHECK (diff < 1.0e-6f); // x 0.5 is exact in float; only the smoother start differs (none: no fade-in)
+    }
+}
+
+TEST_CASE ("Master Volume after the effects: a nonlinear effect sees the same drive at any volume", "[plugin][output][volume]")
+{
+    // An effect that saturates (stand-in: tanh of 4x the input) is driven the
+    // same whatever the volume; the volume scales what comes out of it.
+    struct Saturate final : dsp::fx::Processor
+    {
+        void prepare (double, int) override {}
+        void reset() noexcept override {}
+        void process (float* l, float* r, int n, const dsp::fx::SlotParams&, const dsp::fx::Clock&) noexcept override
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                l[i] = 0.25f * std::tanh (4.0f * l[i]);
+                r[i] = 0.25f * std::tanh (4.0f * r[i]);
+            }
+        }
+    };
+    JuceSession session;
+    auto run = [] (float volume) {
+        NocturneProcessor p;
+        p.setEffectFactory ([] (dsp::fx::Type) -> std::unique_ptr<dsp::fx::Processor> { return std::make_unique<Saturate>(); });
+        allSourcesOpen (p);
+        setParam (p, pid::fxAType, 3.0f);
+        setParam (p, pid::fxAMix, 127.0f);
+        setParam (p, pid::fxOn, 1.0f);
+        setParam (p, pid::masterVolume, volume);
+        return renderHeld (p, 2, kChord, 1);
+    };
+    const auto a = run (1.0f), b = run (0.5f);
+    REQUIRE (peakAfterOnset (a, 0) < dsp::OutputStage::kKnee);
+    REQUIRE (peakAfterOnset (a, 0) > 0.1f);
+    float diff = 0.0f;
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < a.getNumSamples(); ++i)
+            diff = std::max (diff, std::abs (b.getSample (ch, i) - 0.5f * a.getSample (ch, i)));
+    CHECK (diff < 1.0e-6f);
+}

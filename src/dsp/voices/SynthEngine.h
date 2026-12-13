@@ -49,6 +49,12 @@ public:
         unisonState = -1;
     }
 
+    /** Master Volume at the outputs (NOC-DSP-VOL-001, #150): the plug-in
+        applies it after the distortion and effects (dsp::MasterVolume), so
+        it turns this engine's own volume stage off. Default on, for engine-only
+        use: the engine's output then includes Master Volume, as before. */
+    void setApplyMasterVolume (bool on) noexcept { applyVolume = on; }
+
     void setParams (const SynthParams& p) noexcept
     {
         params = p;
@@ -373,15 +379,27 @@ public:
         {
             for (int i = 0; i < n; ++i)
             {
-                const float g = kVoiceBusGain * volume.next();
-                left[i] = sanitize (left[i] * g);
-                right[i] = sanitize (right[i] * g);
+                // (x * bus) * volume, as in the mono path below and as
+                // dsp::MasterVolume applies it at the outputs (#150).
+                if (applyVolume)
+                {
+                    const float v = volume.next();
+                    left[i] = sanitize (left[i] * kVoiceBusGain * v);
+                    right[i] = sanitize (right[i] * kVoiceBusGain * v);
+                }
+                else
+                {
+                    left[i] = sanitize (left[i] * kVoiceBusGain);
+                    right[i] = sanitize (right[i] * kVoiceBusGain);
+                }
             }
             return;
         }
         for (int i = 0; i < n; ++i)
         {
-            const float s = sanitize (left[i] * kVoiceBusGain * volume.next());
+            // (x * bus) * volume: the same rounding whether the volume is applied
+            // here or, at the outputs, by dsp::MasterVolume.
+            const float s = sanitize (applyVolume ? left[i] * kVoiceBusGain * volume.next() : left[i] * kVoiceBusGain);
             left[i] = s;
             right[i] = s;
         }
@@ -518,6 +536,7 @@ private:
     std::array<bool, kNumVoices> sustained {};
     SynthParams params;
     Smoother volume;
+    bool applyVolume = true;
     uint64_t clock = 0;
     bool sustainDown = false;
     struct HeldKey
