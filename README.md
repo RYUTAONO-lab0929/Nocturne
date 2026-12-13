@@ -20,7 +20,7 @@ cmake --preset dsp-only && cmake --build --preset dsp-only && ctest --preset dsp
 ./scripts/install.sh      # VST3 + AU into ~/Library/Audio/Plug-Ins, app into ~/Applications
 ./scripts/uninstall.sh    # removes them again (kept in a backup folder, presets untouched)
 ```
-The previous version is kept in `~/Library/Application Support/Nocturne/backups/` (newest 3), and a failed install restores it. Local builds are ad-hoc signed, not notarized: they run on the Mac that built them. `scripts/update.sh` (download a release) is still to come (M9).
+The previous version is kept in `~/Library/Application Support/Nocturne/backups/` (newest 3), and a failed install restores it. Local builds are ad-hoc signed, not notarized: they run on the Mac that built them. `./scripts/update.sh` installs the latest GitHub release after checking its SHA-256 checksums and arm64 architecture (`--version X.Y.Z` for another one, `--from-source` to build from git); see [Updating](docs/release/PACKAGING.md#updating).
 
 Release zips (arm64 VST3/AU/Standalone, SHA256SUMS, build report, SBOM; ad-hoc signed, not notarized): `./scripts/package.sh`, see [docs/release/PACKAGING.md](docs/release/PACKAGING.md).
 

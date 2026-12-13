@@ -6,7 +6,7 @@
 # tamper checks always use fake bundles so they stay fast.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/nocturne-package-test.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/nocturne-package-test.XXXXXX")" || exit 2
 trap 'chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
 fails=0; checks=0
 ok() { checks=$((checks + 1)); if eval "$1"; then :; else fails=$((fails + 1)); printf 'FAIL: %s  [%s]\n' "$2" "$1"; fi; }
