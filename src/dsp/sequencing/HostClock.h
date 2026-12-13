@@ -64,8 +64,14 @@ public:
     struct StepTracker
     {
         double stepPpq = 1.0;
+        /** Grid origin: boundaries are originPpq + k * stepPpq (0 = the host's
+            bar grid). A consumer that anchors its grid elsewhere (the free-running
+            arpeggiator starts on the key press) sets it; a change restarts the
+            tracker from the position rule, like a step size change. */
+        double originPpq = 0.0;
         std::int64_t lastK = 0;     // last step index reported or passed
         double lastStepPpq = 0.0;   // step size lastK refers to
+        double lastOriginPpq = 0.0; // origin lastK refers to
         std::uint64_t lastSerial = 0;
         bool valid = false;
     };
@@ -102,8 +108,8 @@ public:
     /** Smallest step: 1/64 sample, so a block reports at most 64 steps per sample. */
     double minStepPpq() const noexcept { return ppqPerSample() / 64.0; }
 
-    /** Calls f(sampleOffset, stepIndex) for every step boundary k * tracker.stepPpq
-        in this block: offset is the first sample whose position is >= the
+    /** Calls f(sampleOffset, stepIndex) for every step boundary
+        tracker.originPpq + k * tracker.stepPpq in this block: offset is the first sample whose position is >= the
         boundary (stepIndex can be negative in pre-roll). With continuous
         playback each k is reported once, in order; a k the host position
         skipped over (tempo ramp) is reported at offset 0. Steps smaller than
@@ -112,8 +118,10 @@ public:
     void forEachStep (StepTracker& tracker, F&& f) const
     {
         const double step = tracker.stepPpq;
-        if (! (step >= minStepPpq()) || ! std::isfinite (step) || blockLength == 0
-            || ! (std::fabs (blockPpq / step) < kMaxStepIndex))
+        const double origin = tracker.originPpq;
+        const double rel = blockPpq - origin; // == blockPpq exactly for origin 0
+        if (! (step >= minStepPpq()) || ! std::isfinite (step) || blockLength == 0 || ! std::isfinite (origin)
+            || ! (std::fabs (rel / step) < kMaxStepIndex))
         {
             tracker.valid = false;
             return;
@@ -122,16 +130,16 @@ public:
         // Resume only if lastK counts in the same step size (an arp rate change
         // restarts from the position rule instead of bursting or stalling).
         const bool resume = tracker.valid && continuous && tracker.lastSerial + 1 == serial
-                            && tracker.lastStepPpq == step;
+                            && tracker.lastStepPpq == step && tracker.lastOriginPpq == origin;
         // A boundary belongs to the block containing sample ceil(position): it
         // can lie up to one sample before the block start (between the previous
         // block's last sample and this block's first), so start one sample early.
-        auto k = static_cast<std::int64_t> (std::floor ((blockPpq - ppqPerSample()) / step));
+        auto k = static_cast<std::int64_t> (std::floor ((rel - ppqPerSample()) / step));
         if (resume)
             k = tracker.lastK + 1; // never repeat; catch up anything skipped
         for (;; ++k)
         {
-            const double offsetExact = (static_cast<double> (k) * step - blockPpq) * spq;
+            const double offsetExact = (static_cast<double> (k) * step - rel) * spq;
             auto offset = std::ceil (offsetExact - kSlackSamples);
             if (offset < 0.0)
             {
@@ -145,6 +153,7 @@ public:
         }
         tracker.lastK = k - 1;
         tracker.lastStepPpq = step;
+        tracker.lastOriginPpq = origin;
         tracker.lastSerial = serial;
         tracker.valid = true;
     }
