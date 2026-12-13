@@ -29,7 +29,7 @@ Nothing here can be filled from official documents. Each item lists the measurem
 | U-LFO-2 | LFO | Global vs per-voice; reset behaviour w/ sync off | Chord with staggered note-ons |
 | U-LFO-3 | LFO | Initial amt / wheel / aftertouch summing law; depth units | Pitch tracking at known settings |
 | U-PM-1 | Poly Mod | Depth scaling per destination; FM linear vs exponential | Spectral analysis of Osc2→Freq1 FM |
-| U-AT-1 | AT | Depth scaling per destination; 8 curve shapes | Pressure sweeps |
+| U-AT-1 | AT | Depth scaling per destination; 8 curve shapes. Baseline guess (NOC-MOD-EXP-001): LFO ranges (Freq ±1 oct, LPF/HPF ±4 oct), Amp additive to Amp Env Amount, linear curve | Pressure sweeps |
 | U-VEL-1 | Vel | 8 velocity curve shapes; depth into filter/VCA | Velocity sweeps |
 | U-GLD-1 | Glide | Rate range for FR/FT modes | Pitch tracking |
 | U-DIST-1 | Distortion | Transfer curve, gain range, tone, stereo. Baseline guess: odd tanh curve, drive x1 to x5, no tone filter, channels independent (`docs/architecture/DISTORTION.md`) | THD and harmonic levels (odd vs even) vs amount at several input levels; IMD; L/R crosstalk; level at full drive |

@@ -47,7 +47,7 @@ TEST_CASE ("Schema: unique well-formed IDs, sane ranges, defaults from HardwareV
             for (int c = 0; c <= (int) p.max; ++c)
                 CHECK (p.choices[c] != nullptr);
     }
-    CHECK (kParamCount == 68); // 48 original, + lfo_sync, + 11 effects IDs, + 3 VCA-001 IDs, + osc_quality, + 3 HPF IDs, + distortion (all appended)
+    CHECK (kParamCount == 76); // 48 original, + lfo_sync, + 11 effects IDs, + 3 VCA-001 IDs, + osc_quality, + 3 HPF IDs, + distortion, + 8 MOD-EXP IDs (all appended)
     CHECK (std::string (kParams[48].id) == "lfo_sync"); // earlier IDs keep their positions
     CHECK (std::string (kParams[49].id) == "fx_on");
     CHECK (std::string (kParams[59].id) == "fx_b_sync");
@@ -58,7 +58,21 @@ TEST_CASE ("Schema: unique well-formed IDs, sane ranges, defaults from HardwareV
     CHECK (std::string (kParams[64].id) == "hpf_env_amount");
     CHECK (std::string (kParams[65].id) == "hpf_key_track");
     CHECK (std::string (kParams[66].id) == "hpf_velocity");
-    CHECK (std::string (kParams[kParamCount - 1].id) == "distortion"); // new IDs only at the end
+    CHECK (std::string (kParams[67].id) == "distortion");
+    {
+        const char* modExp[] = { "pbend_range", "at_amount", "at_dest_freq1", "at_dest_freq2",
+                                 "at_dest_lpf", "at_dest_hpf", "at_dest_amp", "at_dest_lfo_amt" };
+        for (int i = 0; i < 8; ++i)
+            CHECK (std::string (kParams[68 + i].id) == modExp[i]);
+    }
+    CHECK (std::string (kParams[kParamCount - 1].id) == "at_dest_lfo_amt"); // new IDs only at the end
+    // NOC-MOD-EXP-001 defaults keep the sound of states saved before these IDs existed
+    CHECK (defaultValue (*indexOf (pid::pbendRange)) == 2.0f); // the fixed range used before
+    CHECK (kParams[*indexOf (pid::pbendRange)].max == 12.0f);
+    CHECK (defaultValue (*indexOf (pid::atAmount)) == 127.0f); // centre = 0
+    CHECK (kParams[*indexOf (pid::atAmount)].max == 254.0f);
+    for (auto* id : { pid::atFreq1, pid::atFreq2, pid::atLpf, pid::atHpf, pid::atAmp, pid::atLfoAmt })
+        CHECK (defaultValue (*indexOf (id)) == 0.0f);
     CHECK (defaultValue (*indexOf (pid::distortion)) == 0.0f); // bypass: old states keep their sound
     CHECK (kParams[*indexOf (pid::distortion)].max == 127.0f);
     // VCA-001 part 3 defaults keep the sound of states saved before these IDs existed

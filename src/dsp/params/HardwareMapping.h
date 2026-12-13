@@ -125,7 +125,16 @@ struct HardwareValues
     // NOC-DSP-DIST-001 (OM p.48): distortion amount 0-127. Default 0 keeps the
     // sound of states saved before it existed (bit-exact bypass).
     float distortion = 0.0f;
+    // NOC-MOD-EXP-001 (OM p.59-61). Pitch wheel range 0-12 semitones; default 2,
+    // the range used before it was a parameter. Aftertouch amount 0-254 (centre
+    // 127 = 0) and six destinations, all off by default.
+    float pbendRange = 2.0f;
+    float atAmount = 127.0f;
+    bool atFreq1 = false, atFreq2 = false, atLpf = false, atHpf = false, atAmp = false, atLfoAmt = false;
 };
+
+/** Pitch wheel range in semitones, 0-12 (OM p.59), whole steps. */
+inline float pitchBendRange (float v) noexcept { return std::isfinite (v) ? std::round (clamp (v, 0.0f, 12.0f)) : 2.0f; }
 
 /** Panel distortion amount 0-127 -> fx::Distortion amount 0-1 (linear, INFERRED, U-DIST-1). */
 inline float distortionAmount (float v) noexcept { return std::isfinite (v) ? unit (v, 127.0f) : 0.0f; }
@@ -205,6 +214,13 @@ inline SynthParams toSynthParams (const HardwareValues& h, float pitchBendSemis 
         const float q = std::isfinite (h.oscQuality) ? std::round (h.oscQuality) : 1.0f;
         p.oscQuality = q <= 0.0f ? 0 : (q >= 2.0f ? 2 : 1);
     }
+    p.aftertouch.amount = std::isfinite (h.atAmount) ? bipolar (h.atAmount) : 0.0f;
+    p.aftertouch.toFreq1 = h.atFreq1;
+    p.aftertouch.toFreq2 = h.atFreq2;
+    p.aftertouch.toLpf = h.atLpf;
+    p.aftertouch.toHpf = h.atHpf;
+    p.aftertouch.toAmp = h.atAmp;
+    p.aftertouch.toLfoAmt = h.atLfoAmt;
     p.pitchBendSemis = pitchBendSemis;
     return p;
 }

@@ -51,9 +51,14 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m) noexcept
     else if (m.isAllSoundOff())
         engine.allSoundOff();
     else if (m.isPitchWheel())
-        pitchBendSemis = static_cast<float> ((m.getPitchWheelValue() - 8192) / 8192.0 * pitchBendRange);
+    {
+        pitchWheel = static_cast<float> ((m.getPitchWheelValue() - 8192) / 8192.0);
+        pitchBendSemis = pitchWheel * snapshot.pitchBendRange();
+    }
     else if (m.isController() && m.getControllerNumber() == 1) // mod wheel -> LFO depth (OM p.58)
         engine.setModWheel (static_cast<float> (m.getControllerValue()) / 127.0f);
+    else if (m.isChannelPressure()) // aftertouch (OM p.59-61)
+        engine.setPressure (static_cast<float> (m.getChannelPressureValue()) / 127.0f);
 }
 
 void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -84,6 +89,7 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         }
     clock.beginBlock (transport, numSamples);
 
+    pitchBendSemis = pitchWheel * snapshot.pitchBendRange(); // the range may have changed
     engine.setParams (snapshot.read (pitchBendSemis));
     snapshot.applyEffects (effects); // chain setters run here, on the audio thread
 

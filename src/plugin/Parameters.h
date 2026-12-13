@@ -28,6 +28,8 @@ public:
     void applyEffects (dsp::fx::EffectsChain& chain) const noexcept;
     /** Distortion amount 0-1 for fx::Distortion (NOC-DSP-DIST-001). */
     float distortionAmount() const noexcept;
+    /** Pitch wheel range in semitones, 0-12 (NOC-MOD-EXP-001). */
+    float pitchBendRange() const noexcept;
 
 private:
     struct Osc { std::atomic<float>* freq; std::atomic<float>* fine; std::atomic<float>* shape; std::atomic<float>* pw; std::atomic<float>* level; };
@@ -43,5 +45,6 @@ private:
     std::atomic<float>* oscQuality;
     std::atomic<float> *hpfEnvAmt, *hpfKey, *hpfVel;
     std::atomic<float>* dist;
+    std::atomic<float> *pbRange, *atAmt, *atF1, *atF2, *atLp, *atHp, *atAmpD, *atLfo;
 };
 } // namespace nocturne

@@ -67,8 +67,8 @@ private:
     dsp::fx::Clock lastFxClock;     // context the effects last saw
     dsp::fx::Factory fxFactory { dsp::fx::makeEffect }; // shipped algorithms
     std::vector<float> fxMonoScratch; // second channel for a mono output bus
-    float pitchBendSemis = 0.0f;
-    float pitchBendRange = 2.0f;
+    float pitchWheel = 0.0f;     // -1..1, last pitch wheel position
+    float pitchBendSemis = 0.0f; // pitchWheel x the program's Pitch Wheel Range
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NocturneProcessor)
 };

@@ -22,6 +22,9 @@ Plug-in parameters use the **Prophet-6 program value ranges** (DOCUMENTED, OM p.
 | lpf_key_amt | lpf_key_track | 0/1/2 | 0 (Off) | 0 / 0.5 / 1 octave per octave | Off / Half / Full (DOCUMENTED); was a 0–1 float before this change |
 | hpf_env_amt | hpf_env_amount | 0–254 | 127 | amount = (v − 127)/127 | bipolar, centre 127 = 0; same env range as the LPF's (INFERRED); NOC-DSP-VCA-001 part 3 |
 | hpf_key_amt | hpf_key_track | 0/1/2 | 0 (Off) | 0 / 0.5 / 1 octave per octave | Off / Half / Full (DOCUMENTED), as the LPF's |
+| pbend_range | pbend_range | 0–12, stepped | 2 | semitones at full wheel = v | wheel −8192..8191 → ±1, × range; 0 = wheel off; range DOCUMENTED (OM p.59), default 2 = the fixed range used before; NOC-MOD-EXP-001 |
+| at_amount | at_amount | 0–254 | 127 | amount = (v − 127)/127, −1..1 | effect = amount × channel pressure (0–1), linear, 5 ms glide; response curves not yet (U-AT-1) |
+| at_dest_freq1 / _freq2 / _lpf / _hpf / _amp / _lfo_amt | same | 0/1 | 0 | on/off | full scale (INFERRED, U-AT-1): Freq ±1 oct, LPF/HPF ±4 oct; Amp adds to Amp Env Amount, clamped 0–1 (no effect at full Env Amount, DOCUMENTED OM p.61); LFO Amt adds to the LFO depth, clamped −1..1, negative = inverted wave |
 | distortion | distortion | 0–127 | 0 | amount = v/127; drive g = 5 · amount | curve tanh(g x)/tanh(g); 0 = bit-exact bypass; range and curve INFERRED (U-DIST-1); NOC-DSP-DIST-001, `docs/architecture/DISTORTION.md` |
 | hpf_velocity | hpf_velocity | 0/1 | 0 (off) | HPF env amount × velocity when on | as LPF Velocity (curve INFERRED), docs/architecture/VCA.md |
 | fenv_* / aenv_* attack, decay, release | same IDs | 0–127 | A 17, D 80, R 77 | s = 0.0005 × 40000^(v/127) | exponential 0.5 ms … 20 s; range UNVERIFIED |
@@ -54,4 +57,4 @@ The plug-in IDs were fixed before the parameter matrix names settled. IDs are pe
 No tagged release exists, so changing ranges under version hint 1 is allowed (CLAUDE.md). States saved by development builds before this change load with wrong values; NOC-STATE-001 adds versioned migration for anything after the first release.
 
 ## Not yet mapped
-Glide, unison, arp/sequencer, effects, distortion, aftertouch and pedal parameters — added with their features.
+Glide, unison, arp/sequencer, aftertouch/velocity curves and pedal parameters — added with their features.
