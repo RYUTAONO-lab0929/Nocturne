@@ -6,7 +6,7 @@ Standalone from the same build.
 ## Signing: ad-hoc only
 
 Release bundles carry an **ad-hoc** code signature (made by the build, NOC-INFRA-005,
-or by `package.sh` if a bundle's signature does not verify). They are **not** signed
+or by `package.sh --resign-adhoc` if a bundle's signature does not verify). They are **not** signed
 with an Apple Developer ID and they are **not notarized**. Both need the owner's paid
 Apple Developer account; this is recorded as an owner item, not worked around.
 
@@ -46,9 +46,11 @@ and `scripts/update.sh`.
 tests/scripts/test_package.sh [<artefacts>]                  # tests (fake bundles, or the real build)
 ```
 
-`package.sh` refuses a bundle that is missing, has no executable, or is not
+`package.sh` refuses a bundle that is missing, has no executable, is not
 **arm64-only** (`lipo -archs` must print exactly `arm64`; universal binaries are
-refused too). It finishes by running `verify_package.sh` on its own output.
+refused too), or whose signature does not verify (it may have changed after the
+build). `--resign-adhoc` ad-hoc signs such a bundle in a staging copy instead;
+`release.yml` never passes it. It finishes by running `verify_package.sh` on its own output.
 
 `verify_package.sh` checks, and reports every failure:
 

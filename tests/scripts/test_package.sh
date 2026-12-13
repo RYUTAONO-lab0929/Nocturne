@@ -39,6 +39,7 @@ for f in VST3 AU Standalone; do ok '[ -f "$D/Nocturne-macOS-arm64-$f.zip" ]' "$f
 ok '(cd "$D" && shasum -a 256 -c SHA256SUMS >/dev/null)' "SHA256SUMS matches"
 ok '[ "$(wc -l < "$D/SHA256SUMS" | tr -d " ")" = 7 ]' "SHA256SUMS covers 3 zips + 4 documents"
 ok 'verify "$D"' "verify_package passes on a fresh package"
+ok '[ "$(grep -c "bundle version $VER matches $VER" "$WORK/out")" = 3 ]' "bundle version checked for all 3 bundles"
 ok '! says FAIL' "no failed checks reported"
 ok 'grep -q "lipo -archs.: arm64" "$D/BUILD_REPORT.md"' "build report records lipo arm64 for the bundles"
 ok '[ "$(grep -c "Signature=adhoc" "$D/BUILD_REPORT.md")" = 3 ]' "build report records 3 ad-hoc signatures"
@@ -73,10 +74,13 @@ ok '! pkg "$WORK/nowhere" "$WORK/d-none"' "missing artefact dir refused"
 cp -R "$FAKE" "$WORK/noexe"; rm "$WORK/noexe/AU/Nocturne.component/Contents/MacOS/Nocturne"
 ok '! pkg "$WORK/noexe" "$WORK/d-noexe" && says "missing executable"' "bundle without executable refused"
 
-# 5. A source bundle whose signature does not verify is ad-hoc signed in staging; source untouched.
+# 5. A source bundle whose signature does not verify is refused, unless --resign-adhoc
+#    is given: then it is ad-hoc signed in staging and the source is left untouched.
 cp -R "$FAKE" "$WORK/badsig"; echo extra > "$WORK/badsig/AU/Nocturne.component/Contents/Resources/added.txt"
 ok '! codesign --verify --deep --strict "$WORK/badsig/AU/Nocturne.component" 2>/dev/null' "test setup: source signature broken"
-ok 'pkg "$WORK/badsig" "$WORK/d-badsig" && says "Ad-hoc signed staged AU"' "broken source signature is re-signed ad-hoc while packaging"
+ok '! pkg "$WORK/badsig" "$WORK/d-badsig0" && says "AU/Nocturne.component: signature does not verify"' "broken source signature refused by default"
+ok '[ ! -e "$WORK/d-badsig0/Nocturne-macOS-arm64-AU.zip" ]' "refused signature writes no AU zip"
+ok '"$ROOT/scripts/package.sh" --from "$WORK/badsig" --out "$WORK/d-badsig" --resign-adhoc >"$WORK/out" 2>&1 && says "Ad-hoc signed staged AU"' "--resign-adhoc re-signs a broken source signature while packaging"
 ok '! codesign --verify --deep --strict "$WORK/badsig/AU/Nocturne.component" 2>/dev/null' "source bundle left unchanged"
 ok 'grep -q "Re-signed ad-hoc while packaging.*: AU\." "$WORK/d-badsig/BUILD_REPORT.md"' "build report names the re-signed bundle"
 
@@ -103,6 +107,14 @@ fresh "$V"; unpack "$V" Standalone; plutil -replace CFBundlePackageType -string 
 ok '! verify "$V" && says "FAIL: Standalone: package type APPL"' "wrong package type detected"
 fresh "$V"; unpack "$V" VST3; echo junk > "$T/Nocturne.vst3/Contents/Resources/added.txt"; rezip "$V" VST3
 ok '! verify "$V" && says "FAIL: VST3: codesign"' "broken signature inside a zip detected"
+fresh "$V"; unpack "$V" VST3; codesign --remove-signature "$T/Nocturne.vst3/Contents/MacOS/Nocturne"; rm -rf "$T/Nocturne.vst3/Contents/_CodeSignature"; rezip "$V" VST3
+ok '! verify "$V" && says "FAIL: VST3: signature is ad-hoc"' "unsigned bundle fails the ad-hoc signature check"
+fresh "$V"; unpack "$V" AU; plutil -remove CFBundleShortVersionString "$T/Nocturne.component/Contents/Info.plist"; codesign --force --sign - "$T/Nocturne.component" >/dev/null 2>&1; rezip "$V" AU
+ok '! verify "$V" && says "FAIL: AU: Info.plist has CFBundleShortVersionString"' "missing bundle version detected"
+fresh "$V"; unpack "$V" AU; plutil -replace CFBundleShortVersionString -string 9.9.9 "$T/Nocturne.component/Contents/Info.plist"; codesign --force --sign - "$T/Nocturne.component" >/dev/null 2>&1; rezip "$V" AU
+ok '! verify "$V" && says "FAIL: AU: bundle version 9.9.9 matches"' "wrong bundle version detected"
+fresh "$V"; unpack "$V" Standalone; plutil -remove CFBundleIdentifier "$T/Nocturne.app/Contents/Info.plist"; codesign --force --sign - "$T/Nocturne.app" >/dev/null 2>&1; rezip "$V" Standalone
+ok '! verify "$V" && says "FAIL: Standalone: has a bundle identifier"' "missing bundle identifier detected"
 fresh "$V"; unpack "$V" VST3; sed -i '' 's/NOT notarized/notarized/' "$T/README.txt"; rezip "$V" VST3
 ok '! verify "$V" && says "FAIL: VST3: README says"' "README without the not-notarized statement detected"
 fresh "$V"; unpack "$V" VST3; rm "$T/LICENSE"; rezip "$V" VST3
@@ -114,6 +126,21 @@ ok '! verify "$V" && says "FAIL: AU: archive holds only"' "archive for another v
 fresh "$V"; echo '{ "spdxVersion": ' > "$V/SBOM.spdx.json"; resum "$V"
 ok '! verify "$V" && says "FAIL: SBOM is valid JSON"' "broken SBOM JSON detected"
 ok 'verify "$GOOD"' "untampered copy still verifies (tamper cases did not touch it)"
+
+# 7. macOS 15 plutil prints -extract errors on stdout (macOS 26 uses stderr). Emulate it
+#    with a shim so the verifier is checked against both behaviours on any host.
+PSHIM="$WORK/plutilshim"; mkdir -p "$PSHIM"
+cat > "$PSHIM/plutil" <<'SH'
+#!/bin/bash
+out="$(/usr/bin/plutil "$@" 2>&1)"; rc=$?
+printf '%s\n' "$out"; exit $rc
+SH
+chmod +x "$PSHIM/plutil"
+ok 'PATH="$PSHIM:$PATH" verify "$GOOD"' "macOS 15 plutil behaviour: good package still verifies"
+fresh "$V"; unpack "$V" Standalone; plutil -remove CFBundleIdentifier "$T/Nocturne.app/Contents/Info.plist"; codesign --force --sign - "$T/Nocturne.app" >/dev/null 2>&1; rezip "$V" Standalone
+ok '! PATH="$PSHIM:$PATH" verify "$V" && says "FAIL: Standalone: has a bundle identifier"' "macOS 15 plutil behaviour: missing identifier still detected"
+fresh "$V"; unpack "$V" AU; plutil -remove CFBundleShortVersionString "$T/Nocturne.component/Contents/Info.plist"; codesign --force --sign - "$T/Nocturne.component" >/dev/null 2>&1; rezip "$V" AU
+ok '! PATH="$PSHIM:$PATH" verify "$V" && says "FAIL: AU: Info.plist has CFBundleShortVersionString"' "macOS 15 plutil behaviour: missing version still detected"
 
 echo "$checks checks, $fails failed"
 [ "$fails" -eq 0 ]

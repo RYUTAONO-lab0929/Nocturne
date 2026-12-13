@@ -33,6 +33,9 @@ fails=0
 pass() { printf 'ok:   %s\n' "$1"; }
 bad()  { printf 'FAIL: %s\n' "$1" >&2; fails=$((fails + 1)); }
 check() { if eval "$1"; then pass "$2"; else bad "$2"; fi; }   # condition description
+# Read one plist/JSON value; fails (non-zero) when the key is missing. Decide by the exit
+# status only: on macOS 15, plutil -extract prints its error text on stdout.
+pval() { plutil -extract "$1" raw -o - "$2" 2>/dev/null; }   # key file
 
 formats=(VST3 AU Standalone)
 bundles=(Nocturne.vst3 Nocturne.component Nocturne.app)
@@ -56,9 +59,9 @@ sbom="$dist/SBOM.spdx.json"
 version=""
 if [ -f "$sbom" ] && plutil -convert xml1 -o /dev/null "$sbom" 2>/dev/null; then
   pass "SBOM is valid JSON"
-  check '[ "$(plutil -extract spdxVersion raw -o - "$sbom" 2>/dev/null)" = SPDX-2.3 ]' "SBOM is SPDX-2.3"
-  version="$(plutil -extract packages.0.versionInfo raw -o - "$sbom" 2>/dev/null || true)"
-  check '[ "$(plutil -extract packages.0.name raw -o - "$sbom" 2>/dev/null)" = Nocturne ] && [ -n "$version" ]' "SBOM names Nocturne $version"
+  check 'v="$(pval spdxVersion "$sbom")" && [ "$v" = SPDX-2.3 ]' "SBOM is SPDX-2.3"
+  version="$(pval packages.0.versionInfo "$sbom")" || version=""
+  check 'v="$(pval packages.0.name "$sbom")" && [ "$v" = Nocturne ] && [ -n "$version" ]' "SBOM names Nocturne $version"
 else
   bad "SBOM is valid JSON"
 fi
@@ -85,12 +88,15 @@ for i in 0 1 2; do
   check 'cmp -s "$t/LICENSE" "$dist/LICENSE"' "$f: LICENSE matches the release LICENSE"
   pl="$bd/Contents/Info.plist"; exe="$bd/Contents/MacOS/Nocturne"
   check 'plutil -lint -s "$pl" 2>/dev/null' "$f: Info.plist is valid"
-  check '[ "$(plutil -extract CFBundleExecutable raw -o - "$pl" 2>/dev/null)" = Nocturne ] && [ -f "$exe" ] && [ -x "$exe" ]' "$f: executable Contents/MacOS/Nocturne"
-  check '[ "$(plutil -extract CFBundlePackageType raw -o - "$pl" 2>/dev/null)" = "${types[$i]}" ]' "$f: package type ${types[$i]}"
-  check '[ -n "$(plutil -extract CFBundleIdentifier raw -o - "$pl" 2>/dev/null)" ]' "$f: has a bundle identifier"
+  check 'v="$(pval CFBundleExecutable "$pl")" && [ "$v" = Nocturne ] && [ -f "$exe" ] && [ -x "$exe" ]' "$f: executable Contents/MacOS/Nocturne"
+  check 'v="$(pval CFBundlePackageType "$pl")" && [ "$v" = "${types[$i]}" ]' "$f: package type ${types[$i]}"
+  check 'v="$(pval CFBundleIdentifier "$pl")" && [ -n "$v" ]' "$f: has a bundle identifier"
   [ "$f" = AU ] && check 'plutil -extract AudioComponents xml1 -o /dev/null "$pl" 2>/dev/null' "$f: Info.plist declares AudioComponents"
-  bv="$(plutil -extract CFBundleShortVersionString raw -o - "$pl" 2>/dev/null || true)"
-  [ -z "$bv" ] || check '[ "$bv" = "$version" ]' "$f: bundle version $bv matches $version"
+  if bv="$(pval CFBundleShortVersionString "$pl")"; then
+    check '[ "$bv" = "$version" ]' "$f: bundle version $bv matches $version"
+  else
+    bad "$f: Info.plist has CFBundleShortVersionString"
+  fi
   check '[ "$(lipo -archs "$exe" 2>/dev/null)" = arm64 ]' "$f: lipo -archs = arm64 ($(lipo -archs "$exe" 2>&1))"
   desc="$(file -b "$exe" 2>&1 || true)"
   check 'grep -q arm64 <<<"$desc" && ! grep -q x86_64 <<<"$desc"' "$f: file = $desc"

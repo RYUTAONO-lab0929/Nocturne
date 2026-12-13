@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the macOS arm64 release packages. NOC-REL-003.
 #
-#   scripts/package.sh [--from <artefact dir>] [--out <dir>] [--version <x.y.z>]
+#   scripts/package.sh [--from <artefact dir>] [--out <dir>] [--version <x.y.z>] [--resign-adhoc]
 #
 # Without --from, builds first (scripts/build.sh release) and packages
 # build/release/Nocturne_artefacts/Release. Writes into --out (default build/dist):
@@ -12,21 +12,23 @@
 #   SBOM.spdx.json    SPDX 2.3 bill of materials (Nocturne, JUCE, VST3 SDK)
 #   LICENSE, THIRD_PARTY_NOTICES.md
 #   SHA256SUMS        checksums of every file above
-# Every bundle must be an arm64-only binary. Signing is ad-hoc only: a bundle whose
-# signature does not verify is ad-hoc signed in a staging copy (the source is not
-# changed). Nothing is signed with a Developer ID and nothing is notarized.
+# Every bundle must be an arm64-only binary whose signature verifies (the build signs
+# ad-hoc). A bundle that does not verify is refused, since it may have changed after
+# the build; with --resign-adhoc it is ad-hoc signed in a staging copy instead (the
+# source is not changed). Nothing is Developer ID signed and nothing is notarized.
 # The result is checked with scripts/verify_package.sh before the script succeeds.
 source "$(dirname "$0")/lib.sh"
 cd "$NOCTURNE_ROOT"
 
-src=""; out="build/dist"
+src=""; out="build/dist"; resign=0
 version="$(sed -n 's/^project(Nocturne VERSION \([0-9][0-9.]*\).*/\1/p' CMakeLists.txt)"
 while [ $# -gt 0 ]; do
   case "$1" in
     --from)    [ $# -ge 2 ] || die "--from needs a directory"; src="$2"; shift 2 ;;
     --out)     [ $# -ge 2 ] || die "--out needs a directory"; out="$2"; shift 2 ;;
     --version) [ $# -ge 2 ] || die "--version needs a value"; version="$2"; shift 2 ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    --resign-adhoc) resign=1; shift ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) die "unknown option '$1' (see --help)" ;;
   esac
 done
@@ -63,6 +65,13 @@ docs=(BUILD_REPORT.md SBOM.spdx.json LICENSE THIRD_PARTY_NOTICES.md)
 for n in "${names[@]}" "${docs[@]}" SHA256SUMS; do rm -f "$out/$n"; done
 
 readme() { # format bundle
+  local dest   # literal ~ on purpose: these lines are shown to the user in README.txt
+  # shellcheck disable=SC2088
+  case "$1" in
+    VST3)       dest='~/Library/Audio/Plug-Ins/VST3' ;;
+    AU)         dest='~/Library/Audio/Plug-Ins/Components' ;;
+    Standalone) dest='~/Applications' ;;
+  esac
   cat <<EOF
 Nocturne $version — $1 for macOS on Apple silicon (arm64)
 
@@ -72,10 +81,17 @@ Source code: https://github.com/RYUTAONO-lab0929/Nocturne
 SIGNING: this build is ad-hoc signed only. It is NOT signed with an Apple
 Developer ID and it is NOT notarized by Apple. macOS may therefore refuse to open
 it after download ("cannot be opened" / "cannot verify the developer").
-Recommended: install with scripts/install.sh from the source repository (it
-copies the bundle into your own Library, no administrator rights needed), or
-remove the download quarantine from this one bundle only, e.g.
-  xattr -dr com.apple.quarantine $2
+
+To install, open Terminal in this unzipped folder and copy the bundle into your
+own Library (no administrator rights needed), then remove the download
+quarantine from that one bundle only:
+  mkdir -p $dest
+  ditto $2 $dest/$2
+  xattr -dr com.apple.quarantine $dest/$2
+(From a source checkout, scripts/install.sh installs all three formats.)
+Standalone app on macOS 15 or newer: right-click > Open no longer bypasses the
+warning. Try to open it once, then choose "Open Anyway" in System Settings >
+Privacy & Security.
 Do not turn Gatekeeper off system-wide.
 
 Install locations (your user account only, no sudo):
@@ -100,6 +116,7 @@ for i in 0 1 2; do
   mkdir -p "$top"
   ditto "$src/$f/$b" "$top/$b" || die "copy of $f/$b failed"
   if ! codesign --verify --deep --strict "$top/$b" 2>/dev/null; then
+    [ "$resign" = 1 ] || die "$f/$b: signature does not verify (changed since the build?); rebuild, or pass --resign-adhoc to ad-hoc sign it"
     codesign --force --deep --sign - "$top/$b" >/dev/null 2>&1 \
       && codesign --verify --deep --strict "$top/$b" 2>/dev/null \
       || die "could not ad-hoc sign $f/$b"
@@ -126,7 +143,10 @@ juce_commit="$( { git ls-tree HEAD external/JUCE 2>/dev/null || true; } | awk '{
 juce_version="$(sed -n 's/^project(JUCE VERSION \([0-9.]*\).*/\1/p' external/JUCE/CMakeLists.txt 2>/dev/null || true)"
 now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 sha() { shasum -a 256 "$1" | awk '{print $1}'; }
-plist() { plutil -extract "$2" raw -o - "$1/Contents/Info.plist" 2>/dev/null || echo "(none)"; }
+plist() { # bundle key; decided by exit status (macOS 15 plutil prints errors on stdout)
+  local v
+  if v="$(plutil -extract "$2" raw -o - "$1/Contents/Info.plist" 2>/dev/null)"; then echo "$v"; else echo "(none)"; fi
+}
 
 {
   echo "# Nocturne $version — build report"

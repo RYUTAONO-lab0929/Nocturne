@@ -1,13 +1,15 @@
 # shellcheck shell=bash
 # Small signed stand-ins for the Nocturne VST3/AU/Standalone bundles, shared by the
 # script tests (test_install.sh, test_package.sh). Source, do not execute.
-# Needs $WORK (a scratch directory) to be set by the caller.
+# Needs $WORK (a scratch directory) and $ROOT (the repository) set by the caller.
 
 make_bundle() { # dir arch marker [package type: BNDL|APPL] [AU: 1 adds AudioComponents]
-  local type="${4:-BNDL}" au=""
+  local type="${4:-BNDL}" au="" ver
+  # Same version as the real build (CMakeLists.txt); FAKE_VERSION overrides it.
+  ver="${FAKE_VERSION:-$(sed -n 's/^project(Nocturne VERSION \([0-9][0-9.]*\).*/\1/p' "$ROOT/CMakeLists.txt")}"
   [ "${5:-0}" = 1 ] && au='<key>AudioComponents</key><array><dict><key>name</key><string>Nocturne</string></dict></array>'
   mkdir -p "$1/Contents/MacOS" "$1/Contents/Resources"
-  printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Nocturne</string><key>CFBundleIdentifier</key><string>org.nocturne.test</string><key>CFBundlePackageType</key><string>%s</string>%s</dict></plist>\n' "$type" "$au" > "$1/Contents/Info.plist"
+  printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Nocturne</string><key>CFBundleIdentifier</key><string>org.nocturne.test</string><key>CFBundlePackageType</key><string>%s</string><key>CFBundleShortVersionString</key><string>%s</string>%s</dict></plist>\n' "$type" "$ver" "$au" > "$1/Contents/Info.plist"
   printf 'int main(void){return 0;}\n' > "$WORK/stub.c"
   # arch may be "arm64" or e.g. "arm64 x86_64" for a universal binary.
   local a archflags=()

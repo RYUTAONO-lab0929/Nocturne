@@ -2,7 +2,8 @@ cmake_minimum_required(VERSION 3.25)
 
 # Must come before project(): project() creates an empty CMAKE_OSX_DEPLOYMENT_TARGET
 # cache entry, after which a plain set(... CACHE ...) is ignored and the binaries get
-# the SDK's version as their minimum (macOS 26 with Xcode 26). An explicit -D wins.
+# the SDK's version as their minimum (macOS 26 with Xcode 26). An explicit -D wins;
+# an environment MACOSX_DEPLOYMENT_TARGET is ignored (pass -D instead).
 if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version" FORCE)
 endif()
