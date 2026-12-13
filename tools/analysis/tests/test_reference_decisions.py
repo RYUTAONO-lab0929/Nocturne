@@ -12,6 +12,7 @@ REFERENCES = Path(__file__).resolve().parents[3] / "docs" / "research" / "REFERE
 SECTION = "## Known inconsistencies inside the official documents"
 FIELDS = ("Reading A", "Reading B", "Decision", "Rationale", "Evidence", "Code", "Follow-up")
 TAGS = ("DOCUMENTED", "INFERRED", "UNVERIFIED", "UNSUPPORTED")
+EXPECTED_ITEMS = 11  # raise when an item is added; items are never removed
 
 
 def parse_items(text):
@@ -21,14 +22,19 @@ def parse_items(text):
     body = re.split(r"^## ", body, maxsplit=1, flags=re.M)[0]  # stop at the next top-level section
     items = {}
     for m in re.finditer(r"^### (\d+)\. (.+?)\n(.*?)(?=^### |\Z)", body, flags=re.M | re.S):
-        fields = dict(re.findall(r"^- \*\*([^*]+?):\*\*[ \t]*(.*)$", m.group(3), flags=re.M))
-        items[int(m.group(1))] = (m.group(2).strip(), fields)
+        number, title = int(m.group(1)), m.group(2).strip()
+        assert number not in items, f"item {number} appears twice"
+        fields = {}
+        for name, value in re.findall(r"^- \*\*([^*]+?):\*\*[ \t]*(.*)$", m.group(3), flags=re.M):
+            assert name not in fields, f"item {number} ({title}) has {name} twice"
+            fields[name] = value
+        items[number] = (title, fields)
     return items
 
 
 def test_items_present_and_numbered_without_gaps():
     items = parse_items(REFERENCES.read_text(encoding="utf-8"))
-    assert len(items) >= 10  # the ten recorded by NOC-RES-001 plus any added since
+    assert len(items) == EXPECTED_ITEMS
     assert sorted(items) == list(range(1, len(items) + 1))
 
 
@@ -50,3 +56,16 @@ def test_parser_rejects_an_item_without_decision():
     broken = f"{SECTION}\n\n### 1. Example\n\n- **Reading A:** a\n- **Reading B:** b\n"
     _, fields = parse_items(broken)[1]
     assert "Decision" not in fields
+
+
+def test_parser_rejects_a_duplicated_field():
+    """A second Decision line would otherwise silently replace the first."""
+    dup = f"{SECTION}\n\n### 1. Example\n\n- **Decision:** a\n- **Decision:** b\n"
+    with pytest.raises(AssertionError, match="Decision twice"):
+        parse_items(dup)
+
+
+def test_parser_rejects_a_duplicated_item_number():
+    dup = f"{SECTION}\n\n### 1. One\n\n- **Decision:** a\n\n### 1. Again\n\n- **Decision:** b\n"
+    with pytest.raises(AssertionError, match="appears twice"):
+        parse_items(dup)

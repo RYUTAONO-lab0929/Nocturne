@@ -63,6 +63,8 @@ Send: CC99 (param MSB), CC98 (param LSB), CC6 (value MSB), CC38 (value LSB). 7-b
 
 ## 6. Program NRPNs [OM p.79-80]
 
+Ranges below are as printed. Where they contradict other pages, Nocturne's receive/transmit rules are decided in docs/research/REFERENCES.md, Known inconsistencies #1 (FX select), #3 (pitch bend) and #8 (unison mode); rows marked † are affected.
+
 | NRPN | Range | Parameter | NRPN | Range | Parameter |
 |---|---|---|---|---|---|
 | 0 | 0-60 | Osc 1 Freq | 89 | 0-255 | LFO Initial Amt |
@@ -81,12 +83,12 @@ Send: CC99 (param MSB), CC98 (param LSB), CC6 (value MSB), CC38 (value LSB). 7-b
 | 28 | 0-3 | Glide Mode | 113 | 0-1 | AT → High-pass |
 | 29 | 0-1 | Glide On/Off | 114 | 0-1 | AT → VCA |
 | 30 | 0-127 | Glide Rate | 115 | 0-1 | AT → LFO Amt |
-| 31 | 0-24 | Pitch Bend Range | 119 | 0-5 | FX 1 Select |
+| 31 | 0-24 † (clamp to 12, #3) | Pitch Bend Range | 119 | 0-5 † (receive 0-9, #1) | FX 1 Select |
 | 32 | 0-127 | Noise Level | 120 | 0-127 | FX 1 Mix |
 | 33 | 0-127 | Slop | 121 | 0-255 | FX 1 Param 1 |
 | 45 | 0-164 | Low-pass Freq | 122 | 0-127 | FX 1 Param 2 |
 | 46 | 0-255 | Low-pass Res | 123 | 0-1 | FX 1 Sync |
-| 47 | 0-2 | Low-pass Key Amt | 127 | 0-9 | FX 2 Select |
+| 47 | 0-2 | Low-pass Key Amt | 127 | 0-9 † (receive 0-13, #1) | FX 2 Select |
 | 48 | 0-1 | Low-pass Vel On | 128 | 0-127 | FX 2 Mix |
 | 49 | 0-164 | High-pass Freq | 129 | 0-255 | FX 2 Param 1 |
 | 50 | 0-255 | High-pass Res | 130 | 0-127 | FX 2 Param 2 |
@@ -100,7 +102,7 @@ Send: CC99 (param MSB), CC98 (param LSB), CC6 (value MSB), CC38 (value LSB). 7-b
 | 68 | 0-127 | VCA Env Decay | 148 | 0-1 | PolyMod → Low-pass |
 | 69 | 0-127 | VCA Env Sustain | 149 | 0-1 | PolyMod → High-pass |
 | 70 | 0-127 | VCA Env Release | 156 | 0-1 | Unison On/Off |
-| 71 | 0-1 | VCA Env Vel On/Off | 157 | 0-6 | Unison Mode |
+| 71 | 0-1 | VCA Env Vel On/Off | 157 | 0-6 † (identity onto unison_mode, #8) | Unison Mode |
 | 77 | 0-254 | Low-pass Env Amt | 158 | 0-5 | Key Mode |
 | 78 | 0-127 | Filter Env Attack | 160 | 0-1 | Arp On/Off |
 | 79 | 0-127 | Filter Env Decay | 161 | 0-4 | Arp Mode |
@@ -119,13 +121,15 @@ Send: CC99 (param MSB), CC98 (param LSB), CC6 (value MSB), CC38 (value LSB). 7-b
 | 832-895 | 0-127 | vel 5 | 896-959 | 12-108 | note 6 |
 | 960-1023 | 0-127 | vel 6 | | | |
 
-Value-meaning notes (INFERRED unless stated): bipolar 0-254 params centre at 127; Glide Mode 0-3 = FR, FRA, FT, FTA (order of manual, OM p.49-50); Arp Mode 0-4 = Up, Down, Up+Down, Random, Assign (OM p.41 order); Arp Range 0-2 = 1-3 octaves; Arp Time Sig 0-9 = the 10 clock values Half…32nd (OM p.40); Unison Mode 0-6 = voice counts and/or chord memory (UNVERIFIED mapping); Key Mode 0-5 = LO/LOr/Hi/Hir/LAS/LAr (order INFERRED: each priority followed by its retrigger variant; no source gives the values; an earlier draft of the parameter matrix guessed LO/Hi/LAS/LOr/Hir/LAr; the plug-in uses this order, NOC-VOICE-004; the default LAr is index 5 in both); Seq Mode / Seq Play Mode meanings UNVERIFIED; FX select index↔type mapping UNVERIFIED.
+Value-meaning notes (INFERRED unless stated): bipolar 0-254 params centre at 127; Glide Mode 0-3 = FR, FRA, FT, FTA (order of manual, OM p.49-50); Arp Mode 0-4 = Up, Down, Up+Down, Random, Assign (OM p.41 order); Arp Range 0-2 = 1-3 octaves; Arp Time Sig 0-9 = the 10 clock values Half…32nd (OM p.40); Unison Mode 0-6 = voice counts and/or chord memory (UNVERIFIED mapping; Nocturne maps by identity, 0-5 = 1-6 voices, 6 = Chord, REFERENCES #8); Key Mode 0-5 = LO/LOr/Hi/Hir/LAS/LAr (order INFERRED: each priority followed by its retrigger variant; no source gives the values; an earlier draft of the parameter matrix guessed LO/Hi/LAS/LOr/Hir/LAr; the plug-in uses this order, NOC-VOICE-004; the default LAr is index 5 in both); Seq Mode / Seq Play Mode meanings UNVERIFIED; FX select index↔type mapping UNVERIFIED (Nocturne uses manual order, REFERENCES #1).
 
 Not present in NRPN table: Hold, Osc 1 fine (does not exist), program-level vintage mode, MPE settings.
 
 ## 7. Global NRPNs [OM p.78; repeated p.80]
 
-1024 Master Fine Tune 0-100 · 1025 Master Coarse Tune 0-24 · 1026 MIDI Channel 0-16 (0 = All) · 1027 MIDI Clock 0-3 (Off/Master/Slave/Slave Thru; p.80 says 0-4) · 1028 Clock Port 0-1 · 1029 Param Send 0-2 (NRPN/CC/Off; received not transmitted) · 1030 Param Receive 0-2 (transmitted, ignored on receive) · 1031 MIDI Control 0-1 · 1032 SysEx 0-1 · 1033 MIDI Out 0-3 (Off/MIDI/USB/MIDI+USB; p.80 says 0-1) · 1035 Local Control 0-1 · 1037 Pot Mode 0-2 · 1039 Seq Jack 0-3 · 1040 Sustain Polarity 0-3 · 1041 Velocity Response 0-3 · 1042 AT Response 0-3 · 1043 Mono/Stereo 0-1 · 1044 Alt Tuning 0-16.
+Ranges as printed; decisions for the contradictory ones are in docs/research/REFERENCES.md, Known inconsistencies #5, #6 and #11.
+
+1024 Master Fine Tune 0-100 · 1025 Master Coarse Tune 0-24 · 1026 MIDI Channel 0-16 (0 = All) · 1027 MIDI Clock 0-3 (Off/Master/Slave/Slave Thru; p.80 says 0-4; not acted on, REFERENCES #6) · 1028 Clock Port 0-1 · 1029 Param Send 0-2 (NRPN/CC/Off; received not transmitted) · 1030 Param Receive 0-2 (transmitted, ignored on receive) · 1031 MIDI Control 0-1 · 1032 SysEx 0-1 · 1033 MIDI Out 0-3 (Off/MIDI/USB/MIDI+USB; p.80 says 0-1; not acted on, REFERENCES #6) · 1035 Local Control 0-1 · 1037 Pot Mode 0-2 · 1039 Seq Jack 0-3 · 1040 Sustain Polarity 0-3 · 1041 Velocity Response 0-3 (Nocturne 0-7, REFERENCES #11) · 1042 AT Response 0-3 (Nocturne 0-7, REFERENCES #5) · 1043 Mono/Stereo 0-1 · 1044 Alt Tuning 0-16.
 
 Control NRPN (not stored) [OM p.81]: 1088 Seq Play/Stop 0-1 (normal seq-jack mode only).
 
