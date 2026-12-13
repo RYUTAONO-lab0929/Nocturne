@@ -34,6 +34,15 @@ target_link_libraries(nocturne_render PRIVATE nocturne_dsp)
 add_executable(nocturne_bench tools/benchmarking/nocturne_bench.cpp)
 target_link_libraries(nocturne_bench PRIVATE nocturne_dsp)
 
+# Long-run stress soak (NOC-QA-003): renders simulated minutes through the whole
+# audio path with a seeded workload; docs/perf/SOAK.md. Short runs are in ctest below.
+add_executable(nocturne_soak tools/stress/nocturne_soak.cpp)
+target_link_libraries(nocturne_soak PRIVATE nocturne_dsp)
+if(NOCTURNE_SANITIZERS)
+    target_compile_options(nocturne_soak PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(nocturne_soak PRIVATE -fsanitize=address,undefined)
+endif()
+
 add_executable(lpf_compare tools/analysis/lpf_compare.cpp)
 target_link_libraries(lpf_compare PRIVATE nocturne_dsp)
 add_executable(osc_alias tools/analysis/osc_alias.cpp)
@@ -145,6 +154,27 @@ if(NOCTURNE_BUILD_TESTS)
     add_test(NAME perf.cpu_guard_48k_128_6voices COMMAND nocturne_cpu_guard)
     set_tests_properties(perf.cpu_guard_48k_128_6voices PROPERTIES
         SKIP_RETURN_CODE 77 RUN_SERIAL TRUE LABELS performance TIMEOUT 120)
+
+    # Stress soak (NOC-QA-003, docs/perf/SOAK.md): short seeded runs of the whole
+    # audio path, every check hard (CPU time is only printed). Sanitizer builds run
+    # them too. The *_detects_* tests inject a fault in the rig (never in src/dsp)
+    # and pass only if the named check trips, so the checks are known to fail.
+    set(NOCTURNE_SOAK_SHORT_SECONDS 10)
+    foreach(seed 1 2)
+        add_test(NAME stress.soak_short_seed${seed}
+            COMMAND nocturne_soak --seconds ${NOCTURNE_SOAK_SHORT_SECONDS} --seed ${seed} --quiet)
+    endforeach()
+    add_test(NAME stress.soak_detects_nan COMMAND nocturne_soak --seconds 8 --inject nan --expect nonfinite --quiet)
+    add_test(NAME stress.soak_detects_stuck_voice COMMAND nocturne_soak --seconds 8 --inject stuck --expect stuck --quiet)
+    add_test(NAME stress.soak_detects_growing_dc COMMAND nocturne_soak --seconds 8 --inject dc --expect silence --quiet)
+    add_test(NAME stress.soak_detects_dc_offset
+        COMMAND nocturne_soak --seconds 14 --inject offset --inject-at 0 --probe-every 100 --expect dc --quiet)
+    add_test(NAME stress.soak_detects_runaway COMMAND nocturne_soak --seconds 8 --inject blowup --expect bound --quiet)
+    set_tests_properties(
+        stress.soak_short_seed1 stress.soak_short_seed2 stress.soak_detects_nan stress.soak_detects_stuck_voice
+        stress.soak_detects_growing_dc stress.soak_detects_dc_offset stress.soak_detects_runaway
+        PROPERTIES LABELS stress TIMEOUT 300
+        ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1")
 
     # Plug-in integration tests (need JUCE): the real processor's state handling.
     if(NOCTURNE_BUILD_PLUGIN)
