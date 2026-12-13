@@ -52,6 +52,7 @@ void NocturneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     // 1x with no latency (NOC-DSP-OSC-006). Report it so hosts compensate.
     setLatencySamples (dsp::NewtonLowpass::latencySamplesAt (sampleRate));
     clock.prepare (sampleRate);
+    arp.reset(); // the engine was just reset too: no key, no sounding note, sustain up
     const int fxBlock = std::max (1, samplesPerBlock);
     distortion.setAmount (snapshot.distortionAmount());
     distortion.prepare (sampleRate); // starts at the current amount, no fade
@@ -65,23 +66,31 @@ bool NocturneProcessor::isBusesLayoutSupported (const BusesLayout& layouts) cons
     return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
 }
 
-void NocturneProcessor::handleMidi (const juce::MidiMessage& m) noexcept
+void NocturneProcessor::handleMidi (const juce::MidiMessage& m, int sampleOffset, EngineSink& sink) noexcept
 {
+    // Keys and the sustain pedal go through the arpeggiator (NOC-SEQ-001): with
+    // it off they reach the engine unchanged; with it on it plays the notes.
     if (m.isNoteOn())
     {
-        chordCapture.noteOn (m.getNoteNumber()); // only while Chord Learn is on
-        engine.noteOn (m.getNoteNumber(), m.getFloatVelocity());
+        chordCapture.noteOn (m.getNoteNumber()); // played keys only, while Chord Learn is on
+        arp.keyOn (m.getNoteNumber(), m.getFloatVelocity(), sampleOffset, sink);
     }
     else if (m.isNoteOff())
-        engine.noteOff (m.getNoteNumber());
+        arp.keyOff (m.getNoteNumber(), sink);
     else if (m.isSustainPedalOn())
-        engine.setSustain (true);
+        arp.setPedal (true, sink);
     else if (m.isSustainPedalOff())
-        engine.setSustain (false);
+        arp.setPedal (false, sink);
     else if (m.isAllNotesOff())
+    {
+        arp.clearKeys (sink); // latched keys too, and the arpeggiated note
         engine.allNotesOff();
+    }
     else if (m.isAllSoundOff())
+    {
+        arp.clearKeys (sink);
         engine.allSoundOff();
+    }
     else if (m.isPitchWheel())
     {
         pitchWheel = static_cast<float> ((m.getPitchWheelValue() - 8192) / 8192.0);
@@ -90,7 +99,7 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m) noexcept
     else if (m.isResetAllControllers()) // CC 121 (OM p.74); what it resets is INFERRED after MIDI RP-015 (#173)
     {
         engine.resetControllers(); // pressure and mod wheel to 0
-        engine.setSustain (false); // sustain pedal up
+        arp.setPedal (false, sink); // sustain pedal up (Hold, if on, still holds)
         pitchWheel = 0.0f;         // pitch bend centred
         pitchBendSemis = 0.0f;
         midiParams.resetChannel (m.getChannel()); // NRPN selection to null (RP-015, INFERRED)
@@ -169,26 +178,41 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     // Sample-accurate MIDI: render up to each event, then apply it. Voice
     // parameters received as CC / NRPN change at the event's sample; the
     // distortion and effects below run once per block and take the values
-    // as they stand at the block's end (NOC-MIDI-001).
+    // as they stand at the block's end (NOC-MIDI-001). The arpeggiator's
+    // notes start and end at their own ticks between the events; events at a
+    // sample are applied before a tick at that sample (NOC-SEQ-001).
+    EngineSink sink { engine };
+    arp.beginBlock (clock, snapshot.arpSettings(), sink);
     int pos = 0;
+    auto renderTo = [&] (int target) {
+        for (int t = arp.nextTickOffset(); t < target; t = arp.nextTickOffset())
+        {
+            if (t > pos)
+            {
+                engine.setTransport (clock.ppqAt (pos), clock.ppqPerSample());
+                engine.render (left + pos, right + pos, t - pos);
+                pos = t;
+            }
+            arp.processTick (sink);
+            noteLowest (engine.lowestHeldNote());
+        }
+        if (target > pos)
+        {
+            engine.setTransport (clock.ppqAt (pos), clock.ppqPerSample());
+            engine.render (left + pos, right + pos, target - pos);
+            pos = target;
+        }
+    };
     for (const auto metadata : midi)
     {
         const int eventPos = juce::jlimit (0, numSamples, metadata.samplePosition);
-        if (eventPos > pos)
-        {
-            engine.setTransport (clock.ppqAt (pos), clock.ppqPerSample());
-            engine.render (left + pos, right + pos, eventPos - pos);
-            pos = eventPos;
-        }
-        handleMidi (metadata.getMessage());
+        renderTo (eventPos);
+        handleMidi (metadata.getMessage(), pos, sink);
         noteLowest (engine.lowestHeldNote());
         engine.setParams (snapshot.read (pitchBendSemis));
+        arp.setSettings (snapshot.arpSettings(), pos, sink); // a CC / NRPN may have changed it
     }
-    if (pos < numSamples)
-    {
-        engine.setTransport (clock.ppqAt (pos), clock.ppqPerSample());
-        engine.render (left + pos, right + pos, numSamples - pos);
-    }
+    renderTo (numSamples);
 
     // Distortion on the summed voices, before the effects (NOC-DSP-DIST-001;
     // the order is a hypothesis, U-OUT-3). Amount 0 leaves the buffer untouched.

@@ -127,6 +127,12 @@ inline constexpr const char* chordNote4 = "unison_chord_note4";
 inline constexpr const char* chordNote5 = "unison_chord_note5";
 inline constexpr const char* chordNote6 = "unison_chord_note6";
 inline constexpr const char* chordLearn = "chord_learn";
+// NOC-SEQ-001 (#48): arpeggiator (OM p.38-41, NRPN 160-163) and Hold (OM p.49), appended
+inline constexpr const char* arpOn = "arp_on";
+inline constexpr const char* arpMode = "arp_mode";
+inline constexpr const char* arpOctaves = "arp_octaves";
+inline constexpr const char* clockValue = "clock_value";
+inline constexpr const char* hold = "hold";
 inline constexpr const char* chordNotes[] = { chordNote1, chordNote2, chordNote3, chordNote4, chordNote5, chordNote6 };
 } // namespace pid
 
@@ -166,6 +172,10 @@ inline constexpr const char* kKeyModes[] = { "Low", "Low Retrig", "High", "High 
 inline constexpr const char* kStereoMono[] = { "Stereo", "Mono" };
 inline constexpr const char* kCurves[] = { "Curve 1", "Curve 2", "Curve 3", "Curve 4", "Curve 5", "Curve 6", "Curve 7", "Curve 8" };
 inline constexpr const char* kLfoShapes[] = { "Triangle", "Sawtooth", "Reverse Sawtooth", "Square", "Random" };
+inline constexpr const char* kArpModes[] = { "Up", "Down", "Up+Down", "Random", "Assign" };
+inline constexpr const char* kArpOctaves[] = { "1 Octave", "2 Octaves", "3 Octaves" };
+inline constexpr const char* kClockValues[] = { "Half", "Quarter", "8th", "8th Dotted", "8th Swing",
+                                                "8th Triplet", "16th", "16th Swing", "16th Triplet", "32nd" };
 // Effect type names in fx::Type order (manual order, OM p.29-30); slot A uses the first 10.
 inline constexpr const char* kFxTypes[] = { "Off", "BBD Delay", "Digital Delay", "Chorus", "Phaser 1", "Phaser 2",
                                             "Phaser 3", "Ring Mod", "Flanger 1", "Flanger 2", "Hall", "Room",
@@ -285,6 +295,13 @@ inline constexpr ParamSpec kParams[] = {
     // keys pressed, off = store them as the chord (PluginProcessor). An action, not a sound
     // parameter: not automatable, always loaded off and written as 0 (StateFormat.h).
     { pid::chordLearn, "Chord Learn", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (chordLearn), false },
+    // Arpeggiator (NOC-SEQ-001, #48): off by default, so older states load with it off.
+    { pid::arpOn, "Arpeggiator", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (arpOn) },
+    { pid::arpMode, "Arp Mode", 0, 4, Kind::choice, detail::kArpModes, NOCTURNE_FIELD (arpMode) },
+    { pid::arpOctaves, "Arp Octaves", 0, 2, Kind::choice, detail::kArpOctaves, NOCTURNE_FIELD (arpOctaves) },
+    { pid::clockValue, "Clock Value", 0, 9, Kind::choice, detail::kClockValues, NOCTURNE_FIELD (clockValue) },
+    // Hold (OM p.49): latches the arpeggio; with the arpeggiator off it holds notes like the sustain pedal.
+    { pid::hold, "Hold", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (hold) },
 };
 #undef NOCTURNE_FIELD
 

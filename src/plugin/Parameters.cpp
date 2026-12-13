@@ -100,7 +100,9 @@ ParameterSnapshot::ParameterSnapshot (const Source& src)
       pan (src (pid::panSpread)), uniOn (src (pid::unisonOn)), uniMode (src (pid::unisonMode)),
       keyMode (src (pid::keyMode)), stereoMono (src (pid::stereoMono)),
       velCurve (src (pid::velCurve)), atCurve (src (pid::atCurve)),
-      chordSize (src (pid::chordSize)), learn (src (pid::chordLearn))
+      chordSize (src (pid::chordSize)), learn (src (pid::chordLearn)),
+      arpOn (src (pid::arpOn)), arpMode (src (pid::arpMode)), arpOctaves (src (pid::arpOctaves)),
+      clockValue (src (pid::clockValue)), hold (src (pid::hold))
 {
     for (std::size_t i = 0; i < chordNotes.size(); ++i)
         chordNotes[i] = src (pid::chordNotes[i]);
@@ -187,6 +189,17 @@ void ParameterSnapshot::applyEffects (dsp::fx::EffectsChain& chain) const noexce
     chain.setSlot (0, slot (fxA));
     chain.setSlot (1, slot (fxB));
     chain.setEnabled (fxOn->load() >= 0.5f);
+}
+
+dsp::ArpSettings ParameterSnapshot::arpSettings() const noexcept
+{
+    hw::HardwareValues h;
+    h.arpOn = arpOn->load() >= 0.5f;
+    h.arpMode = arpMode->load();
+    h.arpOctaves = arpOctaves->load();
+    h.clockValue = clockValue->load();
+    h.hold = hold->load() >= 0.5f;
+    return hw::toArpSettings (h);
 }
 
 float ParameterSnapshot::pitchBendRange() const noexcept

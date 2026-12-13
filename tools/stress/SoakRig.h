@@ -64,6 +64,7 @@
 #include "dsp/output/MasterVolume.h"
 #include "dsp/output/OutputStage.h"
 #include "dsp/params/HardwareMapping.h"
+#include "dsp/sequencing/Arpeggiator.h"
 #include "dsp/sequencing/HostClock.h"
 #include "dsp/voices/SynthEngine.h"
 #include "midi/LiveParams.h"
@@ -250,6 +251,7 @@ public:
         engine.setParams (read());
         masterVolume.prepare (sampleRate, engine.getParams().masterVolume);
         clock.prepare (sampleRate);
+        arp.reset();
         distortion.setAmount (distortionAmount());
         distortion.prepare (sampleRate);
         effects.prepare (sampleRate, maxBlockSize, dsp::fx::makeEffect);
@@ -271,25 +273,38 @@ public:
             if (note >= 0 && (blockLowest < 0 || note < blockLowest))
                 blockLowest = note;
         };
+        // The arpeggiator in front of the engine, its ticks between the events (NOC-SEQ-001).
+        Sink sink { engine };
+        arp.beginBlock (clock, arpSettings(), sink);
         int pos = 0;
-        for (int e = 0; e < numEvents; ++e)
-        {
-            const int eventPos = std::clamp (events[e].pos, 0, n);
-            if (eventPos > pos)
+        auto renderTo = [&] (int target) {
+            for (int t = arp.nextTickOffset(); t < target; t = arp.nextTickOffset())
+            {
+                if (t > pos)
+                {
+                    engine.setTransport (clock.ppqAt (pos), clock.ppqPerSample());
+                    engine.render (l + pos, r + pos, t - pos);
+                    pos = t;
+                }
+                arp.processTick (sink);
+                noteLowest (engine.lowestHeldNote());
+            }
+            if (target > pos)
             {
                 engine.setTransport (clock.ppqAt (pos), clock.ppqPerSample());
-                engine.render (l + pos, r + pos, eventPos - pos);
-                pos = eventPos;
+                engine.render (l + pos, r + pos, target - pos);
+                pos = target;
             }
-            handle (events[e]);
+        };
+        for (int e = 0; e < numEvents; ++e)
+        {
+            renderTo (std::clamp (events[e].pos, 0, n));
+            handle (events[e], pos, sink);
             noteLowest (engine.lowestHeldNote());
             engine.setParams (read());
+            arp.setSettings (arpSettings(), pos, sink);
         }
-        if (pos < n)
-        {
-            engine.setTransport (clock.ppqAt (pos), clock.ppqPerSample());
-            engine.render (l + pos, r + pos, n - pos);
-        }
+        renderTo (n);
         tap.stage (stEngine, l, r, n);
 
         distortion.setAmount (distortionAmount());
@@ -360,28 +375,44 @@ private:
         effects.setEnabled (h.fxOn);
     }
 
-    void handle (const Event& e) noexcept
+    /** NocturneProcessor::EngineSink: the arpeggiator's notes take the engine's own note path. */
+    struct Sink
+    {
+        dsp::SynthEngine& engine;
+        void noteOn (int note, float velocity) noexcept { engine.noteOn (note, velocity); }
+        void noteOff (int note) noexcept { engine.noteOff (note); }
+        void sustain (bool down) noexcept { engine.setSustain (down); }
+    };
+    dsp::ArpSettings arpSettings() const noexcept { return hw::toArpSettings (state::toHardwareValues (liveValues())); }
+
+    void handle (const Event& e, int pos, Sink& sink) noexcept
     {
         switch (e.kind)
         {
             case Event::noteOn:
                 if (e.value > 0.0f)
-                    engine.noteOn (e.note, e.value);
+                    arp.keyOn (e.note, e.value, pos, sink);
                 else
-                    engine.noteOff (e.note); // MIDI note-on with velocity 0
+                    arp.keyOff (e.note, sink); // MIDI note-on with velocity 0
                 break;
-            case Event::noteOff: engine.noteOff (e.note); break;
-            case Event::sustainOn: engine.setSustain (true); break;
-            case Event::sustainOff: engine.setSustain (false); break;
-            case Event::allNotesOff: engine.allNotesOff(); break;
-            case Event::allSoundOff: engine.allSoundOff(); break;
+            case Event::noteOff: arp.keyOff (e.note, sink); break;
+            case Event::sustainOn: arp.setPedal (true, sink); break;
+            case Event::sustainOff: arp.setPedal (false, sink); break;
+            case Event::allNotesOff:
+                arp.clearKeys (sink);
+                engine.allNotesOff();
+                break;
+            case Event::allSoundOff:
+                arp.clearKeys (sink);
+                engine.allSoundOff();
+                break;
             case Event::pitchWheel:
                 pitchWheel = e.value;
                 pitchBendSemis = pitchWheel * pitchBendRange();
                 break;
             case Event::resetControllers:
                 engine.resetControllers();
-                engine.setSustain (false);
+                arp.setPedal (false, sink);
                 pitchWheel = 0.0f;
                 pitchBendSemis = 0.0f;
                 receiver.resetChannel (e.channel); // NRPN selection to null
@@ -416,6 +447,7 @@ private:
     dsp::fx::EffectsChain effects;
     dsp::MasterVolume masterVolume;
     dsp::HostClock clock;
+    dsp::Arpeggiator arp;
     std::vector<float> left, right, fxMonoScratch;
 };
 

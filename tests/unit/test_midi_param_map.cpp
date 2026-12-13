@@ -83,6 +83,8 @@ const CcRow kExpectedCc[] = {
     { 44, pid::aenvD, 127 },      { 45, pid::aenvS, 127 },       { 46, pid::aenvR, 127 },
     { 47, pid::lpfEnvAmt, 254 },  { 50, pid::fenvA, 127 },       { 51, pid::fenvD, 127 },
     { 52, pid::fenvS, 127 },      { 53, pid::fenvR, 127 },       { 54, pid::hpfEnvAmt, 254 },
+    { 58, pid::arpOn, 1 },        { 59, pid::arpMode, 4 },       { 60, pid::arpOctaves, 2 },
+    { 62, pid::clockValue, 9 },
     { 65, pid::glideOn, 1 },      { 67, pid::osc1Freq, 60 },     { 69, pid::osc1Level, 127 },
     { 70, pid::osc1Shape, 254 },  { 71, pid::osc1Pw, 255 },      { 75, pid::osc2Freq, 60 },
     { 76, pid::osc2Fine, 254 },   { 77, pid::osc2Level, 127 },   { 78, pid::osc2Shape, 254 },
@@ -131,6 +133,9 @@ const NrpnRow kExpectedNrpn[] = {
     { 149, pid::pmDestHpf, 1, 1 },       { 156, pid::unisonOn, 1, 1 },        { 157, pid::unisonMode, 6, 6 },
     { 158, pid::keyMode, 5, 5 },         { 1041, pid::velCurve, 7, 3 },       { 1042, pid::atCurve, 7, 3 },
     { 1043, pid::stereoMono, 1, 1 },
+    // Arpeggiator (#48, OM p.80)
+    { 160, pid::arpOn, 1, 1 },           { 161, pid::arpMode, 4, 4 },         { 162, pid::arpOctaves, 2, 2 },
+    { 163, pid::clockValue, 9, 9 },
 };
 } // namespace
 

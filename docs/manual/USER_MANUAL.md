@@ -357,6 +357,42 @@ time range as the filter envelope.
 A note that takes over a voice still sounding a different note first fades the old
 note out over 3 ms, so voice stealing does not click (INFERRED, U-ENV-4).
 
+### Arpeggiator
+
+Plays the held keys one at a time, in time with the host's tempo [OM p.38-41]. The
+rules Nocturne uses where the hardware's documents are silent are INFERRED and listed
+in [ARPEGGIATOR.md](../specs/ARPEGGIATOR.md).
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| On | `arp_on` | Off / On | Off | Yes | CC 58 · NRPN 160 |
+| Mode | `arp_mode` | Choices: Up / Down / Up+Down / Random / Assign | Up | Yes | CC 59 · NRPN 161 |
+| Octaves | `arp_octaves` | Choices: 1 Octave / 2 Octaves / 3 Octaves | 1 Octave | Yes | CC 60 · NRPN 162 |
+| Value | `clock_value` | Choices: Half / Quarter / 8th / 8th Dotted / 8th Swing / 8th Triplet / 16th / 16th Swing / 16th Triplet / 32nd | 16th | Yes | CC 62 · NRPN 163 |
+| Hold | `hold` | Off / On | Off | Yes | — |
+
+- **On** (`arp_on`) — "Arpeggiator". Switches the arpeggiator on. Keys you hold are
+  then played as a pattern instead of together. Switching it off stops the pattern
+  at once; keys still held stay silent until you play them again.
+- **Mode** (`arp_mode`) — "Arp Mode". The order of the notes: lowest to highest,
+  highest to lowest, up and back down (the top and bottom notes are not played
+  twice), a random pick each step, or Assign: the order you pressed the keys. The
+  five modes are DOCUMENTED [OM p.41]; the index order and the details are INFERRED
+  (U-ARP-2).
+- **Octaves** (`arp_octaves`) — "Arp Octaves". The pattern is played in 1, 2 or 3
+  octaves, one octave after the other, going up from the keys you hold.
+- **Value** (`clock_value`) — "Clock Value". The note length of each step, as a
+  share of the host's beat (Quarter = one beat). Swing values play each pair of
+  steps long-short; each note sounds for half its step. Swing amount and note length
+  are INFERRED (U-ARP-1). When the host plays, the steps sit on its bar grid; when it
+  is stopped, the arpeggiator keeps running at the last tempo and starts with the
+  first key.
+- **Hold** (`hold`) — "Hold". With the arpeggiator on, the pattern keeps playing
+  after you let go of the keys; the next chord you play after letting go of all keys
+  replaces it, and keys added while one is still held join it [OM p.38-41]. With the
+  arpeggiator off, Hold keeps notes sounding like a held sustain pedal until you
+  switch it off [OM p.49]. Behaviour details INFERRED (U-ARP-3).
+
 ### LFO
 
 One LFO shared by all six voices (INFERRED, U-LFO-2) with five shapes and six
@@ -679,8 +715,11 @@ The stored chord is written to the parameters by the plug-in's user-interface th
 can appear as its own step in the host's undo history. Which note lands on the key
 and the other playing rules are INFERRED (U-UNI-2, U-UNI-3).
 
-**Hold / latch** is not implemented yet; it is planned with the arpeggiator
-([#48](https://github.com/RYUTAONO-lab0929/Nocturne/issues/48)).
+**Hold / latch** and the **arpeggiator** are in the [Arpeggiator](#arpeggiator)
+section. The arpeggiator sends its notes into the same voices as your playing, so
+Unison stacks every arpeggiated note and Chord mode plays the stored chord on each
+step. With the arpeggiator on, the sustain pedal keeps released keys in the pattern
+until it comes up (INFERRED, U-ARP-3).
 
 ## Effects
 
@@ -742,7 +781,7 @@ preset:
 
 Not implemented yet (planned, no issue yet; see [FEATURE_PARITY.md](../specs/FEATURE_PARITY.md)):
 master tune and transpose, the 16 alternative tunings, program volume, and an
-internal BPM with tap tempo (planned with the arpeggiator and sequencer, #48 and #49).
+internal BPM with tap tempo (the arpeggiator follows the host tempo; planned with the sequencer, #49).
 MIDI channel, local control, pot modes, pedal settings, calibration and other
 hardware-only globals are out of scope for a plug-in; the host handles MIDI routing.
 
@@ -756,15 +795,15 @@ hardware-only globals are out of scope for a plug-in; the host handles MIDI rout
 | Pitch Bend | bends all oscillators by up to Bend Range semitones |
 | CC 1 (mod wheel) | adds LFO depth on top of Initial Amt [OM p.58] |
 | Channel pressure | aftertouch, through the AT Curve and the Aftertouch section |
-| CC 64 (sustain) | holds released notes while down (≥ 64) |
-| CC 120 (All Sound Off) | silences every voice at once and clears held pressure |
-| CC 123 (All Notes Off) | releases every note (release stages play out) |
+| CC 64 (sustain) | holds released notes while down (≥ 64); with the arpeggiator on, keeps released keys in the pattern |
+| CC 120 (All Sound Off) | silences every voice at once, clears held pressure and stops the arpeggiator (held and latched keys are cleared) |
+| CC 123 (All Notes Off) | releases every note (release stages play out) and stops the arpeggiator (held and latched keys are cleared) |
 | CC 121 (Reset All Controllers) | mod wheel and pressure to 0 (5 ms glide), pitch bend centred, sustain released, and the channel's NRPN selection cleared (what it resets is INFERRED) |
-| Parameter CCs (33 numbers between CC 5 and CC 109) | move the control listed with that CC in the "HW CC / NRPN" column |
+| Parameter CCs (37 numbers between CC 5 and CC 109) | move the control listed with that CC in the "HW CC / NRPN" column |
 | NRPN (CC 99 / 98 number, CC 6 / 38 value) | move the control listed with that NRPN number |
 | CC 96 / 97 (data increment / decrement) | step the selected NRPN's control by one |
 
-Tempo and bar position come from the host transport (the hardware uses MIDI clock).
+Tempo and bar position come from the host transport (the hardware uses MIDI clock); the arpeggiator follows them.
 
 **Parameter CCs and NRPNs** ([#57](https://github.com/RYUTAONO-lab0929/Nocturne/issues/57);
 the full table is in `src/midi/MidiParamMap.h`):
@@ -783,7 +822,7 @@ the full table is in `src/midi/MidiParamMap.h`):
   control, clamped to its range: Bend Range takes 0–24 but stops at 12, the effect
   types take the full lists (0–9 and 0–13), Vel / AT Curve take 0–7, Unison Mode 0–6
   (6 = Chord). NRPN 127/127, an RPN, or CC 121 clears the selection. NRPNs for
-  features Nocturne does not have (arpeggiator, sequencer, MIDI clock and port
+  features Nocturne does not have (BPM, sequencer, MIDI clock and port
   settings, tunings) are ignored. Some value orders are not documented by the
   hardware (LFO shape, effect type, Stereo/Mono: UNVERIFIED).
 - **Timing.** The sound follows a received value at once, at the MIDI event's sample
@@ -843,9 +882,10 @@ The hardware's complete MIDI implementation is summarised in
   [UNKNOWN_PARAMETERS.md](../research/UNKNOWN_PARAMETERS.md).
 - **Filter order.** Nocturne puts the HP filter before the LP filter (hypothesis H1);
   the hardware order is UNVERIFIED (U-FLT-5).
-- **Not implemented yet:** arpeggiator ([#48](https://github.com/RYUTAONO-lab0929/Nocturne/issues/48)),
-  step sequencer ([#49](https://github.com/RYUTAONO-lab0929/Nocturne/issues/49)),
-  hold/latch (#48), preset browser ([#55](https://github.com/RYUTAONO-lab0929/Nocturne/issues/55)),
+- **Arpeggiator.** It follows the host's tempo and transport; there is no internal
+  BPM, tap tempo or Arp Beat Sync yet, and its notes are not sent to MIDI out.
+- **Not implemented yet:** step sequencer ([#49](https://github.com/RYUTAONO-lab0929/Nocturne/issues/49)),
+  preset browser ([#55](https://github.com/RYUTAONO-lab0929/Nocturne/issues/55)),
   factory presets (#60), MIDI learn ([#56](https://github.com/RYUTAONO-lab0929/Nocturne/issues/56)),
   CC/NRPN transmit (receive is done, [#57](https://github.com/RYUTAONO-lab0929/Nocturne/issues/57)),
   MPE ([#58](https://github.com/RYUTAONO-lab0929/Nocturne/issues/58)), program volume,

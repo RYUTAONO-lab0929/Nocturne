@@ -12,6 +12,7 @@
 
 #include "../core/DspMath.h"
 #include "../effects/EffectsChain.h"
+#include "../sequencing/Arpeggiator.h"
 #include "../voices/SynthParams.h"
 
 namespace nocturne::dsp::hw
@@ -158,6 +159,16 @@ struct HardwareValues
     float chordSize = 0.0f;
     float chordNotes[6] = { 60.0f, 60.0f, 60.0f, 60.0f, 60.0f, 60.0f };
     bool chordLearn = false; // capture switch for the plug-in only: toSynthParams does not read it
+    // NOC-SEQ-001 (#48): arpeggiator (OM p.38-41, NRPN 160-163) and Hold (OM p.49).
+    // Off by default, so states saved before it existed play as before. Mode
+    // 0-4 = Up, Down, Up+Down, Random, Assign; octaves 0-2 = 1-3; clock value
+    // 0-9 = Half … 32nd (index orders INFERRED from the manual's listing order);
+    // default 16th (INFERRED). Read by toArpSettings, not toSynthParams.
+    bool arpOn = false;
+    float arpMode = 0.0f;
+    float arpOctaves = 0.0f;
+    float clockValue = 6.0f;
+    bool hold = false;
 };
 
 /** Glide Rate 0-127 -> seconds (INFERRED, U-GLD-1): 0 = instant, otherwise
@@ -188,6 +199,22 @@ inline fx::SlotParams toFxSlot (const HardwareValues::FxSlot& s) noexcept
     p.param2 = unit (s.param2, 127.0f);
     p.sync = s.sync;
     return p;
+}
+
+/** Hardware units -> arpeggiator settings (NOC-SEQ-001); out-of-range or
+    non-finite values fall back to the defaults' meaning or the nearest index. */
+inline ArpSettings toArpSettings (const HardwareValues& h) noexcept
+{
+    auto index = [] (float v, int hi, int fallback) {
+        return std::isfinite (v) ? static_cast<int> (std::round (clamp (v, 0.0f, static_cast<float> (hi)))) : fallback;
+    };
+    ArpSettings a;
+    a.on = h.arpOn;
+    a.mode = static_cast<ArpMode> (index (h.arpMode, 4, 0));
+    a.octaves = index (h.arpOctaves, 2, 0) + 1;
+    a.clockValue = index (h.clockValue, kArpClockValueCount - 1, 6);
+    a.hold = h.hold;
+    return a;
 }
 
 /** Hardware units -> engine parameters. */

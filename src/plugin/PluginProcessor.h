@@ -7,6 +7,7 @@
 #include "dsp/effects/Effects.h"
 #include "dsp/output/MasterVolume.h"
 #include "dsp/output/OutputStage.h"
+#include "dsp/sequencing/Arpeggiator.h"
 #include "dsp/sequencing/HostClock.h"
 #include "dsp/voices/ChordMemory.h"
 #include "dsp/voices/SynthEngine.h"
@@ -51,6 +52,8 @@ public:
     /** Musical clock following the host transport (read on the audio thread). */
     const dsp::HostClock& getClock() const noexcept { return clock; }
     const dsp::SynthEngine& getEngine() const noexcept { return engine; }
+    /** The arpeggiator in front of the engine (NOC-SEQ-001; read on the audio thread, tests only). */
+    const dsp::Arpeggiator& getArpeggiator() const noexcept { return arp; }
     const dsp::fx::EffectsChain& getEffects() const noexcept { return effects; }
     const dsp::fx::Distortion& getDistortion() const noexcept { return distortion; }
     /** The context the effects got in the last processBlock. Tests only: it is
@@ -79,7 +82,16 @@ public:
     float getLiveValue (const char* id) const noexcept;
 
 private:
-    void handleMidi (const juce::MidiMessage& m) noexcept;
+    /** Where the arpeggiator sends notes: the engine's own note path, the same
+        one played notes take with the arpeggiator off (NOC-SEQ-001). */
+    struct EngineSink
+    {
+        dsp::SynthEngine& engine;
+        void noteOn (int note, float velocity) noexcept { engine.noteOn (note, velocity); }
+        void noteOff (int note) noexcept { engine.noteOff (note); }
+        void sustain (bool down) noexcept { engine.setSustain (down); }
+    };
+    void handleMidi (const juce::MidiMessage& m, int sampleOffset, EngineSink& sink) noexcept;
 
     juce::AudioProcessorValueTreeState apvts;
     // The values the audio thread plays: the host parameters plus received
@@ -89,6 +101,8 @@ private:
     ParameterSnapshot snapshot;
     dsp::SynthEngine engine;
     dsp::HostClock clock;
+    // Every key event passes through the arpeggiator (off: straight to the engine).
+    dsp::Arpeggiator arp;
     dsp::fx::Distortion distortion; // voice bus, before the effects (OM p.48; order U-OUT-3)
     dsp::fx::EffectsChain effects; // after the voices (OM p.28)
     dsp::MasterVolume masterVolume; // at the outputs, after the effects (OM p.15, #150)

@@ -9,6 +9,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "dsp/effects/EffectsChain.h"
+#include "dsp/sequencing/Arpeggiator.h"
 #include "dsp/voices/SynthParams.h"
 #include "state/ParameterSchema.h"
 
@@ -37,6 +38,8 @@ public:
     float pitchBendRange() const noexcept;
     /** Chord Learn switch (NOC-VOICE-002 part 2): on while capturing a chord. */
     bool chordLearn() const noexcept { return learn->load() >= 0.5f; }
+    /** Arpeggiator and Hold (NOC-SEQ-001, #48). */
+    dsp::ArpSettings arpSettings() const noexcept;
 
 private:
     struct Osc { std::atomic<float>* freq; std::atomic<float>* fine; std::atomic<float>* shape; std::atomic<float>* pw; std::atomic<float>* level; };
@@ -56,5 +59,6 @@ private:
     std::atomic<float> *glOn, *glRate, *glMode, *pan, *uniOn, *uniMode, *keyMode, *stereoMono, *velCurve, *atCurve;
     std::atomic<float> *chordSize, *learn;
     std::array<std::atomic<float>*, 6> chordNotes;
+    std::atomic<float> *arpOn, *arpMode, *arpOctaves, *clockValue, *hold;
 };
 } // namespace nocturne

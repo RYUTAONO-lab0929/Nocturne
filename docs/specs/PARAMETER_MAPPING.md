@@ -69,5 +69,17 @@ The plug-in IDs were fixed before the parameter matrix names settled. IDs are pe
 
 No tagged release exists, so ranges under version hint 1 may still change (CLAUDE.md). Session state is versioned: development sessions saved in engine units (version 1) are migrated to these hardware units (version 2) on load, see [STATE_FORMAT.md](STATE_FORMAT.md).
 
+## Arpeggiator and Hold (NOC-SEQ-001, #48)
+
+| Matrix ID | Plug-in ID | Hardware range | Default | Engine value | Notes |
+|---|---|---|---|---|---|
+| arp_on | arp_on | 0/1 | 0 | on/off | DOCUMENTED (NRPN 160, CC 58) |
+| arp_mode | arp_mode | 0–4 | 0 (Up) | Up, Down, Up+Down, Random, Assign | modes DOCUMENTED (OM p.41); index order INFERRED (manual order) |
+| arp_octaves | arp_octaves | 0–2 | 0 | 1–3 octaves = v + 1 | range DOCUMENTED (OM p.40); index meaning INFERRED |
+| clock_value | clock_value | 0–9 | 6 (16th) | step in quarter notes: 2, 1, 0.5, 0.75, 0.5 swing, 1/3, 0.25, 0.25 swing, 1/6, 0.125 | values DOCUMENTED (OM p.40); order, default, swing 2:1 and gate 50 % INFERRED (U-ARP-1) |
+| hold | hold | 0/1 | 0 | on/off | existence DOCUMENTED (OM p.49); not in the NRPN table; behaviour INFERRED (U-ARP-3) |
+
+`hw::toArpSettings` rounds and clamps (non-finite values fall back to the defaults' meaning). Behaviour: [ARPEGGIATOR.md](ARPEGGIATOR.md).
+
 ## Not yet mapped
-Arpeggiator, sequencer, hold, program volume, master tune / transpose, alternative tunings, MPE and pedal parameters — added with their features.
+Sequencer, BPM / tap tempo, program volume, master tune / transpose, alternative tunings, MPE and pedal parameters — added with their features.
