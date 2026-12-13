@@ -105,8 +105,9 @@ public:
     /** Channel pressure 0..1 (OM p.59-61). Its effect on the voices, amount x
         pressure, glides over ~5 ms whether the pressure or the amount moves; with
         LFO Amt as a destination it adds to the LFO depth, which glides the same
-        way (a negative amount adds depth of the inverted wave). Switching a
-        destination on or off takes effect at once, as the LFO's do. */
+        way (a negative amount adds depth of the inverted wave). With pressure
+        held, switching on the first voice destination glides the effect in;
+        other destination switches take effect at once, as the LFO's do. */
     void setPressure (float p) noexcept
     {
         pressureTarget = std::isfinite (p) ? clamp (p, 0.0f, 1.0f) : 0.0f;
