@@ -284,8 +284,8 @@ TEST_CASE ("Gold knob: double-click resets to the parameter default in one gestu
     kr.mouseDown (mouse (kr, { 29.0f, 29.0f }, down));
     kr.mouseUp (mouse (kr, { 29.0f, 29.0f }));
     kr.mouseDown (mouse (kr, { 29.0f, 29.0f }, down, 2));
-    kr.mouseDrag (mouse (kr, { 29.0f, 28.0f }, down, 2, true));
-    kr.mouseUp (mouse (kr, { 29.0f, 28.0f }, {}, 2, true));
+    kr.mouseDrag (mouse (kr, { 29.0f, 28.0f }, down, 2, false)); // under JUCE's 4 px drag threshold
+    kr.mouseUp (mouse (kr, { 29.0f, 28.0f }, {}, 2, false));
     kr.mouseDoubleClick (mouse (kr, { 29.0f, 28.0f }, {}, 2));
     CHECK (res.getValue() == Approx (0.0f).margin (1e-6));
     CHECK (gr.begins == 1);
@@ -303,6 +303,21 @@ TEST_CASE ("Gold knob: double-click resets to the parameter default in one gestu
     CHECK (res.getValue() == Approx (0.0f).margin (1e-6));
     CHECK (gr.begins == 1);
     CHECK (gr.ends == 1);
+
+    // A quick second stroke after a drag (JUCE counts it as click 2) still drags once
+    // it passes the threshold, from where it is then: 0.2 -> +20 px -> 0.3 -> +20 px past it -> 0.4.
+    setNormalised (res, 0.2f);
+    gr.reset();
+    drag (kr, 100.0f, { 80.0f });
+    CHECK (res.getValue() == Approx (0.3f).margin (1e-5));
+    kr.mouseDown (mouse (kr, { 29.0f, 100.0f }, down, 2));
+    kr.mouseDrag (mouse (kr, { 29.0f, 98.0f }, down, 2, false)); // jitter: ignored
+    kr.mouseDrag (mouse (kr, { 29.0f, 94.0f }, down, 2, true));  // threshold passed: start here
+    kr.mouseDrag (mouse (kr, { 29.0f, 74.0f }, down, 2, true));  // +20 px
+    kr.mouseUp (mouse (kr, { 29.0f, 74.0f }, {}, 2, true));
+    CHECK (res.getValue() == Approx (0.4f).margin (1e-5));
+    CHECK (gr.begins == 2);
+    CHECK (gr.ends == 2);
 
     // Another parameter whose default is mid-range.
     auto& fine = paramOf (p, pid::osc1Fine); // default 127 of 0..254

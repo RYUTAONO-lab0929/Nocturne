@@ -250,9 +250,12 @@ void GoldKnob::mouseDown (const juce::MouseEvent& e)
     // JUCE gives a knob keyboard focus on click (focusChangedByMouseClick), so the
     // arrow keys work afterwards; the focus ring stays hidden for mouse users.
     mouseIsDown = true;
-    // The second press of a double-click never drags: a pixel of jitter would
-    // otherwise send an extra gesture next to the reset.
-    ignoreRestOfPress = e.getNumberOfClicks() >= 2;
+    // A press JUCE counts as a second click (within 400 ms and 8 px of the last one,
+    // even if that one was a drag) waits until the mouse has moved significantly
+    // (JUCE's 4 px drag threshold): a pixel of jitter on a double-click must not add
+    // a gesture next to the reset, but a quick second stroke still drags.
+    awaitingDragThreshold = e.getNumberOfClicks() >= 2;
+    ignoreRestOfPress = false;
     dragNormalised = getNormalisedValue();
     lastDragY = e.position.y;
     wheelResidual = 0.0f;
@@ -263,6 +266,16 @@ void GoldKnob::mouseDrag (const juce::MouseEvent& e)
 {
     if (! isEnabled() || ! mouseIsDown || ignoreRestOfPress)
         return;
+    if (awaitingDragThreshold)
+    {
+        if (! e.mouseWasDraggedSinceMouseDown())
+            return;
+        // Past the threshold no double-click fires on release: drag from here.
+        awaitingDragThreshold = false;
+        dragNormalised = getNormalisedValue();
+        lastDragY = e.position.y;
+        return;
+    }
     const auto dy = e.position.y - lastDragY;
     if (dy == 0.0f)
         return;
@@ -285,6 +298,7 @@ void GoldKnob::mouseUp (const juce::MouseEvent&)
 {
     mouseIsDown = false;
     ignoreRestOfPress = false;
+    awaitingDragThreshold = false;
     endDragGesture();
     updateReadout();
 }

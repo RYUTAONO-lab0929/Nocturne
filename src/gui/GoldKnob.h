@@ -17,8 +17,8 @@
 // A drag is one gesture (begin on the first movement, end on mouse-up); a wheel
 // notch, a key press, a reset and an accessibility edit are each a complete gesture.
 // Gestures never nest: a key or accessibility edit during a drag joins the drag's
-// gesture, the wheel is ignored while the button is down, and the second press of
-// a double-click does not drag.
+// gesture, the wheel is ignored while the button is down, and a press counted as
+// a second click drags only once it passes JUCE's drag threshold.
 #pragma once
 
 #include <functional>
@@ -103,7 +103,7 @@ private:
     class ValueInterface;
 
     static bool isFine (const juce::ModifierKeys&) noexcept;
-    /** One edit (key, wheel-free reset, accessibility): a complete gesture, or part
+    /** One edit (key, reset, accessibility): a complete gesture, or part
         of the open drag gesture if there is one. */
     void applyEdit (float normalised);
     void parameterChanged (float newValue);
@@ -118,7 +118,8 @@ private:
     bool hovering = false;
     bool dragGestureOpen = false;
     bool mouseIsDown = false;
-    bool ignoreRestOfPress = false; // second press of a double-click, or after a reset
+    bool ignoreRestOfPress = false;     // a reset arrived while the button was down
+    bool awaitingDragThreshold = false; // second-click press: no drag until it moves significantly
     bool keyboardFocusShown = false;
     float dragNormalised = 0.0f; // unsnapped drag position, so slow drags still move stepped values
     float lastDragY = 0.0f;
