@@ -55,6 +55,8 @@ What does not fade:
 - a start on an idle voice;
 - unison and key-mode moves.
 
+A start that arrives while a steal is still fading (for example a unison key right after unison is switched on) waits for the fade and then starts from zero as a retrigger, even in a legato key mode; the voice is silent at that point anyway.
+
 These keep the current-level retrigger (U-ENV-4). The fade length and shape are INFERRED; the cost is that a stolen note starts 3 ms late.
 
 ## Tests (`tests/unit/test_vca.cpp`, plug-in wiring in `tests/integration/test_plugin_state.cpp`)

@@ -47,7 +47,7 @@ struct ClickDetector
 
 struct StealRun
 {
-    std::vector<float> l;
+    std::vector<float> l, r;
     double peak = 0.0, before = 0.0, atSteal = 0.0; // click levels in dB re the signal peak
 };
 
@@ -62,7 +62,8 @@ StealRun stealRun (int newNote, float velocity, int block = 480, const SynthPara
     const int total = 48000, stealAt = 24000;
     StealRun run;
     run.l.assign ((size_t) total, 0.0f);
-    std::vector<float> r ((size_t) total);
+    run.r.assign ((size_t) total, 0.0f);
+    auto& r = run.r;
     for (int pos = 0; pos < total;)
     {
         if (pos == stealAt)
@@ -71,12 +72,13 @@ StealRun stealRun (int newNote, float velocity, int block = 480, const SynthPara
         e.render (run.l.data() + pos, r.data() + pos, len);
         pos += len;
     }
-    ClickDetector d;
+    // Both channels: with Pan Spread on, the stolen voice may sit on either side.
+    ClickDetector dl, dr;
     double pre = 0.0, win = 0.0;
     for (int i = 0; i < total; ++i)
     {
-        const double h = std::abs (d.process (run.l[(size_t) i]));
-        run.peak = std::max (run.peak, (double) std::abs (run.l[(size_t) i]));
+        const double h = std::max (std::abs (dl.process (run.l[(size_t) i])), std::abs (dr.process (run.r[(size_t) i])));
+        run.peak = std::max ({ run.peak, (double) std::abs (run.l[(size_t) i]), (double) std::abs (run.r[(size_t) i]) });
         if (i > 12000 && i < stealAt - 100)
             pre = std::max (pre, h);
         if (i >= stealAt - 10 && i < stealAt + 600)
@@ -300,7 +302,7 @@ TEST_CASE ("Steal fade: the chunked render paths (LFO, Pan Spread) are click-fre
             const auto run = stealRun (72, 0.1f, block, *p);
             double diff = 0.0;
             for (size_t i = 0; i < ref.l.size(); ++i)
-                diff = std::max (diff, (double) std::abs (run.l[i] - ref.l[i]));
+                diff = std::max ({ diff, (double) std::abs (run.l[i] - ref.l[i]), (double) std::abs (run.r[i] - ref.r[i]) });
             CHECK (diff < 1.0e-6);
         }
     }
