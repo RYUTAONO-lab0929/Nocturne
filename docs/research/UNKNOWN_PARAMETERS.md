@@ -31,7 +31,8 @@ Nothing here can be filled from official documents. Each item lists the measurem
 | U-PM-1 | Poly Mod | Depth scaling per destination; FM linear vs exponential | Spectral analysis of Osc2→Freq1 FM |
 | U-AT-1 | AT | Depth scaling per destination; 8 curve shapes. Baseline guess (NOC-MOD-EXP-001): LFO ranges (Freq ±1 oct, LPF/HPF ±4 oct), Amp additive to Amp Env Amount, linear curve | Pressure sweeps |
 | U-VEL-1 | Vel | 8 velocity curve shapes; depth into filter/VCA | Velocity sweeps |
-| U-GLD-1 | Glide | Rate range for FR/FT modes | Pitch tracking |
+| U-GLD-1 | Glide | Rate range for FR/FT modes. Baseline guess (NOC-VOICE-003): 0 = instant, else 1 ms–5 s exponential; FR per octave, FT per glide | Pitch tracking |
+| U-GLD-2 | Glide | Glide source per voice (own last note vs last played note); whether filter key tracking glides; Osc 2 with Keyboard off | Pitch and cutoff tracking of a chord change with glide on |
 | U-DIST-1 | Distortion | Transfer curve, gain range, tone, stereo. Baseline guess: odd tanh curve, drive x1 to x5, no tone filter, channels independent (`docs/architecture/DISTORTION.md`) | THD and harmonic levels (odd vs even) vs amount at several input levels; IMD; L/R crosstalk; level at full drive |
 | U-FX-1 | FX | Delay time ranges for bbd/ddl; feedback max; BBD tone | Impulse responses |
 | U-FX-2 | FX | Chorus/phaser/flanger rate & depth ranges; FL1/FL2 parameter meaning | Sweep params with noise input |

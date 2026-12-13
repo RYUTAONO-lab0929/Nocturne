@@ -47,7 +47,7 @@ TEST_CASE ("Schema: unique well-formed IDs, sane ranges, defaults from HardwareV
             for (int c = 0; c <= (int) p.max; ++c)
                 CHECK (p.choices[c] != nullptr);
     }
-    CHECK (kParamCount == 76); // 48 original, + lfo_sync, + 11 effects IDs, + 3 VCA-001 IDs, + osc_quality, + 3 HPF IDs, + distortion, + 8 MOD-EXP IDs (all appended)
+    CHECK (kParamCount == 79); // 48 original, + lfo_sync, + 11 effects IDs, + 3 VCA-001 IDs, + osc_quality, + 3 HPF IDs, + distortion, + 8 MOD-EXP IDs, + 3 glide IDs (all appended)
     CHECK (std::string (kParams[48].id) == "lfo_sync"); // earlier IDs keep their positions
     CHECK (std::string (kParams[49].id) == "fx_on");
     CHECK (std::string (kParams[59].id) == "fx_b_sync");
@@ -65,7 +65,13 @@ TEST_CASE ("Schema: unique well-formed IDs, sane ranges, defaults from HardwareV
         for (int i = 0; i < 8; ++i)
             CHECK (std::string (kParams[68 + i].id) == modExp[i]);
     }
-    CHECK (std::string (kParams[kParamCount - 1].id) == "at_dest_lfo_amt"); // new IDs only at the end
+    CHECK (std::string (kParams[76].id) == "glide_on");
+    CHECK (std::string (kParams[77].id) == "glide_rate");
+    CHECK (std::string (kParams[78].id) == "glide_mode");
+    CHECK (std::string (kParams[kParamCount - 1].id) == "glide_mode"); // new IDs only at the end
+    CHECK (defaultValue (*indexOf (pid::glideOn)) == 0.0f); // off: old states keep their sound
+    CHECK (kParams[*indexOf (pid::glideMode)].max == 3.0f);
+    CHECK (std::string (kParams[*indexOf (pid::glideMode)].choices[3]) == "Fixed Time Auto");
     // NOC-MOD-EXP-001 defaults keep the sound of states saved before these IDs existed
     CHECK (defaultValue (*indexOf (pid::pbendRange)) == 2.0f); // the fixed range used before
     CHECK (kParams[*indexOf (pid::pbendRange)].max == 12.0f);

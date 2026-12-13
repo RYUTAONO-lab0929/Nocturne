@@ -115,12 +115,27 @@ public:
         hpf.reset();
         filterEnv.reset();
         ampEnv.reset();
-        note = -1;
+        note = -1; // no earlier pitch: the next note does not glide (start() clears the glide)
         gate = false;
     }
 
-    void start (int midiNote, float vel, uint64_t timestamp) noexcept
+    /** glide: slide from this voice's last pitch (if it has one) to the new
+        note, per `g` (the engine decides whether glide applies to this note). */
+    void start (int midiNote, float vel, uint64_t timestamp, bool glide = false,
+                const SynthParams::Glide& g = {}) noexcept
     {
+        // Pitch the voice is at now (its note plus any glide still in progress).
+        const double from = static_cast<double> (note) + glideOffset;
+        glideOffset = 0.0;
+        glideStep = 0.0;
+        if (glide && note >= 0 && g.seconds > 0.0f && from != midiNote)
+        {
+            glideOffset = from - midiNote;
+            const double samples = static_cast<double> (g.seconds) * sampleRate;
+            // FR: a fixed rate (seconds per octave), so wider intervals take
+            // longer; FT: every glide takes the same time.
+            glideStep = g.fixedTime() ? std::abs (glideOffset) / samples : 12.0 / samples;
+        }
         if (! isActive())
         {
             applyQuality(); // a quality change reaches a voice only while it is idle
@@ -156,6 +171,8 @@ public:
     bool isGateOn() const noexcept { return gate; }
     int getNote() const noexcept { return note; }
     uint64_t getStartTime() const noexcept { return startedAt; }
+    /** Semitones from the note to the pitch the voice plays now (glide), for tests and metering. */
+    double getGlideOffset() const noexcept { return glideOffset; }
     float getAmpLevel() const noexcept { return ampEnv.getLevel(); }
     float getFilterEnvLevel() const noexcept { return filterEnv.getLevel(); }
 
@@ -240,8 +257,18 @@ public:
             const float vSlop = p.vintage ? slop : 0.0f; // Vintage spread follows the same knob
             const double c1 = drift1.next (slop) + vintageSpread.pitchCents (VintageSpread::kOsc1, vSlop);
             const double c2 = drift2.next (slop) + vintageSpread.pitchCents (VintageSpread::kOsc2, vSlop);
-            double f1 = slop > 0.0f ? f1Base * std::exp2 (c1 / 1200.0) : f1Base;
-            double f2 = slop > 0.0f ? f2Base * std::exp2 (c2 / 1200.0) : f2Base;
+            double f1B = f1Base, f2B = f2Base;
+            if (glideOffset != 0.0) // glide: linear in pitch toward the note (Osc 2 only when it follows the keyboard)
+            {
+                const double r = std::exp2 (glideOffset / 12.0);
+                f1B *= r;
+                if (p.osc2Keyboard)
+                    f2B *= r;
+                glideOffset = glideOffset > 0.0 ? std::max (0.0, glideOffset - glideStep)
+                                                : std::min (0.0, glideOffset + glideStep);
+            }
+            double f1 = slop > 0.0f ? f1B * std::exp2 (c1 / 1200.0) : f1B;
+            double f2 = slop > 0.0f ? f2B * std::exp2 (c2 / 1200.0) : f2B;
             float pw1L = pw1, pw2L = pw2;
             const float atV = lfo.pressure != nullptr ? lfo.pressure[i] : 0.0f;
             const auto& at = p.aftertouch;
@@ -567,6 +594,8 @@ private:
     bool smoothersPrimed = false;
     double pendingSync = -1.0;
     int note = -1;
+    double glideOffset = 0.0; // semitones from the note to the pitch now (glide)
+    double glideStep = 0.0;   // semitones per sample toward the note
     float velocity = 0.0f;
     bool velocityChanged = false;
     bool gate = false;

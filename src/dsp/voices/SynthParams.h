@@ -55,6 +55,17 @@ struct SynthParams
         bool toFreq1 = false, toFreq2 = false, toLpf = false, toHpf = false, toAmp = false, toLfoAmt = false;
         bool anyVoiceDest() const noexcept { return toFreq1 || toFreq2 || toLpf || toHpf || toAmp; }
     } aftertouch;
+    // Glide, NOC-VOICE-003 (OM p.49-50): polyphonic, each voice slides from its
+    // own last pitch. Modes: 0 FR fixed rate, 1 FRA fixed rate auto, 2 FT fixed
+    // time, 3 FTA fixed time auto ("auto" = only when a key is already held).
+    struct Glide
+    {
+        bool on = false;
+        int mode = 0;
+        float seconds = 0.0f; // FR: seconds per octave; FT: seconds per glide
+        bool fixedTime() const noexcept { return mode >= 2; }
+        bool legatoOnly() const noexcept { return mode == 1 || mode == 3; }
+    } glide;
     float slop = 0.0f;       // 0..1, Slop knob (OM p.20); 0 = perfectly stable
     bool vintage = false;    // Vintage mode (ADD p.5): global, Slop sets the voice spread
     float subLevel = 0.0f;   // sub-oscillator (triangle, 1 octave below osc1), 0..1

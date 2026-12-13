@@ -85,6 +85,7 @@ Unknown: scale of each destination at full amount (semitones / cutoff semitones 
 ## 6. Other modulation
 
 - Glide: 4 modes FR, FRA, FT, FTA; rate 0-127; polyphonic glide. DOCUMENTED [OM p.49-50, p.79]; [WEB].
+- Implementation (NOC-VOICE-003, baseline): each voice slides from the pitch it is at (its last note, or mid-glide) to the new note, linear in semitones. A voice that has never played, or after All Sound Off, does not glide. FR: Glide Rate sets seconds per octave; FT: seconds per glide (a retrigger restarts the time over the remaining interval). Auto modes (FRA, FTA) glide only when another key is held at note-on. Rate 0 = instant; otherwise 0.001 · 5000^(v/127) s. The glide applies to Osc 1 and to Osc 2 only when Osc 2 follows the keyboard; the filter key tracking uses the target note. All of this beyond the mode names is INFERRED (U-GLD-1, U-GLD-2).
 - Key tracking to filters: off/half/full. DOCUMENTED [OM p.23].
 - Pan Spread: per-voice alternating L/R panning. DOCUMENTED [OM p.59].
 - Slop: per-voice oscillator detune drift (see VINTAGE_MODEL). DOCUMENTED [OM p.20].

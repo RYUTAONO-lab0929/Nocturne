@@ -77,7 +77,10 @@ public:
             lfo.reset();
         const int v = pickVoice (note);
         sustained[(size_t) v] = false;
-        voices[(size_t) v].start (note, velocity, ++clock);
+        // Glide (OM p.49-50): the auto modes glide only when a key is already held.
+        const auto& g = params.glide;
+        const bool glide = g.on && (! g.legatoOnly() || anyHeld);
+        voices[(size_t) v].start (note, velocity, ++clock, glide, g);
     }
 
     void noteOff (int note) noexcept
