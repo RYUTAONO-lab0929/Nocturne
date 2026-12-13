@@ -264,3 +264,23 @@ Resume: open the repo in Claude Code and run
 - Found in review: Master Volume is applied before the distortion, unlike SIGNAL_FLOW (#150).
 - Orca: both workers still blocked by macOS privacy.
 - Next: #150 (Master Volume placement), #145 (headroom record).
+
+## Iteration 36 — 2026-12-13
+- Status PR #152 merged (iteration 35).
+- Picked #29 (NOC-MOD-EXP-001, P1, M4) ahead of the P2 follow-ups: its dependency #27 is closed.
+- PR #153 merged (#29 part 1; the issue stays open for the curves).
+  - Aftertouch: channel pressure x a bipolar amount (`at_amount`, centre 0). The product glides over 5 ms.
+  - Destinations: Freq 1/2 (±1 oct), LPF/HPF (±4 oct), Amp and LFO Amt. Ranges INFERRED (U-AT-1).
+  - Amp adds to Amp Env Amount, clamped 0–1. This matches the documented "no effect at full Env Amount" (OM p.61); the additive law is INFERRED.
+  - LFO Amt adds to the LFO depth; a negative depth plays the inverted wave.
+  - With no pressure, a centre amount or no destination, the output is bit-identical to before.
+  - Pitch Wheel Range `pbend_range` (0–12, default 2 = the old fixed range). A range change applies to a held wheel at the next block.
+  - 8 parameter IDs appended, 76 total.
+- Review:
+  - Round 1, REQUEST CHANGES: moving the amount under held pressure stepped the effect (only the pressure was smoothed). Fixed by smoothing the product. Also added tests for the return to off and made the glide test independent of waveform phase.
+  - Round 2: APPROVE. A wording nit about destination switching was fixed before merge.
+  - Mutants: 12 tried, 11 killed; the survivor is equivalent on output.
+- CI on 1595e13: both checks SUCCESS, verified through the statusCheckRollup JSON before merge.
+- Not done: aftertouch and velocity response curves (need the global curve settings); real-keyboard and DAW check of pressure.
+- Orca: both workers still blocked by macOS privacy (waiting on the owner).
+- Next: #150 (Master Volume placement), #145, then M4 voice issues #32–#35.
