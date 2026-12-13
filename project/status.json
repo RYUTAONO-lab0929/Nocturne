@@ -16,9 +16,9 @@
     "standalone": "ok (local + CI build)"
   },
   "tests": {
-    "dsp_unit": "497/497 pass (dsp-only ctest, PR #203); stress label 10/10",
+    "dsp_unit": "499/499 pass (dsp-only ctest, PR #203 final round); stress label 10/10",
     "asan_ubsan": "CI ASan/UBSan green on PR #203 (f165502); merges gated on gh pr view --json statusCheckRollup (all COMPLETED/SUCCESS)",
-    "plugin_integration": "104 cases pass locally (PR #203); CI green",
+    "plugin_integration": "107 cases pass locally (PR #203 final round); CI green",
     "pluginval_vst3_strict10": "SUCCESS (local + CI); local 44.1–192 kHz run SUCCESS",
     "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI",
     "python_analysis": "CI pytest job (hash-pinned), incl. test_user_manual, test_reference_decisions and test_parameter_matrix",
@@ -37,7 +37,6 @@
     "#56 MIDI learn/undo/resize",
     "#60 factory presets",
     "#58 MPE",
-    "#65 Ableton checklist",
     "#170 Mono fold decision",
     "#181 pluginval with GUI",
     "#200 sustainDown after CC 123",

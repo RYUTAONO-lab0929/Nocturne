@@ -482,4 +482,4 @@ Resume: open the repo in Claude Code and run
 - In progress: #51 panel renderer.
 - Owner / hardware only: the Ableton checks M1-M22 in docs/validation/ABLETON.md; hardware calibration #19 and #70-#72; #196 item 3 (real-release run).
 - Not verified: listening, auval, Ableton Live loading, M1 CPU, a real GitHub release, and any hardware comparison (no hardware data).
-- Next: #51 panel renderer, #54 panel layout, #55 preset browser, #56 MIDI learn/undo/resize, #60 factory presets, #58 MPE, #65 Ableton checklist, #170, #181, #200, and the follow-ups #192-#194, #202, #205.
+- Next: #51 panel renderer, #54 panel layout, #55 preset browser, #56 MIDI learn/undo/resize, #60 factory presets, #58 MPE, #170, #181, #200, and the follow-ups #192-#194, #202, #205.
