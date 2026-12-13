@@ -23,6 +23,7 @@
 # --from-backup takes the bundles from a backup set's slots 0/1/2 (used by
 # scripts/update.sh --rollback); a slot that is a symlink is refused. The set is only
 # copied, never moved, and such a run prunes no backup sets.
+# backups/.latest records the set a run made last (see step 5), for update.sh --rollback.
 source "$(dirname "$0")/lib.sh"
 
 src="$NOCTURNE_ROOT/build/release/Nocturne_artefacts/Release"
@@ -33,7 +34,7 @@ while [ $# -gt 0 ]; do
     --from) [ $# -ge 2 ] || die "--from needs a directory"; src="$2"; shift 2 ;;
     --from-backup) [ $# -ge 2 ] || die "--from-backup needs a backup set"; from_backup="$2"; shift 2 ;;
     --no-resign) resign_ok=0; shift ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    -h|--help) awk 'NR > 1 && !/^#/ { exit } NR > 1' "$0"; exit 0 ;;   # the header comment
     *) die "unknown option '$1' (see --help)" ;;
   esac
 done
@@ -132,14 +133,59 @@ done
 trap - INT TERM HUP
 cleanup_staging
 
+# backups/.latest (see step 5) before pruning: is it valid now? If this run made no
+# set, a valid record keeps its line 1 and only its list is renewed after pruning.
+bks="$support/backups"; m="$bks/.latest"; set_re='^[0-9]{8}T[0-9]{6}Z-[0-9]{10}$'
+list_sets() { [ -d "$bks" ] || return 0; find "$bks" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | { grep -E "$set_re" || true; } | sort; }
+keep=""
+if [ ! -d "$backup" ] && [ -f "$m" ] && [ ! -L "$m" ]; then
+  keep="$(head -n 1 "$m" 2>/dev/null || true)"
+  [ "$(tail -n +2 "$m" 2>/dev/null || true)" = "$(list_sets)" ] || keep=""
+fi
+
 # 4. Prune install backup sets: keep this run's set and the 2 newest others (names
 #    <UTC>-<pid> sort by time; uninstall sets and other folders are never touched).
 #    A --from-backup run (update.sh --rollback) prunes nothing, so rolling back and
 #    forth never deletes an older version.
-if [ -z "$from_backup" ] && [ -d "$support/backups" ]; then
-  find "$support/backups" -mindepth 1 -maxdepth 1 -type d ! -name "$stamp" -exec basename {} \; \
-    | { grep -E '^[0-9]{8}T[0-9]{6}Z-[0-9]{10}$' || true; } \
-    | sort -r | tail -n +3 | while IFS= read -r old; do rm -rf "${support:?}/backups/$old"; done
+if [ -z "$from_backup" ] && [ -d "$bks" ]; then
+  find "$bks" -mindepth 1 -maxdepth 1 -type d ! -name "$stamp" -exec basename {} \; \
+    | { grep -E "$set_re" || true; } \
+    | sort -r | tail -n +3 | while IFS= read -r old; do rm -rf "${bks:?}/$old"; done
+fi
+
+# 5. backups/.latest records the set made last: line 1 is its name, the other lines
+#    are all install set names now present (sorted). update.sh --rollback trusts line 1
+#    only while that list still matches, so the rollback source does not depend on
+#    names sorting in time order (same second and a wrapped pid, clock moved back).
+#    A run that made a set records it; a run that made none renews the list of a
+#    record that was valid (its set still there), else removes the record. Written
+#    last, after a completed swap, through a temporary file in the same folder.
+rec_tmp=""
+write_record() { # line 1
+  if [ -L "$m" ]; then rm -f "$m" 2>/dev/null || return 1; fi   # never write through a link
+  [ ! -e "$m" ] || [ -f "$m" ] || return 1                        # a folder or other: not ours
+  rec_tmp="$(mktemp "$bks/.latest.XXXXXX" 2>/dev/null)" || return 1
+  trap 'rm -f "$rec_tmp" "$m"; die "interrupted while writing $m (the install itself is complete)"' INT TERM HUP
+  # Errors of each step are silenced one by one (not the whole block), so a message
+  # from the trap above is still shown.
+  if { printf '%s\n' "$1"; list_sets 2>/dev/null; } > "$rec_tmp" 2>/dev/null && mv -f "$rec_tmp" "$m" 2>/dev/null; then
+    trap - INT TERM HUP; return 0
+  fi
+  rm -f "$rec_tmp"; trap - INT TERM HUP; return 1
+}
+line1=""
+if [ -d "$backup" ]; then
+  line1="$stamp"
+elif [[ "$keep" =~ $set_re ]] && [ -d "$bks/$keep" ] && [ ! -L "$bks/$keep" ]; then
+  line1="$keep"
+fi
+if [ -n "$line1" ]; then
+  if ! write_record "$line1"; then
+    [ -d "$m" ] && [ ! -L "$m" ] || rm -f "$m" 2>/dev/null || true
+    info "note: could not write $m; update.sh --rollback will pick the newest set by name"
+  fi
+elif [ -L "$m" ] || [ -f "$m" ]; then
+  rm -f "$m" 2>/dev/null || true
 fi
 
 for d in "${dests[@]}"; do info "Installed $d"; done
