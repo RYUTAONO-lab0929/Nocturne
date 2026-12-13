@@ -500,3 +500,16 @@ Resume: open the repo in Claude Code and run
 - Evidence tags: still no MEASURED data.
 - Not verified: listening, auval, Ableton Live loading, M1 CPU, a real GitHub release, and any hardware comparison (no hardware data).
 - Next: #55 preset browser, #58 MPE, #60 factory presets, #200, #211, #170, #181, #192-#194, and the follow-ups in #205 and #202.
+
+## Iteration 49 — 2026-12-14
+- Merged in this batch (2 PRs, one at a time, each on current main):
+  - #213: status record for iteration 48 (squash 125a1f0).
+  - #216 (closes #55): preset browser. JUCE-free PresetLibrary; BANK / PROGRAM 7-segment displays in the footer and an in-panel browser overlay. Presets are written as exact float text (exponent fallback, -0 kept). Session-key guards; symlinks and hidden entries are skipped; temp writes use unique names. 30 of 31 author mutants and 9 of 9 reviewer re-check mutants killed. Approved by the independent reviewer after 2 rounds (no GitHub review). Squash-merged as 23fe921.
+- In progress: #60 original factory presets (no PR yet).
+- Test totals on main after #216 (23fe921), verified from the PR #216 CI run 49159236814 on 5291cf2 (all 3 jobs SUCCESS; 5291cf2 and 23fe921 have the same tree, e8923ab) and by counting TEST_CASEs in tests/integration: plug-in tests 155 cases, dsp ctest 514/514 (stress label 10/10; under ASan ctest reports the perf CPU guard as skipped), pytest 168 passed.
+- CI on main: the run on ed3c948 (#212, run 49155512436), in progress at iteration 48: all 3 jobs SUCCESS. The run on 125a1f0 (#213, run 49158204536): all 3 jobs SUCCESS. The run on 23fe921 (#216, run 49160665296) was in progress when this was written (pytest SUCCESS; DSP and plug-in jobs still running).
+- Issues filed: none. Still open from earlier: #200, #202, #205, #211.
+- Owner / hardware only: the Ableton checks M1-M22 in docs/validation/ABLETON.md; hardware calibration #19 and #70-#72; #196 item 3 (real-release run).
+- Evidence tags: still no MEASURED data.
+- Not verified: listening, auval, Ableton Live loading, M1 CPU, a real GitHub release, and any hardware comparison (no hardware data).
+- Next: #60 factory presets, #58 MPE, #200, #211, #170, #181, #192-#194, and the follow-ups in #205 and #202.
