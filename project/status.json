@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-14",
   "level": "pre-A",
-  "iteration": 49,
+  "iteration": 50,
   "toolchain": {
     "os": "macOS 26.6 arm64",
     "clang": "Apple clang 21.0.0",
@@ -16,31 +16,31 @@
     "standalone": "ok (local + CI build)"
   },
   "tests": {
-    "dsp_unit": "514/514 pass (PR #216 CI run 49159236814 on 5291cf2, same tree as main 23fe921; ctest --parallel since #210); stress label 10/10",
-    "asan_ubsan": "CI ASan/UBSan 514/514 on PR #216 (5291cf2; ctest reports the perf CPU guard as skipped under ASan); DSP job ~16.8 min on main 38f4a79, 45-min timeout since #210; merges gated on gh pr view --json statusCheckRollup (all COMPLETED/SUCCESS)",
-    "plugin_integration": "155 cases on main 23fe921 (PR #216 CI run 49159236814 on 5291cf2: all passed, 155 test cases; 155 TEST_CASEs in tests/integration)",
+    "dsp_unit": "532/532 pass (PR #218 CI run 49170195620 on f67d94e, same tree as main 6714cbe; ctest --parallel since #210); stress label 10/10",
+    "asan_ubsan": "CI ASan/UBSan 532/532 on PR #218 (f67d94e; ctest reports the perf CPU guard as skipped under ASan); DSP job ~16.8 min on main 38f4a79, 45-min timeout since #210; merges gated on gh pr view --json statusCheckRollup (all COMPLETED/SUCCESS)",
+    "plugin_integration": "157 cases on main 6714cbe (PR #218 CI run 49170195620 on f67d94e: all passed, 157 test cases; 157 TEST_CASEs in tests/integration)",
     "pluginval_vst3_strict10": "SUCCESS (local + CI); local 44.1–192 kHz run SUCCESS",
     "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI",
-    "python_analysis": "CI pytest job (hash-pinned), 168 passed (PR #216 run 49159236814), incl. test_user_manual, test_reference_decisions and test_parameter_matrix",
+    "python_analysis": "CI pytest job (hash-pinned), 168 passed (PR #218 run 49170195620), incl. test_user_manual, test_reference_decisions and test_parameter_matrix",
     "update_script": "tests/scripts/test_update.sh 162 checks (PR #204)"
   },
   "in_progress": [
-    "NOC-PRESET-001 (#60): original factory presets (no PR yet)",
+    "NOC-MIDI-002 (#58): MPE (no PR yet)",
     "NOC-PERF-001 (engine + full-chain benchmark on M2; M1 not measured)",
     "NOC-DSP-MIX-001 (#19): per-voice mixer spread held until there is data",
     "NOC-DSP-ENV-002 (#25): response-procedure mechanism blocked on hardware U-ENV-3"
   ],
   "next": [
-    "#60 factory presets",
     "#58 MPE",
     "#200 sustainDown after CC 123",
     "#211 valueChanged a11y test gap",
     "#170 Mono fold decision",
     "#181 pluginval with GUI",
-    "follow-ups #192-#194, #202, #205"
+    "follow-ups #192-#194, #202, #205",
+    "#219 factory preset review nits"
   ],
   "ableton_verified": false,
-  "ci": "GitHub Actions macos-15-arm64. Main: 38f4a79 had the flaky GUI test failure (#214, fixed by #215); 37247ac and 78744b9 had DSP jobs cancelled for lack of a macOS arm64 runner (capacity), not test failures (on 78744b9 the plug-in and pytest jobs passed); dff77a4, ed3c948 and 125a1f0 all 3 jobs SUCCESS; 23fe921 run in progress when written, not yet confirmed green",
+  "ci": "GitHub Actions macos-15-arm64. Main: 38f4a79 had the flaky GUI test failure (#214, fixed by #215); 37247ac and 78744b9 had DSP jobs cancelled for lack of a macOS arm64 runner (capacity), not test failures (on 78744b9 the plug-in and pytest jobs passed); dff77a4, ed3c948, 125a1f0, 23fe921 and 62ec213 all 3 jobs SUCCESS; 6714cbe run in progress when written, not yet confirmed green",
   "done_since_start": [
     "NOC-INFRA-001",
     "NOC-INFRA-002",
@@ -102,7 +102,8 @@
     "NOC-GUI-002",
     "NOC-GUI-005",
     "NOC-GUI-007",
-    "NOC-GUI-006"
+    "NOC-GUI-006",
+    "NOC-PRESET-001"
   ],
   "licence": "AGPL-3.0-only",
   "done": [
@@ -125,6 +126,7 @@
     "Iteration 46 batch (Claude-only, parallel subagents): #175 (#173), #176+#183 (#61, #182), #177 (#50), #178 (#32 chord memory), #179 (#68 packaging), #180 (NOC-PERF-001 full chain), #184 (#8), #185 (#52 gold knob), #186 (#62 regression), #187 (#64 soak), #189 (#67 update.sh), #190 (#69 manual/README/DSP doc), #191 (#53 7-segment/LED), #188 (#57 CC/NRPN receive)",
     "Iteration 47 batch (Claude-only, parallel subagents, independent reviewer + mutants per PR): #199 (#48 arpeggiator; follow-ups #202), #201 (#195 matrix rows + test_parameter_matrix.py), #204 (#196 items 1-2: update.sh --rollback, skip-if-current, --force; item 3 manual), #203 (#49 64-step sequencer, state v3 SEQUENCE element, STATE_DATA matrix exemption; follow-ups #205)",
     "Iteration 48 batch (Claude-only, parallel subagents): #207 (#51 cached walnut/piano-black panel renderer), #209 (#54 panel layout per concept, all 103 parameters bound), #210 (ci: parallel ctest, DSP job timeout 30 -> 45 min), #208 (#196 rollback source via backups/.latest + review nits; item 3 owner-only), #215 (#214 flaky GUI LED test: 2 s pumpUntil, test-only), #212 (#56 MIDI learn, undo/redo, resizing/Retina; independent reviewer, 2 rounds + final nit)",
-    "Iteration 49 batch (Claude-only, parallel subagents): #213 (iteration 48 status record), #216 (#55 preset browser: JUCE-free PresetLibrary, BANK/PROGRAM 7-segment footer, in-panel browser overlay, exact float text with exponent fallback and -0, session-key guards, symlinks/hidden entries skipped, unique temp writes; mutants 30/31 author, 9/9 reviewer re-check; independent reviewer, 2 rounds)"
+    "Iteration 49 batch (Claude-only, parallel subagents): #213 (iteration 48 status record), #216 (#55 preset browser: JUCE-free PresetLibrary, BANK/PROGRAM 7-segment footer, in-panel browser overlay, exact float text with exponent fallback and -0, session-key guards, symlinks/hidden entries skipped, unique temp writes; mutants 30/31 author, 9/9 reviewer re-check; independent reviewer, 2 rounds)",
+    "Iteration 50 batch (Claude-only, parallel subagents): #217 (iteration 49 status record), #218 (#60 100 original factory presets in 8 banks: Ambient and Drone 25, Pads and Strings 20, Cinematic 15, Bass 10, Lead 10, Brass 5, Keys and Organ 5, Experimental 10; soak::Chain render with no NaN, pre-stage peak <= -1 dBFS, >= 0.3 s per note window, tail-growth check, negative controls via Tap and renderPhrase; generator --check/--self-test as ctests; bundled into VST3/AU/Standalone with LINK_DEPENDS re-signing; all UNVERIFIED, not human-auditioned; independent reviewer, 2 rounds; nits in #219)"
   ]
 }

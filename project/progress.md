@@ -513,3 +513,16 @@ Resume: open the repo in Claude Code and run
 - Evidence tags: still no MEASURED data.
 - Not verified: listening, auval, Ableton Live loading, M1 CPU, a real GitHub release, and any hardware comparison (no hardware data).
 - Next: #60 factory presets, #58 MPE, #200, #211, #170, #181, #192-#194, and the follow-ups in #205 and #202.
+
+## Iteration 50 — 2026-12-14
+- Merged in this batch (2 PRs, one at a time, each on current main):
+  - #217: status record for iteration 49 (squash 62ec213).
+  - #218 (for #60): 100 original factory presets in 8 banks (Ambient and Drone 25, Pads and Strings 20, Cinematic 15, Bass 10, Lead 10, Brass 5, Keys and Organ 5, Experimental 10). Every preset is rendered through soak::Chain with no NaN; the pre-stage peak is at or below -1 dBFS; each note window must sound for at least 0.3 s; a tail-growth check; negative controls through the Tap and renderPhrase. The generator's `--check` and `--self-test` run as ctests. The presets are bundled into VST3, AU and Standalone, with LINK_DEPENDS re-signing. All 100 are tagged UNVERIFIED (not human-auditioned). Approved by the independent reviewer after 2 rounds (no GitHub review). Squash-merged as 6714cbe.
+- In progress: #58 MPE (no PR yet).
+- Test totals on main after #218 (6714cbe), verified from the PR #218 CI run 49170195620 on f67d94e (all 3 jobs SUCCESS; f67d94e and 6714cbe have the same tree, e0e7860) and by counting TEST_CASEs in tests/integration: plug-in tests 157 cases, dsp ctest 532/532 (stress label 10/10; under ASan ctest reports the perf CPU guard as skipped), pytest 168 passed.
+- CI on main: the run on 23fe921 (#216, run 49160665296), in progress at iteration 49: all 3 jobs SUCCESS. The run on 62ec213 (#217, run 49163035907): all 3 jobs SUCCESS. The run on 6714cbe (#218, run 49171833806) was in progress when this was written (pytest SUCCESS; DSP and plug-in jobs still running).
+- Issues filed: #219 (review nits from #218). Still open from earlier: #200, #202, #205, #211.
+- Owner / hardware only: the Ableton checks M1-M22 in docs/validation/ABLETON.md; hardware calibration #19 and #70-#72; #196 item 3 (real-release run); human audition of the 100 UNVERIFIED factory presets.
+- Evidence tags: still no MEASURED data.
+- Not verified: listening, auval, Ableton Live loading, M1 CPU, a real GitHub release, and any hardware comparison (no hardware data).
+- Next: #58 MPE, #200, #211, #170, #181, #192-#194, #219, and the follow-ups in #205 and #202.
