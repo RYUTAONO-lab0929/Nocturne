@@ -811,6 +811,13 @@ TEST_CASE ("Undo / redo: write inside one gesture of their own, never nested in 
     res.endChangeGesture();
     CHECK_FALSE (p.getParameterUndo().gestureOpen());
     CHECK (p.undoParameterChange()); // released: works again
+    const float undone = cutoff.getValue();
+    res.beginChangeGesture(); // held again: redo waits too
+    CHECK_FALSE (p.redoParameterChange());
+    CHECK (cutoff.getValue() == undone);
+    res.endChangeGesture();
+    CHECK (p.redoParameterChange());
+    CHECK (cutoff.getValue() == edited);
     CHECK (g.maxDepth == 1);
     cutoff.removeListener (&g);
 }
@@ -842,12 +849,24 @@ TEST_CASE ("Undo / redo: gestures from another thread and across a state restore
     CHECK_FALSE (undo.canUndo());
     CHECK_FALSE (undo.gestureOpen());
 
-    // The same with the restore on another thread: cleared at the next timer tick.
+    // The same with the restore on another thread: the history (here one
+    // step) is cleared at the next timer tick, not before.
+    cutoff.beginChangeGesture();
+    cutoff.setValueNotifyingHost (0.4f);
+    cutoff.endChangeGesture();
+    REQUIRE (undo.canUndo());
+    std::thread clearer ([&] { loadState (p, saved); });
+    clearer.join();
+    CHECK (undo.canUndo()); // the history is message-thread only: untouched by that thread
+    tick (p);
+    CHECK_FALSE (undo.canUndo());
+    // A gesture held across an off-thread restore (ending on a new value) records nothing.
     cutoff.beginChangeGesture();
     cutoff.setValueNotifyingHost (0.7f);
     std::thread restorer ([&] { loadState (p, saved); });
     restorer.join();
     tick (p);
+    cutoff.setValueNotifyingHost (0.8f);
     cutoff.endChangeGesture();
     CHECK_FALSE (undo.canUndo());
 
