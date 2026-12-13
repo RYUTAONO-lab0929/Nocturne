@@ -158,6 +158,7 @@ void NocturneEditor::refresh()
 {
     const int target = processor.getMidiLearn().learnTarget();
     panel.setLearningParameter (target >= 0 ? juce::String (state::kParams[(std::size_t) target].id) : juce::String());
+    panel.refreshPresets(); // the footer's BANK / PROGRAM / name and the "modified" point (#55)
     // A state restored while the editor is open brings its size along.
     const float wanted = processor.getEditorScale();
     if (std::abs (wanted - scale) > 1.0e-4f)

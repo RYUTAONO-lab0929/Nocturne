@@ -292,6 +292,30 @@ inline std::string formatNumber (double v)
     return frac.empty() ? s : s + "." + frac;
 }
 
+/** The shortest of 6..12 fixed decimals that parses back to exactly `v` as a
+    32-bit float (the type parameters are kept in), so a preset written and read
+    again holds bit-identical values (#55). Values that need no more than six
+    decimals are written as before (formatNumber). |v| < 1e6. */
+inline std::string formatFloatExact (float v)
+{
+    std::string best;
+    for (int decimals = 6; decimals <= 12; ++decimals)
+    {
+        const double scale = std::pow (10.0, decimals);
+        const auto scaled = static_cast<long long> (std::llround (std::fabs ((double) v) * scale));
+        std::string s = (v < 0 && scaled != 0 ? "-" : "") + std::to_string (scaled / (long long) scale);
+        auto frac = std::to_string (scaled % (long long) scale);
+        frac.insert (0, (std::size_t) decimals - frac.size(), '0');
+        while (! frac.empty() && frac.back() == '0')
+            frac.pop_back();
+        best = frac.empty() ? s : s + "." + frac;
+        double back = 0.0;
+        if (parseNumber (best, back) && static_cast<float> (back) == v)
+            break;
+    }
+    return best;
+}
+
 inline bool isIdChar (char c) noexcept { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; }
 
 /** Well-formed UTF-8 (no overlongs, surrogates or code points > U+10FFFF). */
@@ -335,7 +359,8 @@ inline bool isValidName (std::string_view n) noexcept
 }
 } // namespace detail
 
-/** Serialises a program as a preset file:
+/** Serialises a program as a preset file (values with formatFloatExact, so
+    they read back bit-identical):
         NOCTURNE-PRESET 3
         name <text>
         <id> <value>          (one line per parameter, schema order)
@@ -352,7 +377,7 @@ inline std::string writePresetText (const ParamValues& values, std::string_view 
     }
     out += "\n";
     for (std::size_t i = 0; i < kParamCount; ++i) // actions always written off
-        out += std::string (kParams[i].id) + " " + detail::formatNumber (isActionParam (i) ? 0.0f : values[i]) + "\n";
+        out += std::string (kParams[i].id) + " " + detail::formatFloatExact (isActionParam (i) ? 0.0f : values[i]) + "\n";
     out += writeSequenceLines (sequence);
     return out;
 }

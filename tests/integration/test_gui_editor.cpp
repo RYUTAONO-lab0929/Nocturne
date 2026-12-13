@@ -43,6 +43,10 @@ void collectControls (juce::Component& root, std::vector<juce::Component*>& out)
 {
     for (auto* child : root.getChildren())
     {
+        // The preset strip and browser (#55) drive the preset library, not a
+        // parameter: test_gui_presets.cpp checks that each does its action.
+        if (dynamic_cast<gui::PresetBar*> (child) != nullptr || dynamic_cast<gui::PresetBrowser*> (child) != nullptr)
+            continue;
         if (isControl (*child))
             out.push_back (child);
         else

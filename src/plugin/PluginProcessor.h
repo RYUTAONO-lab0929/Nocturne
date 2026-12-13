@@ -5,6 +5,7 @@
 #include <mutex>
 
 #include "ParameterUndo.h"
+#include "PresetManager.h"
 #include "Parameters.h"
 #include "dsp/effects/Distortion.h"
 #include "dsp/effects/Effects.h"
@@ -110,6 +111,11 @@ public:
     float getEditorScale() const noexcept { return editorScale.load (std::memory_order_relaxed); }
     void setEditorScale (float scale) noexcept;
 
+    /** The preset slot and library (NOC-GUI-006, #55; message thread, see PresetManager.h). */
+    PresetManager& getPresetManager() noexcept { return presets; }
+    /** Every parameter's current value in schema order (any thread). */
+    state::ParamValues getCurrentValues() const;
+
 private:
     /** Where the arpeggiator sends notes: the engine's own note path, the same
         one played notes take with the arpeggiator off (NOC-SEQ-001). */
@@ -128,6 +134,10 @@ private:
     void applyPendingUndoClear();
     /** Tells the host when a MIDI mapping changed (message thread). */
     void reportMidiLearnChanges();
+    /** Sets every parameter and the sequence: the path of a session restore
+        and of a preset load. Clears the undo history (#56, #55). */
+    void applyProgram (const state::ParamValues&, const dsp::SeqPattern&);
+    std::array<std::atomic<float>*, state::kParamCount> bindPresetValueSources();
 
     juce::AudioProcessorValueTreeState apvts;
     // After apvts: listens to every parameter's gestures (#56). The APVTS
@@ -186,6 +196,13 @@ private:
         }
         NocturneProcessor& owner;
     };
+    // The preset slot (#55): after the state it reads and writes.
+    std::array<std::atomic<float>*, state::kParamCount> presetValueSources = bindPresetValueSources();
+    PresetManager presets { PresetManager::Host {
+        [this] { return getCurrentValues(); },
+        [this] { return getSequence(); },
+        [this] (const state::ParamValues& v, const dsp::SeqPattern& s) { applyProgram (v, s); },
+        [this] { updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true)); } } };
     ChordTimer chordTimer { *this }; // last member: stops before the rest goes
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NocturneProcessor)

@@ -31,6 +31,8 @@
 #include "PanelRenderer.h"
 #include "PanelSections.h"
 #include "ParameterReadout.h"
+#include "PresetBar.h"
+#include "PresetBrowser.h"
 
 namespace nocturne::gui
 {
@@ -82,6 +84,15 @@ public:
     juce::Label& getReadoutTitle() noexcept { return *readoutTitle; }
     static constexpr const char* readoutTitleId = "readout.title";
 
+    /** The footer's preset strip: BANK / PROGRAM displays, arrows, name (#55). */
+    PresetBar& getPresetBar() noexcept { return *presetBar; }
+    /** The preset browser overlay; nullptr until first opened, or without a PresetManager. */
+    PresetBrowser* getPresetBrowser() noexcept { return presetBrowser.get(); }
+    /** Opens the browser over the panel (what clicking the preset name does). */
+    void openPresetBrowser();
+    /** Polls the preset slot (the editor's timer calls it). */
+    void refreshPresets();
+
     /** The cached background (#51); paint() only blits its image. */
     PanelRenderer& getPanelRenderer() noexcept { return panel; }
 
@@ -127,6 +138,9 @@ private:
     std::vector<std::unique_ptr<ComboAttachment>> comboAttachments;
     std::unique_ptr<ParameterReadout> readout;
     std::unique_ptr<juce::Label> readoutTitle;
+    PresetManager* presets = nullptr; // the processor's, when it is a NocturneProcessor
+    std::unique_ptr<PresetBar> presetBar;
+    std::unique_ptr<PresetBrowser> presetBrowser; // last: drawn over everything else
     std::vector<std::vector<int>> rows; // section indices per row (not the footer)
     std::vector<int> footerSections;    // section indices in the footer strip
     int sectionHeight = 0;

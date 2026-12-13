@@ -42,6 +42,22 @@ NocturneLookAndFeel::NocturneLookAndFeel()
     setColour (juce::PopupMenu::textColourId, brassGold);
     setColour (juce::PopupMenu::highlightedBackgroundColourId, darkGold);
     setColour (juce::PopupMenu::highlightedTextColourId, highlightGold);
+    // Preset browser (#55): buttons, lists and the name field.
+    setColour (juce::TextButton::buttonColourId, pianoBlack);
+    setColour (juce::TextButton::buttonOnColourId, darkGold);
+    setColour (juce::TextButton::textColourOffId, brassGold);
+    setColour (juce::TextButton::textColourOnId, highlightGold);
+    setColour (juce::ListBox::backgroundColourId, pianoBlack);
+    setColour (juce::ListBox::outlineColourId, darkGold);
+    setColour (juce::ListBox::textColourId, brassGold);
+    setColour (juce::TextEditor::backgroundColourId, pianoBlack);
+    setColour (juce::TextEditor::textColourId, brassGold);
+    setColour (juce::TextEditor::outlineColourId, darkGold);
+    setColour (juce::TextEditor::focusedOutlineColourId, brassGold);
+    setColour (juce::TextEditor::highlightColourId, darkGold);
+    setColour (juce::TextEditor::highlightedTextColourId, highlightGold);
+    setColour (juce::CaretComponent::caretColourId, highlightGold);
+    setColour (juce::ScrollBar::thumbColourId, darkGold);
 }
 
 juce::Font NocturneLookAndFeel::labelFont (float height, float tracking) const
@@ -313,6 +329,11 @@ void NocturneLookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label
 juce::Font NocturneLookAndFeel::getLabelFont (juce::Label&)
 {
     return labelFont (type::controlLabelHeight, type::controlLabelTracking);
+}
+
+juce::Font NocturneLookAndFeel::getTextButtonFont (juce::TextButton&, int)
+{
+    return labelFont (type::valueHeight, type::controlLabelTracking);
 }
 
 juce::Font NocturneLookAndFeel::getPopupMenuFont() { return labelFont (type::valueHeight + 1.0f); }
