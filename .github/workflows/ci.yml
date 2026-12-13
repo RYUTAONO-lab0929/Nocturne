@@ -97,6 +97,7 @@ jobs:
         run: |
           tests/scripts/test_install.sh
           tests/scripts/test_install.sh "$PWD/build/release/Nocturne_artefacts/Release"
+          tests/scripts/test_update.sh
       - name: Packaging dry run (no tag, nothing published)
         # Packages the real build, verifies it (arm64, checksums, bundle structure,
         # ad-hoc signature), installs the packaged bundles in a temporary HOME, and

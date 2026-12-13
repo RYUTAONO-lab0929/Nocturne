@@ -37,8 +37,7 @@ Zips are made with `ditto -c -k --norsrc --keepParent`, which keeps the bundle
 structure and its signature and writes no AppleDouble (`._*`) files.
 
 Not produced yet (other issues): RELEASE_NOTES, FEATURE_PARITY_REPORT,
-AUDIO_VALIDATION_REPORT and PERFORMANCE_REPORT as release assets (MASTER_PLAN §15),
-and `scripts/update.sh`.
+AUDIO_VALIDATION_REPORT and PERFORMANCE_REPORT as release assets (MASTER_PLAN §15).
 
 ## Scripts
 
@@ -110,11 +109,79 @@ missing and executable-less sources, a source whose signature does not verify (u
 `--resign-adhoc`), a font family without `OFL.txt`, loose font files, and an `--out`
 that is the repository root (tested on a scratch copy of the scripts).
 
+## Updating
+
+`scripts/update.sh` (NOC-REL-002) updates the installed plug-in in your own Library,
+without sudo.
+
+```bash
+./scripts/update.sh                      # latest published release
+./scripts/update.sh --version 0.2.0      # a given release (tag v0.2.0)
+./scripts/update.sh --from-source        # git fetch, main (fast-forward only), build, install
+./scripts/update.sh --from-source --version 0.2.0   # build tag v0.2.0 instead
+./scripts/update.sh --install-hook       # opt-in reminder after git pull (--remove-hook undoes it)
+```
+
+Release mode finds the tag through the GitHub API (`releases/latest`, which never
+returns drafts or pre-releases) and downloads `SHA256SUMS` and the three zips with
+`curl` (HTTPS only). Before anything installed is touched it checks, and aborts with a
+non-zero exit and "nothing was changed" on any failure:
+
+- every zip's SHA-256 equals its single `SHA256SUMS` entry (a failed download, a missing
+  `SHA256SUMS`, a missing or duplicated entry, or a mismatch all abort);
+- each zip holds only `Nocturne-<version>-macOS-arm64-<format>/` (no `..` paths);
+- this Mac is arm64 (`uname -m`; a shell under Rosetta is refused) and each executable is
+  arm64-only (`lipo -archs`; universal and x86_64 binaries are refused);
+- each bundle's version equals the release version, and its signature verifies
+  (`codesign --verify --deep --strict`): update.sh never re-signs a downloaded bundle.
+
+Only then does it run `scripts/install.sh --from` on the verified bundles, which swaps
+them in transactionally: a failure part-way restores the previous installation.
+
+**Rolling back.** install.sh keeps the version it replaced in
+`~/Library/Application Support/Nocturne/backups/<time>/` (`0` = VST3, `1` = AU,
+`2` = Standalone app; the newest 3 sets are kept) and prints the folder. Either install
+the older release again (`./scripts/update.sh --version <old>`), or move those three
+bundles back by hand. There is no `--rollback` command yet.
+
+**Signing.** Releases are ad-hoc signed only, not Developer ID, not notarized, and
+update.sh says so. `curl` does not set the `com.apple.quarantine` attribute (only
+browsers and other quarantine-aware apps do), so update.sh has none to remove; it never
+changes Gatekeeper settings. A future Developer ID signature would be kept as is, but
+update.sh does not check notarization.
+
+**From source.** `--from-source` refuses a working tree with uncommitted changes, runs
+`git fetch --tags origin`, then checks out `v<version>` (detached HEAD) or `main`
+(fast-forwarded to `origin/main`; local commits make it stop), runs
+`scripts/build.sh release` and `scripts/install.sh`. A failed build changes nothing
+installed. The script runs from one function, so the checkout replacing `update.sh`
+itself does not disturb the running update.
+
+**Git hook (opt-in).** `--install-hook` writes `.git/hooks/post-merge` (or the folder
+`core.hooksPath` names) that only prints a reminder to run `update.sh` after
+`git pull`/`git merge`; it never downloads, builds or installs by itself. An existing
+`post-merge` hook is kept as `post-merge.nocturne-saved` and still runs first, with its
+exit status kept. Installing twice changes nothing; if `post-merge.nocturne-saved`
+already exists, it refuses. `--remove-hook` deletes only a hook it installed and puts
+the saved one back.
+
+`NOCTURNE_UPDATE_URL` is **for tests only**: a base URL (e.g. `file:///dir`) with
+`releases/latest` and `releases/download/<tag>/<asset>`, used instead of GitHub.
+`tests/scripts/test_update.sh` builds fake releases with `package.sh` from small signed
+fake bundles and serves them this way (no network, temporary HOME). It covers good
+updates, `--version`, checksum mismatches (the old install must stay intact), a missing
+`SHA256SUMS` or entry, universal / x86_64 bundles and a non-arm64 Mac, an altered
+bundle, a wrong bundle version, a zip with stray paths, failed downloads, bad metadata,
+`--from-source` (in a scratch clone with a stub `build.sh`: tag, main, dirty tree,
+failed build, unknown tag), the hook (install, idempotence, reminder on `git pull`,
+keeping and restoring an existing hook, a taken save slot) and argument errors.
+
 ## CI
 
 - **Pull requests / main** (`ci.yml`, job *Plug-in build*): after the release build,
   `tests/scripts/test_package.sh` runs on the real artefacts — a packaging dry run.
-  No tag is needed and nothing is published.
+  No tag is needed and nothing is published. `tests/scripts/test_update.sh` runs next
+  to the install tests (fake releases over `file://`, no network).
 - **Release** (`release.yml`): runs **only on a pushed `v*` tag**, on `macos-15`
   (arm64). It checks the runner is arm64 and that the tag equals `v` + the version in
   `CMakeLists.txt`, runs the unit tests, builds and packages, runs pluginval
