@@ -563,6 +563,29 @@ TEST_CASE ("Seq transport: a loop or seek ends the sounding notes and plays the 
     }
 }
 
+TEST_CASE ("Seq transport: a seek between steps ends a tied note at the jump, not at the next tick", "[seq][transport][loop]")
+{
+    Rig r;
+    r.blockSize = [] { return 1000; };
+    r.transport = [] (std::int64_t start) {
+        HostClock::Transport t;
+        t.hasTempo = t.hasPosition = t.playing = true;
+        t.bpm = 120.0;
+        // At sample 9000 the host jumps 7500 samples ahead (into step 3, after its gate).
+        t.ppq = (double) (start < 9000 ? start : start + 7500) / 24000.0;
+        return t;
+    };
+    r.settings = play (6); // 16th = 6000
+    r.load (0, pattern ({ note (60), kTie, kTie, kTie }));
+    r.run (18001);
+    const std::vector<Out> want {
+        { 0, true, 60, 100 },
+        { 9000, false, 60, 0 },   // the seek: the tied note ends here
+        { 16500, true, 60, 100 }, // host 24000: step 1 again
+    };
+    CHECK (r.sorted() == want);
+}
+
 TEST_CASE ("Seq switching: Play off, All Notes Off and a sequence load end the notes at once", "[seq][switch]")
 {
     SECTION ("Play off at a sample inside a tie")

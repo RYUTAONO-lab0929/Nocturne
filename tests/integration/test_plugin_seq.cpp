@@ -460,3 +460,40 @@ TEST_CASE ("Plug-in sequencer fuzz: random MIDI, switches, loads and transport l
         CHECK (h.p.getSequencer().soundingNoteCount() == 0);
     }
 }
+
+TEST_CASE ("Plug-in sequencer: All Notes Off and All Sound Off reach the sequencer", "[plugin][seq][midi]")
+{
+    for (bool soundOff : { false, true })
+    {
+        INFO ((soundOff ? "All Sound Off" : "All Notes Off"));
+        auto panic = [soundOff] {
+            juce::MidiBuffer m;
+            m.addEvent (soundOff ? juce::MidiMessage::allSoundOff (1) : juce::MidiMessage::allNotesOff (1), 0);
+            return m;
+        };
+        Host h;
+        h.head.playing = false;
+        h.p.setSequence (demo());
+        h.set (pid::seqOn, 1.0f);
+        h.block (64);
+        CHECK (h.p.getSequencer().soundingNoteCount() == 3);
+        h.block (64, panic()); // its notes end; playback goes on
+        CHECK (h.p.getSequencer().soundingNoteCount() == 0);
+        CHECK (h.p.getSequencer().isPlaying());
+        CHECK (h.gatedNotes().empty());
+
+        // While recording, the keys count as released: the chord is entered.
+        h.set (pid::seqOn, 0.0f);
+        h.set (pid::seqRecord, 1.0f);
+        h.block (64);
+        h.block (64, keys ({ 50 }));
+        h.block (64, panic());
+        h.block (64, keys ({ 52 }));
+        h.block (64, keys ({ 52 }, false));
+        dsp::SeqPattern want;
+        want.length = 2;
+        want.steps[0] = step ({ { 50, 100 } });
+        want.steps[1] = step ({ { 52, 100 } });
+        CHECK (h.p.getSequence() == want);
+    }
+}
