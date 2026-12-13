@@ -119,7 +119,8 @@ the background menu. The last 100 steps are kept. Host automation and received M
 are not panel edits and are not undone; loading a session or preset clears the
 history. When there is nothing to undo or redo, and for every other key, the key goes
 on to your DAW, so its own shortcuts keep working. While you hold a control (in the
-middle of a drag), undo and redo wait until you let go. (Some hosts keep keyboard focus
+middle of a drag), Cmd+Z and Cmd+Shift+Z are ignored (not passed to your DAW either);
+press them again after you let go. (Some hosts keep keyboard focus
 for themselves; then use the menu, or the host's own undo.)
 
 **Size.** Right-click the background and pick **Size**: 75 %, 100 %, 125 %, 150 % or

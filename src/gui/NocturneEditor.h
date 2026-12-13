@@ -19,7 +19,8 @@
 // - Undo / redo: Cmd+Z and Cmd+Shift+Z (Ctrl on Windows / Linux), or the
 //   background menu. Each gesture on a control is one step (ParameterUndo).
 //   Every other key goes on to the host, and so do these two when there is
-//   nothing to undo / redo.
+//   nothing to undo / redo. While a control is held they are consumed and
+//   ignored, so the host does not undo in the middle of a drag.
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>

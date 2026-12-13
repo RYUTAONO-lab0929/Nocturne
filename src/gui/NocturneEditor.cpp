@@ -79,12 +79,18 @@ void NocturneEditor::resized()
 
 bool NocturneEditor::keyPressed (const juce::KeyPress& key)
 {
-    // Cmd+Z / Cmd+Shift+Z (Ctrl on Windows / Linux). Consumed only when there
-    // was something to undo / redo; every other key goes on to the host.
+    // Cmd+Z / Cmd+Shift+Z (Ctrl on Windows / Linux). Consumed when there was
+    // something to undo / redo, and while a control is held (the press is
+    // ignored: the host must not run its own undo in the middle of a drag);
+    // every other key goes on to the host.
     const auto mods = key.getModifiers();
     const auto code = key.getKeyCode();
     if ((code == 'Z' || code == 'z') && mods.isCommandDown() && ! mods.isAltDown())
+    {
+        if (processor.getParameterUndo().gestureOpen())
+            return true;
         return mods.isShiftDown() ? processor.redoParameterChange() : processor.undoParameterChange();
+    }
     return false;
 }
 

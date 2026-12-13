@@ -546,6 +546,19 @@ TEST_CASE ("Undo / redo: other keys go on to the host", "[gui][undo]")
     REQUIRE (knob != nullptr);
     CHECK_FALSE (knob->keyPressed (cmdZ));
     CHECK (editor->getWantsKeyboardFocus());
+
+    // While a control is held, Cmd+Z / Cmd+Shift+Z are consumed (the host must
+    // not undo mid-drag) and change nothing.
+    auto& res = paramOf (p, pid::lpfRes);
+    res.beginChangeGesture();
+    CHECK (editor->keyPressed (cmdZ));
+    CHECK (paramOf (p, pid::lpfCutoff).getValue() == edited);
+    CHECK (editor->keyPressed (cmdShiftZ));
+    CHECK (paramOf (p, pid::lpfCutoff).getValue() == edited);
+    res.endChangeGesture();
+    CHECK (p.getParameterUndo().canUndo()); // nothing was used up
+    CHECK (editor->keyPressed (cmdZ));      // released: undoes
+    CHECK (paramOf (p, pid::lpfCutoff).getValue() != edited);
 }
 
 TEST_CASE ("Undo / redo: the history keeps the newest 100 gestures", "[gui][undo]")
