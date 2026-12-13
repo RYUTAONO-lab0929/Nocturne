@@ -56,8 +56,7 @@ public:
         const int uni = p.unison.on ? p.unison.voices : 0;
         if (unisonState >= 0 && uni != unisonState)
         {
-            allNotesOff();
-            heldCount = 0;
+            allNotesOff(); // also clears the held-key stack
         }
         unisonState = uni;
         for (auto& voice : voices) // idle voices adopt it now; a note started next uses it
@@ -369,16 +368,13 @@ public:
     }
 
 private:
-    /** Voice allocation (baseline NOC-DSP-VOICE-001):
-        1. a voice already playing this note (same-note retrigger),
-        2. a free voice,
-        3. the oldest released voice,
-        4. the oldest held voice.
-        Envelopes restart from their current level, so stealing does not click. */
     /** Unison: voices 0..n-1 all start the note (n = the Unison voice count,
         OM p.50-53). Each voice keeps its own Slop drift, which detunes the
         stack. Envelopes restart on every new note (retrigger, INFERRED until
-        the key modes, #34); `legato` tells the auto glide modes a key was held. */
+        the key modes, #34); `legato` tells the auto glide modes a key was held.
+        Pan Spread: voice v sits on side v % 2 (even left, odd right), so the
+        stack is spread evenly whatever the voices played before (INFERRED,
+        U-OUT-1, U-UNI-1). */
     void startUnison (int note, float velocity, bool legato) noexcept
     {
         const int n = std::clamp (params.unison.voices, 1, kNumVoices);
@@ -388,11 +384,7 @@ private:
         for (int v = 0; v < n; ++v)
         {
             sustained[(size_t) v] = false;
-            if (! voices[(size_t) v].isActive())
-            {
-                panSide[(size_t) v] = nextPanSide;
-                nextPanSide = ! nextPanSide;
-            }
+            panSide[(size_t) v] = (v % 2) != 0;
             voices[(size_t) v].start (note, velocity, clock, glide, g);
         }
     }
@@ -419,6 +411,12 @@ private:
         heldCount = out;
     }
 
+    /** Voice allocation (baseline NOC-DSP-VOICE-001):
+        1. a voice already playing this note (same-note retrigger),
+        2. a free voice,
+        3. the oldest released voice,
+        4. the oldest held voice.
+        Envelopes restart from their current level, so stealing does not click. */
     int pickVoice (int note) const noexcept
     {
         for (int v = 0; v < kNumVoices; ++v)

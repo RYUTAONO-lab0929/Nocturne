@@ -3,7 +3,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
+#include <initializer_list>
 #include <limits>
+#include <utility>
 #include <vector>
 
 #include "dsp/params/HardwareMapping.h"
@@ -188,6 +190,69 @@ TEST_CASE ("Changing the unison setting releases the notes sounding", "[unison]"
     r.e.noteOn (62, 1.0f);
     r.e.setParams (p);
     CHECK (r.gated() == 1);
+}
+
+TEST_CASE ("Switching unison on with poly notes held releases them for good", "[unison]")
+{
+    auto p = uni (2, false);
+    Rig r (p);
+    r.e.noteOn (60, 1.0f);
+    r.e.noteOn (64, 1.0f);
+    r.e.noteOn (67, 1.0f);
+    r.run (2);
+    REQUIRE (r.gated() == 3);
+    p.unison.on = true;
+    r.e.setParams (p);
+    CHECK (r.gated() == 0);
+    for (int note : { 60, 64, 67 }) // their key-ups find nothing to release or return to
+    {
+        r.e.noteOff (note);
+        CHECK (r.gated() == 0);
+    }
+    r.run (20);
+    CHECK (r.e.activeVoiceCount() == 0);
+}
+
+TEST_CASE ("Unison with Pan Spread: even voices left, odd voices right", "[unison][pan]")
+{
+    auto energy = [] (int voices, std::initializer_list<int> notes, bool polyFirst) {
+        auto p = uni (voices, false);
+        p.panSpread = 1.0f;
+        Rig r (p);
+        if (polyFirst) // poly history: 60 on v0 (left), 64 on v1 (right); 64 ends
+        {
+            r.e.noteOn (60, 1.0f);
+            r.e.noteOn (64, 1.0f);
+            r.run (2);
+            r.e.noteOff (64);
+            r.run (20);
+        }
+        p.unison.on = true;
+        r.e.setParams (p);
+        double el = 0.0, er = 0.0;
+        for (int note : notes)
+        {
+            r.e.noteOn (note, 1.0f);
+            for (int k = 0; k < 10; ++k)
+            {
+                r.e.render (r.l.data(), r.r.data(), 480);
+                for (size_t i = 0; i < 480; ++i)
+                {
+                    el += (double) r.l[i] * r.l[i];
+                    er += (double) r.r[i] * r.r[i];
+                }
+            }
+        }
+        return std::pair<double, double> { el, er };
+    };
+    // A 2-voice stack after poly playing: one voice on each side.
+    const auto [l2, r2] = energy (2, { 67 }, true);
+    CHECK (r2 > 0.3 * l2);
+    CHECK (l2 > 0.3 * r2);
+    // 1-voice unison stays on the left for every note (no ping-pong).
+    const auto [l1, r1] = energy (1, { 60, 62, 64 }, false);
+    CHECK (l1 > 0.0);
+    CHECK (r1 == 0.0);
 }
 
 TEST_CASE ("Unison glide: the auto modes glide only when a key is held", "[unison][glide]")
