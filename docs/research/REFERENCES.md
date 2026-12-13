@@ -112,7 +112,7 @@ General rule behind several decisions: plug-in parameter ranges are part of save
 - **Decision:** `unison_mode` 0-5 = 1-6 voices, 6 = Chord. A 1-voice setting is kept.
 - **Rationale:** 1-6 is a superset of both readings; a single unison voice is a useful mono-legato mode with key priority and costs nothing. The NRPN index order (whether 0 means 1 or 2 voices) is UNVERIFIED (U-MIDI-1, U-UNI-1); NRPN 157 (0-6) maps by identity onto `unison_mode` (0 = 1 voice … 5 = 6 voices, 6 = Chord), INFERRED, and the plug-in keeps its order because parameter values are part of saved state.
 - **Evidence:** INFERRED (both readings DOCUMENTED; NRPN identity mapping INFERRED, hardware index order UNVERIFIED).
-- **Code:** Agrees for 1-6 voices (`kUnisonModes` in `src/state/ParameterSchema.h`, engine in `src/dsp/voices`, #32, #34); index 6 = Chord currently plays 6-voice unison, chord memory pending in PR #178.
+- **Code:** Agrees: index 6 = Chord with chord memory (PR #178); 0-5 = 1-6 voices (`kUnisonModes` in `src/state/ParameterSchema.h`, engine in `src/dsp/voices`, #32, #34).
 - **Follow-up:** no new issue; #57 must map NRPN 157 by identity onto `unison_mode` (0-6).
 
 ### 9. Triplet entries in the clock-synced delay table
