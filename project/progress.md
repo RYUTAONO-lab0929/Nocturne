@@ -243,3 +243,24 @@ Resume: open the repo in Claude Code and run
 - The head SHA is now captured right before `--match-head-commit`: in iteration 33 the status PR merge ran with an empty value.
 - Orca: both workers still blocked by macOS privacy.
 - Next: #145 (headroom record), distortion (#26).
+
+## Iteration 35 — 2026-12-13
+- PR #149 merged (NOC-DSP-DIST-001, #26 closed).
+  - Stereo distortion on the summed voices, before the effects.
+  - Curve tanh(g x)/tanh(g), g = 5 · amount. Curve and range INFERRED (U-DIST-1).
+  - 4x through polyphase IIR half-bands (about 100 dB image rejection, no host latency), first-order ADAA on the whole curve and a 5-tap EQ for ADAA's droop.
+  - Worst tested alias: −64.5 dB (44.1 kHz, full drive, full-scale 10 kHz), against −9.5 dB for the naive curve.
+  - Amount 0 is a bit-exact bypass that does no work. Leaving or entering it crossfades over 10 ms.
+  - New appended parameter `distortion` (default 0).
+  - Design and measurements: docs/architecture/DISTORTION.md.
+- Review:
+  - Round 1, REQUEST CHANGES: residual-only ADAA misaligned the linear part (+2.8 dB on H1 at 15 kHz); the docs misplaced Master Volume; three claims were untested.
+  - Round 2: APPROVE.
+- **Process failure: #149 was merged with a red CI check.** The DSP + ASan/UBSan job failed on an out-of-bounds read in the new test's `harmonics()` helper (test code only).
+  - The pre-merge guard piped `gh pr checks` through `grep -qv`. In the agent's shell `grep` is a wrapper function and did not behave as expected, so the guard passed.
+  - Disclosed on #149. Fixed in #151, merged only after both checks were SUCCESS.
+  - Merges are now gated on `gh pr view --json statusCheckRollup`: non-empty, all COMPLETED and SUCCESS.
+  - The earlier merges #147/#148 were genuinely green.
+- Found in review: Master Volume is applied before the distortion, unlike SIGNAL_FLOW (#150).
+- Orca: both workers still blocked by macOS privacy.
+- Next: #150 (Master Volume placement), #145 (headroom record).
