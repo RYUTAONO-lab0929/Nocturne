@@ -3,6 +3,9 @@
 #include "gui/NocturneEditor.h"
 #include "state/StateFormat.h"
 
+#include <cmath>
+#include <cstdlib>
+
 namespace nocturne
 {
 NocturneProcessor::NocturneProcessor()
@@ -125,7 +128,9 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m, int sampleOffset
         // A learned CC (#56) first: while learning, this CC is assigned; a
         // learned CC overrides the fixed map for that CC. Reserved CCs (data
         // entry, (N)RPN select) never reach a learned mapping, so the NRPN
-        // parser always sees them.
+        // parser always sees them. Learned CCs bypass ParamReceiver's Mode
+        // (Param Rcv) and receiveChannel: they are the user's explicit
+        // assignment and work on every channel (both are fixed at All today).
         const int cc = m.getControllerNumber(), ccValue = m.getControllerValue();
         if (midiLearn.controller (cc, ccValue, change)
             || midiParams.controller (m.getChannel(), cc, ccValue, current, change))
@@ -370,6 +375,8 @@ void NocturneProcessor::reportMidiLearnChanges()
 {
     // A learned or forgotten CC changes the saved state but no parameter:
     // tell the host, so the project counts as modified.
+    if (mappingRestorePending.exchange (false, std::memory_order_acquire))
+        reportedMappingRevision = restoredMappingRevision.load (std::memory_order_relaxed);
     const auto rev = midiLearn.getMappingRevision();
     if (rev == reportedMappingRevision)
         return;
@@ -500,13 +507,25 @@ void NocturneProcessor::setStateInformation (const void* data, int sizeInBytes)
     // The editor's size (#56); a state without it keeps the current size.
     if (auto* editor = xml->getChildByName ("EDITOR"))
     {
-        const auto text = editor->getStringAttribute ("scale").trim();
-        if (text.isNotEmpty() && text.containsOnly ("0123456789.eE+-"))
-            setEditorScale ((float) text.getDoubleValue());
+        // Only a complete number counts ("-", "+", "1.2x" are ignored, not 0).
+        const auto text = editor->getStringAttribute ("scale").trim().toStdString();
+        char* end = nullptr;
+        const double value = std::strtod (text.c_str(), &end);
+        if (! text.empty() && end == text.c_str() + text.size() && std::isfinite (value))
+            setEditorScale ((float) value);
     }
-    // Undo steps refer to the values this restore replaces (message thread
-    // only: the timer or the next undo clears them).
-    undoClearPending.store (true);
+    // The restored mappings are the saved state, not a change to it: the timer
+    // adopts this revision instead of telling the host (which would mark a
+    // freshly loaded project as modified). Any thread: published atomically.
+    restoredMappingRevision.store (midiLearn.getMappingRevision(), std::memory_order_relaxed);
+    mappingRestorePending.store (true, std::memory_order_release);
+    // Undo steps refer to the values this restore replaces. The history is
+    // message-thread only: cleared here on the message thread, else by the
+    // timer or the next undo.
+    if (juce::MessageManager::existsAndIsCurrentThread())
+        parameterUndo.clear();
+    else
+        undoClearPending.store (true);
 
     chordCapture.discard();
     midiMailbox.clear(); // values received before the restore must not overwrite it

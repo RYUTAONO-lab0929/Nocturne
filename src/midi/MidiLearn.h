@@ -8,9 +8,9 @@
 //   - table: one std::atomic<int16_t> per CC (128): the parameter index into
 //     state::kParams, or -1 (not learned);
 //   - target: the parameter armed for learning, or -1;
-//   - revision / mappingRevision: bumped on every change (of anything / of a
-//     mapping), so the message thread can see what changed (repaint, tell the
-//     host the saved state changed) by polling, without a callback.
+//   - mappingRevision: bumped whenever a mapping changes, so the message
+//     thread can see by polling that the saved state changed (and tell the
+//     host), without a callback. The armed target itself is polled directly.
 //
 // Policy (documented in docs/USER_MANUAL.md and GUI_DESIGN_SYSTEM.md):
 //   - One CC per parameter: learning a parameter replaces its earlier CC, and
@@ -22,8 +22,9 @@
 //     NRPNs are not affected.
 //   - Not learnable: the CCs the processor or the NRPN parser own (1 mod wheel,
 //     6/38 data entry, 64 sustain, 96-101 increment/decrement and (N)RPN
-//     select, 120-127 mode messages); learning ignores them and waits for the
-//     next one. Only automatable parameters can be learned (no actions or
+//     select, 120-127 mode messages) and bank select (0/32, kept for program
+//     changes, #55); learning ignores them and waits for the next one.
+//   - Learned CCs are 7-bit: no 14-bit MSB/LSB pairs (CC n + 32). Only automatable parameters can be learned (no actions or
 //     stored program data, like the fixed map).
 //   - A learned CC is received on every channel (like the fixed map, Param
 //     Rcv All) and scaled like a fixed CC (ParamReceiver::ccToValue).
@@ -44,12 +45,16 @@ class MidiLearn
 public:
     static constexpr int numCcs = 128;
 
-    MidiLearn() noexcept { clear(); }
+    MidiLearn() noexcept
+    {
+        for (auto& slot : table)
+            slot.store (-1, std::memory_order_relaxed);
+    }
 
     /** A CC a user may learn (the processor and the NRPN parser own the rest). */
     static constexpr bool learnableCc (int cc) noexcept
     {
-        return cc >= 0 && cc < numCcs && ! detail::reservedCc (cc);
+        return cc >= 0 && cc < numCcs && ! detail::reservedCc (cc) && cc != 0 && cc != 32; // 0/32: bank select
     }
 
     /** A parameter a CC may be learned for: automatable (no actions, no program data). */
@@ -66,15 +71,13 @@ public:
         if (! learnableParam (param))
             return false;
         target.store (param, std::memory_order_release);
-        changed (false);
         return true;
     }
 
     /** Disarms learning; nothing is assigned. */
     void cancelLearn() noexcept
     {
-        if (target.exchange (-1, std::memory_order_acq_rel) >= 0)
-            changed (false);
+        target.store (-1, std::memory_order_release);
     }
 
     /** The parameter armed for learning, or -1. */
@@ -91,7 +94,7 @@ public:
                 removed = true;
         }
         if (removed)
-            changed (true);
+            mappingChanged();
         return removed;
     }
 
@@ -104,13 +107,17 @@ public:
         return true;
     }
 
-    /** Removes every mapping and disarms learning. */
+    /** Disarms learning, then removes every mapping (state restore).
+        Race, by design without a lock: if the audio thread claimed the armed
+        target just before this call, its bind may land after the table is
+        cleared, leaving that one learned mapping. It is a mapping the user
+        asked for (the learn was armed before the restore), so it is benign. */
     void clear() noexcept
     {
+        target.store (-1, std::memory_order_release); // first: no new claim after this
         for (auto& slot : table)
             slot.store (-1, std::memory_order_release);
-        target.store (-1, std::memory_order_release);
-        changed (true);
+        mappingChanged();
     }
 
     /** The CC learned for `param`, or -1. */
@@ -130,8 +137,6 @@ public:
         return cc >= 0 && cc < numCcs ? table[(std::size_t) cc].load (std::memory_order_acquire) : -1;
     }
 
-    /** Changes whenever a mapping or the armed target changes (repaint the editor). */
-    std::uint32_t getRevision() const noexcept { return revision.load (std::memory_order_acquire); }
     /** Changes only when a mapping changes (the saved state changed: tell the host). */
     std::uint32_t getMappingRevision() const noexcept { return mappingRevision.load (std::memory_order_acquire); }
 
@@ -167,19 +172,13 @@ private:
                 table[(std::size_t) other].compare_exchange_strong (expected, int16_t (-1), std::memory_order_acq_rel);
         }
         table[(std::size_t) cc].store (static_cast<int16_t> (param), std::memory_order_release);
-        changed (true);
+        mappingChanged();
     }
 
-    void changed (bool mapping) noexcept
-    {
-        if (mapping)
-            mappingRevision.fetch_add (1, std::memory_order_acq_rel);
-        revision.fetch_add (1, std::memory_order_acq_rel);
-    }
+    void mappingChanged() noexcept { mappingRevision.fetch_add (1, std::memory_order_acq_rel); }
 
     std::array<std::atomic<int16_t>, numCcs> table;
     std::atomic<int> target { -1 };
-    std::atomic<std::uint32_t> revision { 0 };
     std::atomic<std::uint32_t> mappingRevision { 0 };
 
     static_assert (std::atomic<int16_t>::is_always_lock_free, "the CC table must be lock-free");

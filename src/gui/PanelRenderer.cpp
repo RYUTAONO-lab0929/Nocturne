@@ -168,7 +168,7 @@ float PanelRenderer::sanitiseScale (float physicalScale) noexcept
 {
     if (! std::isfinite (physicalScale))
         return 1.0f;
-    return juce::jlimit (0.25f, 8.0f, physicalScale);
+    return juce::jlimit (0.25f, maxRenderScale, physicalScale);
 }
 
 void PanelRenderer::paint (juce::Graphics& g, int width, int height, const Options& opts)
@@ -244,8 +244,9 @@ void PanelRenderer::draw (juce::Graphics& g, juce::Rectangle<int> bounds)
     const auto& img = prepare (bounds.getWidth(), bounds.getHeight(), scale);
     if (! img.isValid())
         return;
-    // The inverse of the context's own scale: one image pixel per device pixel. The
-    // image is the rounded physical size, so it covers the component's pixels exactly.
+    // The inverse of the cache's scale: one image pixel per device pixel (up to
+    // maxRenderScale; beyond it the image is enlarged). The image is the rounded
+    // physical size, so it covers the component's pixels exactly.
     g.drawImageTransformed (img, juce::AffineTransform::scale (1.0f / scale)
                                      .translated ((float) bounds.getX(), (float) bounds.getY()));
 }

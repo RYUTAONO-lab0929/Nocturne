@@ -108,7 +108,7 @@ in capitals on the panel.
 - **LED columns** (the filters' Keyboard and the LFO Shape): click a row to select
   it; its LED lights. With the column focused, the arrow keys step through the
   choices and Home / End select the first / last.
-- **Right-click** (or Ctrl-click) a control for its MIDI-learn menu (below); this never
+- **Right-click** (or Ctrl-click on macOS) a control for its MIDI-learn menu (below); this never
   moves the control. Right-click an empty part of the panel for **Undo**, **Redo** and
   **Size**.
 
@@ -118,7 +118,8 @@ step and **Cmd+Shift+Z** redoes it (Ctrl+Z / Ctrl+Shift+Z on Windows and Linux),
 the background menu. The last 100 steps are kept. Host automation and received MIDI
 are not panel edits and are not undone; loading a session or preset clears the
 history. When there is nothing to undo or redo, and for every other key, the key goes
-on to your DAW, so its own shortcuts keep working. (Some hosts keep keyboard focus
+on to your DAW, so its own shortcuts keep working. While you hold a control (in the
+middle of a drag), undo and redo wait until you let go. (Some hosts keep keyboard focus
 for themselves; then use the menu, or the host's own undo.)
 
 **Size.** Right-click the background and pick **Size**: 75 %, 100 %, 125 %, 150 % or
@@ -137,11 +138,13 @@ the glow goes out. **Forget MIDI Mapping** (it shows the CC) removes the assignm
 - A learned CC **overrides the fixed CC map** for that CC only (e.g. if you learn CC 102
   for Resonance, CC 102 no longer moves the Cutoff). The fixed CCs of other numbers
   and all NRPNs keep working.
-- CC 1, 6, 38, 64, 96–101 and 120–127 cannot be learned (mod wheel, sustain, NRPN
-  and channel-mode messages); learning ignores them and waits for the next CC.
+- CC 0, 1, 6, 32, 38, 64, 96–101 and 120–127 cannot be learned (bank select, mod
+  wheel, sustain, NRPN and channel-mode messages); learning ignores them and waits for
+  the next CC.
   Actions (Chord Learn, the sequencer's Record and step buttons) cannot be learned.
 - Learned CCs are received on every channel, scaled like the fixed CCs (see MIDI),
-  played at once, and saved with your project.
+  played at once, and saved with your project. They are 7-bit (0–127): a CC's 14-bit
+  partner (CC n + 32) is not combined with it.
 
 Opening or closing the editor does not change the sound.
 

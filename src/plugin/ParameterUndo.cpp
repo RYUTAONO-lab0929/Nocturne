@@ -1,5 +1,7 @@
 #include "ParameterUndo.h"
 
+#include <algorithm>
+
 namespace nocturne
 {
 /** One gesture: the parameter's normalised value before and after. */
@@ -73,12 +75,24 @@ void ParameterUndo::parameterGestureChanged (int index, bool starting)
     undoManager.beginNewTransaction(); // the next gesture never joins this one
 }
 
-bool ParameterUndo::undo() { return undoManager.undo(); }
-bool ParameterUndo::redo() { return undoManager.redo(); }
+bool ParameterUndo::gestureOpen() const
+{
+    return std::any_of (openGestures.begin(), openGestures.end(), [] (int d) { return d > 0; });
+}
+
+// While the user holds a control (a drag), undo and redo do nothing: their own
+// gesture would nest inside the user's on the same parameter, and the step
+// being dragged is not complete yet.
+bool ParameterUndo::undo() { return ! gestureOpen() && undoManager.undo(); }
+bool ParameterUndo::redo() { return ! gestureOpen() && undoManager.redo(); }
 
 void ParameterUndo::clear()
 {
     undoManager.clearUndoHistory();
+    // A gesture open across a state restore must not record a step from the
+    // old value to the restored one: forget it (its end is then ignored).
+    std::fill (openGestures.begin(), openGestures.end(), 0);
+    std::fill (startValue.begin(), startValue.end(), 0.0f);
 }
 
 int ParameterUndo::countUndoSteps()

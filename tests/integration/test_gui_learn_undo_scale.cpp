@@ -6,11 +6,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <thread>
 #include <tuple>
 #include <vector>
 
 #include "gui/GoldKnob.h"
 #include "gui/LedSelector.h"
+#include "gui/NocturneLookAndFeel.h"
 #include "gui/NocturneEditor.h"
 #include "gui/NocturnePanel.h"
 #include "gui/PanelRenderer.h"
@@ -263,7 +265,11 @@ TEST_CASE ("MIDI learn: a right-click or Ctrl-click on any control type asks for
     panel.onControlMenu = [&] (const juce::String& id, juce::Component&) { asked = id; }; // no popup window in tests
 
     for (const char* id : { pid::lpfCutoff, pid::osc1Sync, pid::lfoShape, pid::velCurve })
-        for (auto mods : { rightButton, ctrlClick })
+       #if JUCE_MAC
+        for (auto mods : { rightButton, ctrlClick }) // Ctrl-click is the context click on macOS only
+       #else
+        for (auto mods : { rightButton })
+       #endif
         {
             INFO (id << (mods.isRightButtonDown() ? " right-click" : " ctrl-click"));
             auto* c = panel.findControl (id);
@@ -374,6 +380,11 @@ TEST_CASE ("MIDI learn: mappings survive a state round-trip, tell the host, and 
     CHECK (xml->getIntAttribute ("stateVersion") == state::kCurrentVersion); // no version bump needed
     REQUIRE (xml->getChildByName ("MIDI_LEARN") != nullptr);
     CHECK (xml->getChildByName ("MIDI_LEARN")->getNumChildElements() == 2);
+    // Pinned: the permanent parameter ID and the CC number, as text (not an index).
+    auto* firstMap = xml->getChildByName ("MIDI_LEARN")->getChildByName ("MAP");
+    REQUIRE (firstMap != nullptr);
+    CHECK (firstMap->getStringAttribute ("cc") == "20");
+    CHECK (firstMap->getStringAttribute ("param") == "lpf_cutoff");
 
     NocturneProcessor b;
     REQUIRE (b.getMidiLearn().assign (30, idx (pid::osc1Level))); // replaced by the restore
@@ -691,10 +702,182 @@ TEST_CASE ("Resize: the size is saved with the state and restored", "[gui][scale
     juce::AudioProcessor::copyXmlToBinary (*xml, noSize);
     loadState (b, noSize);
     CHECK (b.getEditorScale() == 0.75f);
-    xml->getChildByName ("EDITOR")->setAttribute ("scale", "big");
+    b.setEditorScale (1.5f);
+    for (const char* junk : { "big", "-", "+", "1.2x", "", ".", "e5", "nan", "inf" })
+    {
+        INFO ("scale=\"" << junk << "\"");
+        xml->getChildByName ("EDITOR")->setAttribute ("scale", junk);
+        juce::AudioProcessor::copyXmlToBinary (*xml, noSize);
+        loadState (b, noSize);
+        CHECK (b.getEditorScale() == 1.5f); // ignored, not read as 0
+    }
+    xml->getChildByName ("EDITOR")->setAttribute ("scale", "1.25");
     juce::AudioProcessor::copyXmlToBinary (*xml, noSize);
     loadState (b, noSize);
-    CHECK (b.getEditorScale() == 0.75f);
+    CHECK (b.getEditorScale() == 1.25f);
+}
+
+TEST_CASE ("MIDI learn: loading a state does not mark the project modified; a real change does", "[gui][learn][state]")
+{
+    JuceSession s;
+    NocturneProcessor src;
+    REQUIRE (src.getMidiLearn().assign (20, idx (pid::lpfCutoff)));
+    const auto withMappings = saveState (src);
+    NocturneProcessor plain;
+    const auto withoutMappings = saveState (plain);
+
+    NocturneProcessor p;
+    HostListener host;
+    p.addListener (&host);
+    tick (p);
+    host.nonParameterChanges = 0;
+    for (const auto* state : { &withMappings, &withoutMappings, &withMappings })
+    {
+        loadState (p, *state);
+        tick (p);
+        tick (p);
+    }
+    CHECK (host.nonParameterChanges == 0);
+
+    // A restore on another thread (some hosts) is adopted the same way.
+    std::thread restorer ([&] { loadState (p, withoutMappings); });
+    restorer.join();
+    tick (p);
+    CHECK (host.nonParameterChanges == 0);
+
+    // A real learn, assign or forget after a load still tells the host once.
+    REQUIRE (p.getMidiLearn().assign (21, idx (pid::lpfRes)));
+    tick (p);
+    CHECK (host.nonParameterChanges == 1);
+    prepare (p);
+    REQUIRE (p.getMidiLearn().startLearn (idx (pid::osc1Level)));
+    ccBlock (p, { { { 1, 22, 64 } } });
+    tick (p);
+    CHECK (host.nonParameterChanges == 2);
+    REQUIRE (p.getMidiLearn().forget (idx (pid::lpfRes)));
+    tick (p);
+    CHECK (host.nonParameterChanges == 3);
+    // A change made after a restore but before the timer runs is reported too.
+    loadState (p, withMappings);
+    REQUIRE (p.getMidiLearn().assign (23, idx (pid::lpfRes)));
+    tick (p);
+    CHECK (host.nonParameterChanges == 4);
+    p.removeListener (&host);
+}
+
+TEST_CASE ("Undo / redo: write inside one gesture of their own, never nested in an open one", "[gui][undo]")
+{
+    JuceSession s;
+    NocturneProcessor p;
+    auto& cutoff = paramOf (p, pid::lpfCutoff);
+    cutoff.beginChangeGesture();
+    cutoff.setValueNotifyingHost (0.3f);
+    cutoff.endChangeGesture();
+    const float edited = cutoff.getValue();
+
+    struct Gestures final : juce::AudioProcessorParameter::Listener
+    {
+        int begins = 0, ends = 0, depth = 0, maxDepth = 0, valuesInside = 0, valuesOutside = 0;
+        void parameterValueChanged (int, float) override { ++(depth > 0 ? valuesInside : valuesOutside); }
+        void parameterGestureChanged (int, bool starting) override
+        {
+            ++(starting ? begins : ends);
+            depth += starting ? 1 : -1;
+            maxDepth = std::max (maxDepth, depth);
+        }
+    } g;
+    cutoff.addListener (&g);
+    REQUIRE (p.undoParameterChange());
+    CHECK (g.begins == 1);
+    CHECK (g.ends == 1);
+    CHECK (g.valuesInside == 1);
+    CHECK (g.valuesOutside == 0);
+    REQUIRE (p.redoParameterChange());
+    CHECK (g.begins == 2);
+    CHECK (g.ends == 2);
+    CHECK (g.valuesInside == 2);
+    CHECK (cutoff.getValue() == edited);
+
+    // While a control is held (any parameter), undo and redo do nothing.
+    auto& res = paramOf (p, pid::lpfRes);
+    res.beginChangeGesture();
+    CHECK (p.getParameterUndo().gestureOpen());
+    CHECK_FALSE (p.undoParameterChange());
+    CHECK (cutoff.getValue() == edited);
+    cutoff.beginChangeGesture(); // the user holds cutoff itself too
+    CHECK_FALSE (p.undoParameterChange());
+    CHECK (g.maxDepth == 1);     // never nested
+    cutoff.endChangeGesture();
+    res.endChangeGesture();
+    CHECK_FALSE (p.getParameterUndo().gestureOpen());
+    CHECK (p.undoParameterChange()); // released: works again
+    CHECK (g.maxDepth == 1);
+    cutoff.removeListener (&g);
+}
+
+TEST_CASE ("Undo / redo: gestures from another thread and across a state restore record nothing", "[gui][undo]")
+{
+    JuceSession s;
+    NocturneProcessor p;
+    auto& undo = p.getParameterUndo();
+    auto& cutoff = paramOf (p, pid::lpfCutoff);
+
+    std::thread other ([&] {
+        cutoff.beginChangeGesture();
+        cutoff.setValueNotifyingHost (0.25f);
+        cutoff.endChangeGesture();
+    });
+    other.join();
+    CHECK (cutoff.getValue() != 1.0f);
+    CHECK_FALSE (undo.canUndo());
+    CHECK_FALSE (undo.gestureOpen());
+
+    // A gesture open while a session loads (message thread): no step from the
+    // old value to the restored one, and undo is not blocked afterwards.
+    const auto saved = saveState (p);
+    cutoff.beginChangeGesture();
+    cutoff.setValueNotifyingHost (0.6f);
+    loadState (p, saved);
+    cutoff.endChangeGesture();
+    CHECK_FALSE (undo.canUndo());
+    CHECK_FALSE (undo.gestureOpen());
+
+    // The same with the restore on another thread: cleared at the next timer tick.
+    cutoff.beginChangeGesture();
+    cutoff.setValueNotifyingHost (0.7f);
+    std::thread restorer ([&] { loadState (p, saved); });
+    restorer.join();
+    tick (p);
+    cutoff.endChangeGesture();
+    CHECK_FALSE (undo.canUndo());
+
+    // Ordinary gestures still record afterwards.
+    cutoff.beginChangeGesture();
+    cutoff.setValueNotifyingHost (0.1f);
+    cutoff.endChangeGesture();
+    CHECK (undo.canUndo());
+}
+
+TEST_CASE ("Retina: the panel cache is rendered at most at 4x", "[gui][scale][panel]")
+{
+    JuceSession s;
+    CHECK (gui::PanelRenderer::maxRenderScale == 4.0f);
+    CHECK (gui::PanelRenderer::sanitiseScale (6.0f) == 4.0f);
+    CHECK (gui::PanelRenderer::sanitiseScale (4.0f) == 4.0f);
+    CHECK (gui::PanelRenderer::sanitiseScale (3.0f) == 3.0f);
+    gui::NocturneLookAndFeel lnf;
+    gui::PanelRenderer renderer ({ lnf.scriptFont (gui::type::logoHeight) });
+    juce::Image img (juce::Image::ARGB, 600, 480, true, juce::SoftwareImageType {});
+    {
+        juce::Graphics g (img);
+        g.addTransform (juce::AffineTransform::scale (6.0f));
+        renderer.draw (g, { 0, 0, 100, 80 });
+    }
+    CHECK (renderer.getCachedScale() == 4.0f);
+    // The 4x image still covers the whole area: the bottom-right corner is wood.
+    const auto c = img.getPixelAt (596, 476);
+    CHECK (c.getRed() > c.getBlue());
+    CHECK (c.getAlpha() == 255);
 }
 
 TEST_CASE ("Retina: the panel cache re-renders at every editor and display scale and is blitted 1:1", "[gui][scale][panel]")

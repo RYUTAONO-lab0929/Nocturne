@@ -19,10 +19,15 @@
 // - Nested gestures on one parameter count as one (the outermost).
 // - A gesture that ends on the value it started from records nothing.
 // - Undo and redo write the value inside a gesture of their own (so a host in
-//   Touch / Latch mode sees an edit) that is not recorded again.
+//   Touch / Latch mode sees an edit) that is not recorded again. They do
+//   nothing while a gesture is open, so gestures never nest.
 // - The history keeps at most maxSteps steps; the oldest are dropped.
 // - A state restore (a session or preset load) clears the history: its steps
-//   refer to values that no longer exist.
+//   refer to values that no longer exist. A gesture open across the restore is
+//   forgotten, so it records nothing.
+// - Every gesture is its own step, also repeated wheel notches or arrow keys
+//   on one knob (each is a complete gesture, GoldKnob): merging them by time
+//   would make "one step per gesture" depend on timing.
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -43,9 +48,14 @@ public:
 
     bool canUndo() const { return undoManager.canUndo(); }
     bool canRedo() const { return undoManager.canRedo(); }
+    /** Undo / redo one step; false (and nothing done) with nothing to do or
+        while a gesture is open on any parameter. */
     bool undo();
     bool redo();
+    /** Clears the history and forgets any open gesture (state restore). */
     void clear();
+    /** True while a recorded gesture is open (a control is held). */
+    bool gestureOpen() const;
     /** How many steps can be undone now (walks the history; message thread). */
     int countUndoSteps();
 

@@ -33,7 +33,7 @@ TEST_CASE ("MIDI learn: the next learnable CC is assigned to the armed parameter
     REQUIRE (learn.startLearn (cutoff));
     CHECK (learn.learnTarget() == cutoff);
     // Reserved CCs are skipped: learning waits for the next one.
-    for (int cc : { 1, 6, 38, 64, 96, 97, 98, 99, 100, 101, 120, 121, 123, 127 })
+    for (int cc : { 0, 1, 6, 32, 38, 64, 96, 97, 98, 99, 100, 101, 120, 121, 123, 127 })
     {
         INFO ("cc " << cc);
         CHECK_FALSE (learn.controller (cc, 10, out));
@@ -93,9 +93,18 @@ TEST_CASE ("MIDI learn: one CC per parameter, forget, cancel and clear", "[midi]
     CHECK_FALSE (learn.controller (22, 64, out));
     CHECK (learn.paramFor (22) == -1);
 
+    // A claim disarms: the second learnable CC after one learn assigns nothing new.
+    REQUIRE (learn.startLearn (res));
+    REQUIRE (learn.controller (24, 64, out));
+    CHECK_FALSE (learn.controller (25, 64, out));
+    CHECK (learn.paramFor (25) == -1);
+    CHECK (learn.ccFor (res) == 24);
+
     REQUIRE (learn.assign (22, res));
     REQUIRE (learn.startLearn (cutoff));
+    const auto rev = learn.getMappingRevision();
     learn.clear();
+    CHECK (learn.getMappingRevision() != rev);
     CHECK (learn.paramFor (22) == -1);
     CHECK (learn.learnTarget() == -1);
 }
@@ -111,7 +120,7 @@ TEST_CASE ("MIDI learn: only automatable parameters and unreserved CCs", "[midi]
     CHECK_FALSE (learn.assign (20, idx (pid::chordLearn)));
     for (int cc = 0; cc < 128; ++cc)
     {
-        const bool reserved = cc == 1 || cc == 6 || cc == 38 || cc == 64 || (cc >= 96 && cc <= 101) || cc >= 120;
+        const bool reserved = cc == 0 || cc == 32 || cc == 1 || cc == 6 || cc == 38 || cc == 64 || (cc >= 96 && cc <= 101) || cc >= 120;
         INFO ("cc " << cc);
         CHECK (MidiLearn::learnableCc (cc) == ! reserved);
     }
@@ -119,8 +128,13 @@ TEST_CASE ("MIDI learn: only automatable parameters and unreserved CCs", "[midi]
 
 TEST_CASE ("MIDI learn: the audio thread learns while the message thread arms and forgets", "[midi][learn]")
 {
-    // A smoke test for data races (run under the sanitizers in the asan preset):
-    // one thread plays CCs, the other arms, forgets and cancels.
+    // A smoke test for data races, meant for the sanitizers (asan preset; TSan
+    // would be the real check): one thread plays CCs, the other arms, forgets
+    // and cancels. It cannot prove the claim is atomic: replacing the
+    // compare-exchange in controller() by a load and a store passes it too,
+    // because a lost race is rare and its outcome (one extra mapping) still
+    // satisfies the invariant checked below. Single-threaded, the claim's
+    // contract (cancel wins over a later CC, a claim disarms) is tested above.
     MidiLearn learn;
     const int cutoff = idx (pid::lpfCutoff);
     std::atomic<bool> stop { false };

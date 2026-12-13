@@ -25,10 +25,10 @@ From version 3 the root also holds a `SEQUENCE` element whose `data` attribute i
 
 Two more optional elements, added by NOC-GUI-007 ([#56](https://github.com/RYUTAONO-lab0929/Nocturne/issues/56)) without a version bump (they are not parameters, and older builds ignore unknown elements):
 
-- `MIDI_LEARN`: one `<MAP cc="20" param="lpf_cutoff"/>` per learned controller, by permanent parameter ID. On load the saved mappings replace the current ones; a state without the element (every older session) has none. A row whose `cc` is not a whole number 0–127 that the user may learn (not 1, 6, 38, 64, 96–101, 120–127) or whose `param` is not a known automatable parameter is skipped; for two rows on one parameter the last wins (one CC per parameter).
-- `EDITOR`: `scale`, the editor size as a factor of its logical 1360 × 1016 px, clamped to 0.75–2. A state without it, or with a non-numeric value, keeps the current size.
+- `MIDI_LEARN`: one `<MAP cc="20" param="lpf_cutoff"/>` per learned controller, by permanent parameter ID. On load the saved mappings replace the current ones; a state without the element (every older session) has none. A row whose `cc` is not a whole number 0–127 that the user may learn (not 0, 1, 6, 32, 38, 64, 96–101, 120–127) or whose `param` is not a known automatable parameter is skipped; for two rows on one parameter the last wins (one CC per parameter).
+- `EDITOR`: `scale`, the editor size as a factor of its logical 1360 × 1016 px, clamped to 0.75–2. A state without it, or whose value is not one complete finite number (e.g. `-`, `+`, `1.2x`, `nan`), keeps the current size.
 
-A session load also clears the panel's undo history (its steps would refer to the replaced values).
+A session load also clears the panel's undo history (its steps would refer to the replaced values) and forgets a gesture held across it. Loading mappings is not reported to the host as a change (the project stays unmodified); learning, assigning or forgetting one afterwards is.
 
 ## Preset files — strict
 Plain UTF-8 text, locale-independent numbers (`.` decimal point, no locale parsing):

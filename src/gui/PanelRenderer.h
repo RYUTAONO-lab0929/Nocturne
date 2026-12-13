@@ -55,8 +55,13 @@ public:
     /** The scale the cached image was rendered at. */
     float getCachedScale() const noexcept { return cachedScale; }
 
+    /** The largest physical scale the cache is rendered at (#56 review): at
+        200 % on a 2x display the cache is 5440 x 4064 px, 88 MB. Beyond it the
+        4x image is enlarged on the blit rather than rendered larger. */
+    static constexpr float maxRenderScale = 4.0f;
+
     /** The scale draw() uses for a context's physical pixel scale: limited to
-        0.25…8 (1 for a non-finite value). */
+        0.25…maxRenderScale (1 for a non-finite value). */
     static float sanitiseScale (float physicalScale) noexcept;
 
     /** The physical pixel size of a logical width × height at `scale`. */

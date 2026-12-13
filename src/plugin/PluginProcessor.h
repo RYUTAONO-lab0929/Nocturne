@@ -169,6 +169,10 @@ private:
     // User-learned CCs (#56): override the fixed CC map for their CC.
     midi::MidiLearn midiLearn;
     std::uint32_t reportedMappingRevision = 0; // message thread
+    // A restore (any thread) hands its mapping revision to the timer, which
+    // adopts it without telling the host.
+    std::atomic<std::uint32_t> restoredMappingRevision { 0 };
+    std::atomic<bool> mappingRestorePending { false };
     struct ChordTimer final : juce::Timer
     {
         explicit ChordTimer (NocturneProcessor& p) : owner (p) {}
