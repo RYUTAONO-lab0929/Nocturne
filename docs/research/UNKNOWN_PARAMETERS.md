@@ -1,6 +1,6 @@
 # Unknown Parameters (need hardware measurement)
 
-Nothing here can be filled from official documents. Each item lists the measurement that would resolve it. Until measured, Nocturne uses INFERRED defaults documented in the model files. Status for all rows: **UNVERIFIED**.
+Nothing here can be filled from official documents. Each item lists the measurement that would resolve it. Until measured, Nocturne uses INFERRED defaults documented in the model files. Status for all rows: **UNVERIFIED**. Contradictions between the official documents are not listed here; their decisions are in docs/research/REFERENCES.md (Known inconsistencies).
 
 | ID | Area | Unknown | Suggested measurement |
 |---|---|---|---|

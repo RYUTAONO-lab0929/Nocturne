@@ -17,7 +17,7 @@ Tags/citations: see `REFERENCES.md`.
 | Controls | On/Off, Effect (A/B edit select), Type, Mix, Param 1, Param 2, Clock Sync | DOCUMENTED [OM p.29-32] |
 | Clock sync | For delays, syncs delay time to arp/seq/MIDI clock | DOCUMENTED [OM p.31] |
 
-NRPN [OM p.80]: FX1 Select 119 (0-5 as printed), FX1 Mix 120 (0-127), FX1 Param1 121 (0-255), FX1 Param2 122 (0-127), FX1 Sync 123 (0-1); FX2 Select 127 (0-9 as printed), Mix 128, Param1 129 (0-255), Param2 130 (0-127), Sync 131 (0-1); FX On/Off 135 (0-1). Select ranges conflict with the type lists (REFERENCES #1).
+NRPN [OM p.80]: FX1 Select 119 (0-5 as printed), FX1 Mix 120 (0-127), FX1 Param1 121 (0-255), FX1 Param2 122 (0-127), FX1 Sync 123 (0-1); FX2 Select 127 (0-9 as printed), Mix 128, Param1 129 (0-255), Param2 130 (0-127), Sync 131 (0-1); FX On/Off 135 (0-1). Select ranges conflict with the type lists; Nocturne uses the full lists in manual order and receives 0-9 / 0-13 (REFERENCES #1).
 
 Mix: INFERRED per-slot (each slot has its own NRPN Mix). Whether Mix is a dry/wet crossfade within the slot or a send level into the analog path: manual describes both "added ... using the mix knob" and "full right completely wet" — INFERRED crossfade per slot.
 
@@ -54,12 +54,12 @@ Ring-mod "low note pitch tracking": INFERRED that the modulation frequency follo
 | 1 | 4 beats |
 | 2d | 3 beats |
 | 2 | 2 beats |
-| 4t | 1 beat (INFERRED typo; likely 2/3 beat) |
+| 4t | 1 beat as printed; Nocturne uses 2/3 beat (INFERRED typo, REFERENCES #9) |
 | 4d | 1.5 beats |
 | 4 | 1 beat |
 | 8d | 3/4 beat |
 | 8 | 1/2 beat |
-| 8t | 1/2 beat (INFERRED typo; likely 1/3 beat) |
+| 8t | 1/2 beat as printed; Nocturne uses 1/3 beat (INFERRED typo, REFERENCES #9) |
 | 16d | 3/8 beat |
 | 16 | 1/4 beat |
 

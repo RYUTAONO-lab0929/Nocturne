@@ -15,8 +15,8 @@ Code: `src/dsp/effects/EffectsChain.h` (JUCE-free, header-only). Research: `docs
 - **Fresh start**: turning the chain on from fully off starts every slot from silence with its current type (a type chosen while off plays at once); switching a slot's type resets the new effect. Turning back on during the fade-out keeps the running state (no click).
 - **Threading**: `setSlot()` / `setEnabled()` must be called on the audio thread (not lock-free against `process()`).
 - **Unimplemented types and Off** pass the signal through unchanged; each effect algorithm arrives in its own task (NOC-FX-BBD … NOC-FX-SPRING).
-- **Type index order** = manual order (the NRPN select ranges conflict with the printed lists).
-- **Sync table**: the manual prints "4t" as 1 beat and "8t" as 1/2 beat; read as typos for 2/3 and 1/3 beat. Param 1 (0-255) maps to the 11 divisions in equal ranges (UNVERIFIED).
+- **Type index order** = manual order (the NRPN select ranges conflict with the printed lists; decision in docs/research/REFERENCES.md #1).
+- **Sync table**: the manual prints "4t" as 1 beat and "8t" as 1/2 beat; read as typos for 2/3 and 1/3 beat (REFERENCES #9). Param 1 (0-255) maps to the 11 divisions in equal ranges (UNVERIFIED).
 - Memory is allocated in `prepare()` only; `process()` splits long blocks.
 
 ## Plug-in wiring

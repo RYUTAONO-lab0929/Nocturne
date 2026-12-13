@@ -25,7 +25,7 @@ Tags/citations: see `REFERENCES.md`.
 | Param | NRPN | Range |
 |---|---|---|
 | Low-pass Freq | 45 | 0-164 |
-| Low-pass Res | 46 | 0-255 (Pot Mode text says 0-127 internal, OM p.15 — conflict) |
+| Low-pass Res | 46 | 0-255 (OM p.15 Pot Mode example says 0-127; Nocturne uses 0-255, REFERENCES #4) |
 | Low-pass Key Amt | 47 | 0-2 (off/half/full) |
 | Low-pass Vel On | 48 | 0-1 |
 | High-pass Freq | 49 | 0-164 |
