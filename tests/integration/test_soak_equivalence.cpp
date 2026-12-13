@@ -3,6 +3,12 @@
 // NocturneProcessor for the same parameters and MIDI (NOC-QA-003, #64). If the
 // processor's processBlock, handleMidi or parameter reading changes, this fails
 // until the rig is brought back in step, so the soak keeps testing the real path.
+//
+// Parameter CCs and NRPNs (NOC-MIDI-001) are part of the stream. Nothing here
+// runs a message loop, so the processor's message timer never fires and its
+// received values stay pending (live, not yet in the APVTS); the rig likewise
+// never calls deliverMidi(). Both then skip host writes to those parameters at
+// the block start, the same rule on both sides.
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstring>
@@ -40,7 +46,7 @@ void randomEvent (soak::Rng& rng, int pos, juce::MidiBuffer& midi, std::vector<s
 {
     using E = soak::Event;
     const int note = rng.intIn (30, 90), v7 = rng.intIn (0, 127);
-    switch (rng.intIn (0, 9))
+    switch (rng.intIn (0, 12))
     {
         case 0: case 1: case 2:
         {
@@ -72,12 +78,39 @@ void randomEvent (soak::Rng& rng, int pos, juce::MidiBuffer& midi, std::vector<s
             midi.addEvent (juce::MidiMessage::controllerEvent (1, 64, v7), pos);
             ev.push_back ({ pos, v7 >= 64 ? E::sustainOn : E::sustainOff, 0, 0.0f });
             break;
+        case 10: case 11: case 12:
+        {
+            // Parameter MIDI: a documented CC, a 14-bit NRPN, a data step or a
+            // stray data byte; channel 1 or 2 (each keeps its own NRPN selection).
+            const int ch = rng.chance (0.8) ? 1 : 2;
+            auto cc = [&] (int number, int value) {
+                midi.addEvent (juce::MidiMessage::controllerEvent (ch, number, value), pos);
+                ev.push_back ({ pos, E::controller, number, (float) value, ch });
+            };
+            const double u = rng.uniform();
+            if (u < 0.35)
+                cc (midi::kCcMap[(size_t) rng.intIn (0, (int) std::size (midi::kCcMap) - 1)].cc, v7);
+            else if (u < 0.8)
+            {
+                const auto& m = midi::kNrpnMap[(size_t) rng.intIn (0, (int) std::size (midi::kNrpnMap) - 1)];
+                const int v = rng.chance (0.2) ? rng.intIn (0, 16383) : rng.intIn (0, 300);
+                cc (99, m.number >> 7);
+                cc (98, m.number & 127);
+                cc (6, v >> 7);
+                cc (38, v & 127);
+            }
+            else if (u < 0.95)
+                cc (rng.chance (0.5) ? 96 : 97, 0);
+            else
+                cc (38, v7);
+            break;
+        }
         default:
         {
             const int k = rng.intIn (0, 2);
             midi.addEvent (k == 0 ? juce::MidiMessage::allSoundOff (1)
                            : k == 1 ? juce::MidiMessage::controllerEvent (1, 121, 0) : juce::MidiMessage::allNotesOff (1), pos);
-            ev.push_back ({ pos, k == 0 ? E::allSoundOff : k == 1 ? E::resetControllers : E::allNotesOff, 0, 0.0f });
+            ev.push_back ({ pos, k == 0 ? E::allSoundOff : k == 1 ? E::resetControllers : E::allNotesOff, 0, 0.0f, 1 });
             break;
         }
     }
@@ -156,6 +189,14 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed)
         }
     }
     REQUIRE (energy > 1.0); // something was played, so equality means something
+    // The CC / NRPN path ran: some parameters play a received value the host
+    // side (APVTS / rig values) does not have yet.
+    int received = 0;
+    for (std::size_t i = 0; i < state::kParamCount; ++i)
+        received += p.getLiveValue (state::kParams[i].id) != p.getState().getRawParameterValue (state::kParams[i].id)->load() ? 1 : 0;
+    REQUIRE (received >= 5);
+    for (std::size_t i = 0; i < state::kParamCount; ++i)
+        REQUIRE (c.liveValue (i) == p.getLiveValue (state::kParams[i].id));
     return -1;
 }
 } // namespace

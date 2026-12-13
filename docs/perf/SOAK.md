@@ -12,15 +12,22 @@ recorded for information only (for speed see [`BENCHMARK.md`](BENCHMARK.md)).
 ## What runs
 
 `soak::Chain` is a JUCE-free copy of the plug-in's audio path (`NocturneProcessor::prepareToPlay`
-/ `handleMidi` / `processBlock`): the parameter values live in a `state::ParamValues` array (the
-table the plug-in's APVTS is built from, so every parameter and its full range is covered), are
-converted with `hw::toSynthParams` at the start of the block and after every MIDI event, MIDI is
-sample-accurate, then distortion -> effects A + B (stereo, or the mono-bus fold) -> Master Volume
--> output stage. The copy is held to the processor by
+/ `handleMidi` / `processBlock`): the host parameter values live in a `state::ParamValues` array (the
+table the plug-in's APVTS is built from, so every parameter and its full range is covered). At
+the start of each block they reach the values the engine plays (`midi::LiveParams`, the plug-in's
+own class), which are converted with `hw::toSynthParams` then and after every MIDI event; MIDI is
+sample-accurate, then distortion -> effects A + B (stereo, or the mono-bus fold; the effect
+settings are taken after the events, as the plug-in does) -> Master Volume -> output stage.
+Received parameter CCs and NRPNs (NOC-MIDI-001) run through the plug-in's `midi::ParamReceiver`,
+`midi::LiveParams` and `midi::ParamMailbox`, so they play at the event; `Chain::deliverMidi()`
+stands in for the plug-in's message timer (the soak calls it every 1/30 s of simulated time) and
+`Chain::loadState()` for a state restore (the probes load their known patch this way, so a
+received value cannot override it). The copy is held to the processor by
 `tests/integration/test_soak_equivalence.cpp` (in `nocturne_plugin_tests`): the same seeded
-parameters, automation and MIDI (notes, wheels, aftertouch, sustain, CC 120 / 121 / 123) fed to
+parameters, automation and MIDI (notes, wheels, aftertouch, sustain, CC 120 / 121 / 123, and
+parameter CCs, 14-bit NRPNs, CC 96 / 97 steps and stray data bytes on channels 1 and 2) fed to
 both for 400 blocks of random sizes, at 48 kHz and 96 kHz in stereo and at 44.1 kHz on a mono bus,
-must give **bit-identical** output. A change to the processor fails that test until the rig is
+must give **bit-identical** output. No message loop runs there, so neither side hands received values to the host (they stay pending on both). A change to the processor fails that test until the rig is
 updated. Chord Learn's capture is message-thread bookkeeping with no effect on a block's audio
 and is not copied.
 
@@ -37,7 +44,7 @@ a random sequence of 1-6 s scenes:
 | preset | every parameter set at once (a preset change) |
 | reprepare | new sample rate (44.1 / 48 / 88.2 / 96 / 176.4 / 192 kHz), new maximum block (1, 7, 32 ... 4096), 10 % on a mono bus |
 | tiny | 1-3 sample blocks |
-| controllers | All Sound Off (CC 120), Reset All Controllers (CC 121), All Notes Off (CC 123), host transport changes |
+| controllers | All Sound Off (CC 120), Reset All Controllers (CC 121), All Notes Off (CC 123), host transport changes; parameter CCs, full NRPN messages (values past the range included), CC 96 / 97 steps and stray CC 38 data bytes (NOC-MIDI-001) |
 
 In every scene 25 % of blocks also move 1-3 random automatable parameters (hosts automate while
 notes play; the non-automatable chord memory is only set by preset changes). Random parameter values hit the minimum or the maximum 15 % of the time each. Block
