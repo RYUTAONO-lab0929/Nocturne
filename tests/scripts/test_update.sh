@@ -308,6 +308,7 @@ APP="$H/Applications/Nocturne.app"
 BK="$H/Library/Application Support/Nocturne/backups"
 mkdir -p "$H/Library/Audio/Presets/Nocturne"; echo mine > "$H/Library/Audio/Presets/Nocturne/My Patch.nocturne"
 make_release "$REL" 0.10.0 r0100
+make_release "$REL" 0.2.0-rc.1 rrc
 tick() { sleep 1; }   # backup sets are named by UTC second; keep their order unambiguous
 # Inode, mtime and ctime of each bundle, its plist and executable, plus the backup list:
 # any reinstall, move or rewrite changes it.
@@ -352,6 +353,8 @@ ok 'upd "$REL" --version 0.1.0 && installed r010 && upd "$REL" --version 0.10.0 
 ok 'upd "$REL" --version 0.10.0 && says "already installed"' "0.10.0 installed, target 0.10.0: skipped"
 ok 'upd "$REL" --version 0.1.0 && ! says "already installed" && installed r010' "0.10.0 installed, target 0.1.0: installed (downgrade by --version)"
 ok 'upd "$REL" --version 0.10.0 && installed r0100 && upd "$REL" --version 0.2.0 && ! says "already installed" && installed r020' "0.10.0 installed, target 0.2.0: installed (not treated as older/newer)"
+ok 'upd "$REL" --version 0.2.0-rc.1 && ! says "already installed" && installed rrc' "0.2.0 installed, target 0.2.0-rc.1: installed (no prefix match)"
+ok 'upd "$REL" --version 0.2.0-rc.1 && says "already installed" && upd "$REL" --version 0.2.0 && ! says "already installed" && installed r020' "0.2.0-rc.1 installed: same skipped, 0.2.0 installed"
 
 # Rollback: exact previous bundles, undoable, rollback after rollback.
 rm -rf "$BK"
@@ -369,14 +372,21 @@ tick
 ok 'upd "$REL" --rollback && is_state "$WORK/s020" && installed r020' "rollback after rollback returns to 0.2.0 exactly"
 tick
 ok 'upd "$REL" --rollback && is_state "$WORK/s010" && installed r010' "and a third rollback back to 0.1.0"
-ok '[ "$(sets)" = 3 ] && clean' "three install sets kept, nothing else left"
+ok '[ "$(sets)" = 5 ] && [ -d "$BK/$SRC" ] && clean' "rollbacks prune nothing: 2 install sets + 3 rollback sets kept"
 
 # A backup set that is incomplete or no longer verifies is refused; nothing changes.
 F="$BK/20991231T000000Z-0000000001"
 mkdir -p "$F"; ditto "$WORK/s020/0" "$F/0"; S0="$(snap)"
 ok '! upd "$REL" --rollback && says "is incomplete (missing slot 1 (AU) 2 (Standalone))" && [ "$(snap)" = "$S0" ] && clean' "incomplete newest set refused, nothing changed"
-ditto "$WORK/s020/1" "$F/1"; ditto "$WORK/s020/2" "$F/2"; echo extra >> "$F/1/Contents/Resources/marker.txt"; ditto "$F" "$WORK/sbad"; S0="$(snap)"
+# A symlinked slot (install.sh backs up a symlinked install as the link) would restore
+# whatever the link points to now: refused by update.sh and by install.sh itself.
+ditto "$WORK/s020/1" "$F/1"; ditto "$WORK/s020/2" "$F/2"; rm -rf "$F/0"; ln -s "$WORK/s020/0" "$F/0"; S0="$(snap)"
+ok '! upd "$REL" --rollback && says "symbolic link instead of a bundle in slot 0 (VST3)" && [ "$(snap)" = "$S0" ] && clean' "symlinked slot refused by --rollback, nothing changed"
+ok '! HOME="$H" "$ROOT/scripts/install.sh" --no-resign --from-backup "$F" >"$WORK/out" 2>&1 && says "is a symbolic link, not a bundle" && [ "$(snap)" = "$S0" ] && clean' "install.sh --from-backup refuses a symlinked slot too"
+rm "$F/0"; ditto "$WORK/s010/0" "$F/0"   # slot 0 from 0.1.0: the set is mixed
+echo extra >> "$F/1/Contents/Resources/marker.txt"; ditto "$F" "$WORK/sbad"; S0="$(snap)"
 ok '! upd "$REL" --rollback && says "signature does not verify and --no-resign" && [ "$(snap)" = "$S0" ] && clean' "altered bundle in the set refused (not re-signed), nothing changed"
+ok 'says "Rolling back to Nocturne mixed (0.1.0/0.2.0/0.2.0)"' "rollback message reads all three slots (mixed set)"
 ok 'same_set "$WORK/sbad" "$F"' "refused set left as it was"
 rm -rf "$F"
 
@@ -399,6 +409,9 @@ exit $rc
 SH
 chmod +x "$SHIM2/mv" "$SHIM2/ditto"
 irb() { PATH="$SHIM2:$PATH" upd "$REL" --rollback; }
+# These checks need SIGINT not ignored at entry: run as a background job of a
+# non-interactive shell (e.g. `sh -c '... &'`), bash starts with INT ignored, the traps
+# never fire and they fail. Run the script in the foreground (as CI does).
 SRC="$(newest_set)"; save "$WORK/before"; ditto "$BK/$SRC" "$WORK/srccopy"; N0="$(sets)"
 tick
 ok '! DITTO_INT=1 irb && says "interrupted; nothing was changed" && says "rollback failed"' "rollback interrupted while staging stops"
@@ -412,12 +425,22 @@ ok 'is_state "$WORK/before" && installed r010 && same_set "$WORK/srccopy" "$BK/$
 tick
 ok 'upd "$REL" --rollback && is_state "$WORK/srccopy" && installed r020' "after the interrupts a plain rollback still works"
 
-# Pruning: the set being restored is never pruned by its own run, even when other
-# folders sort after it (install.sh prunes all but the 2 newest other install sets).
-mkdir -p "$BK/zzz-1" "$BK/zzz-2" "$BK/zzz-3"
-SRC="$(newest_set)"; ditto "$BK/$SRC" "$WORK/srccopy2"
+# The new set is found by comparing listings, not by taking the newest name: restoring
+# from a future-named set (clock moved back) still reports the set just made.
+FUT="$BK/20991231T000000Z-0000000002"; ditto "$WORK/s010" "$FUT"; save "$WORK/before2"
 tick
-ok 'upd "$REL" --rollback && is_state "$WORK/srccopy2" && same_set "$WORK/srccopy2" "$BK/$SRC"' "restored set survives the rollback's own pruning"
+ok 'upd "$REL" --rollback && is_state "$WORK/s010" && says "run --rollback again"' "rollback from a set that sorts after the new one"
+NEW="$(grep -o "replaced is in .*; run" "$WORK/out" | sed "s/replaced is in //; s/; run$//")"
+ok '[ -n "$NEW" ] && [ "$NEW" != "$FUT" ] && same_set "$WORK/before2" "$NEW"' "the reported new set is the one just made, holding the replaced bundles"
+rm -rf "$FUT"
+
+# Pruning (normal installs): only folders named like a set count; others are never
+# deleted and never take one of the kept places. Rollback runs never prune.
+mkdir -p "$BK/zzz-1" "$BK/zzz-2" "$BK/zzz-3"
+stamps() { ls -1 "$BK" | grep -cE '^[0-9]{8}T[0-9]{6}Z-[0-9]{10}$'; }
+ok '[ "$(stamps)" -ge 4 ]' "test setup: at least 4 install sets"
+tick
+ok 'upd "$REL" --version 0.10.0 && installed r0100 && [ "$(stamps)" = 3 ] && [ -d "$BK/zzz-1" ] && [ -d "$BK/zzz-2" ] && [ -d "$BK/zzz-3" ]' "install prunes to 3 install sets and leaves other folders alone"
 rm -rf "$BK"/zzz-*
 
 # After uninstall.sh (docs/validation/ABLETON.md): --rollback puts back the newest
@@ -430,10 +453,22 @@ ok 'upd "$REL" --rollback && is_state "$WORK/srccopy3" && says "no new backup se
 # Option combinations.
 ok '! arg --rollback --version 0.1.0 && says "takes no --version"' "--rollback with --version rejected"
 ok '! arg --rollback --from-source && says "only one of --from-source / --rollback"' "--rollback with --from-source rejected"
-ok '! arg --rollback --force && says "release mode only"' "--rollback with --force rejected"
-ok '! arg --from-source --force && says "release mode only"' "--from-source with --force rejected"
+ok '! arg --from-source --force && says "release mode or --rollback only"' "--from-source with --force rejected"
 ok '! arg --install-hook --force && says "take no other options"' "hook option with --force rejected"
 ok 'arg --help && grep -q -- "--rollback" "$WORK/out" && grep -q -- "--force" "$WORK/out"' "--help documents --rollback and --force"
+# Retention: after a same-version reinstall the newest set holds the installed version;
+# --rollback refuses it (no churn) and, with --force, prunes nothing, so the older
+# version's set survives any number of rollbacks.
+rm -rf "$BK"
+tick; ok 'upd "$REL" --version 0.1.0 && tick && upd "$REL" --version 0.2.0 && installed r020' "retention setup: 0.1.0 then 0.2.0"
+OLD="$(newest_set)"; ditto "$BK/$OLD" "$WORK/oldcopy"
+tick; ok 'upd "$REL" --force && installed r020' "retention setup: 0.2.0 reinstalled (--force)"
+S0="$(snap)"
+ok '! upd "$REL" --rollback && says "holds Nocturne 0.2.0, the version already installed" && [ "$(snap)" = "$S0" ] && clean' "--rollback to the installed version refused, nothing changed"
+tick
+ok 'upd "$REL" --rollback --force && says "restoring it anyway (--force)" && installed r020' "--rollback --force restores it anyway"
+tick; ok 'upd "$REL" --rollback --force && installed r020' "and again"
+ok '[ "$(sets)" = 4 ] && same_set "$WORK/oldcopy" "$BK/$OLD"' "no set pruned: the 0.1.0 set is still there, intact"
 ok 'userdata' "presets untouched by the rollback tests"
 
 echo "$checks checks, $fails failed"

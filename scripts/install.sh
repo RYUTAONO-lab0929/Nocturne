@@ -13,7 +13,7 @@
 # bundles already swapped are taken out again and the previous versions restored.
 # Backups: ~/Library/Application Support/Nocturne/backups/<UTC time>-<pid>/; the set
 # made by this run is always kept, plus the 2 newest older install sets. Sets made
-# by uninstall.sh are never pruned. Ctrl-C / TERM / HUP during the swap roll back too.
+# by uninstall.sh, and folders not named like a set, are never pruned. Ctrl-C / TERM / HUP during the swap roll back too.
 # User presets and settings are never touched. A staged bundle whose own signature
 # does not verify (JUCE's AU and app bundles come out of the build with only the
 # linker's signature) is ad-hoc signed locally, then verified. A valid signature,
@@ -21,7 +21,8 @@
 # notarization, and Gatekeeper settings are not changed. --no-resign (used by
 # scripts/update.sh for downloaded releases) refuses such a bundle instead of signing it.
 # --from-backup takes the bundles from a backup set's slots 0/1/2 (used by
-# scripts/update.sh --rollback). The set is only copied, never moved or pruned, by this run.
+# scripts/update.sh --rollback); a slot that is a symlink is refused. The set is only
+# copied, never moved, and such a run prunes no backup sets.
 source "$(dirname "$0")/lib.sh"
 
 src="$NOCTURNE_ROOT/build/release/Nocturne_artefacts/Release"
@@ -32,7 +33,7 @@ while [ $# -gt 0 ]; do
     --from) [ $# -ge 2 ] || die "--from needs a directory"; src="$2"; shift 2 ;;
     --from-backup) [ $# -ge 2 ] || die "--from-backup needs a backup set"; from_backup="$2"; shift 2 ;;
     --no-resign) resign_ok=0; shift ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) die "unknown option '$1' (see --help)" ;;
   esac
 done
@@ -57,7 +58,10 @@ done
 # 1. Check every source before changing anything.
 for i in 0 1 2; do
   b="${srcs[$i]}"
-  [ -z "$from_backup" ] || [ -d "$b" ] || die "missing $b (slot $i of the backup set); nothing was changed"
+  if [ -n "$from_backup" ]; then
+    [ ! -L "$b" ] || die "$b (slot $i of the backup set) is a symbolic link, not a bundle; refusing to restore whatever it points to. Nothing was changed; restore by hand"
+    [ -d "$b" ] || die "missing $b (slot $i of the backup set); nothing was changed"
+  fi
   [ -d "$b" ] || die "missing $b — build first (scripts/build.sh release) or pass --from"
   exe="$b/Contents/MacOS/Nocturne"
   [ -f "$exe" ] || die "missing executable $exe"
@@ -128,16 +132,14 @@ done
 trap - INT TERM HUP
 cleanup_staging
 
-# 4. Prune install backup sets: keep this run's set and the 2 newest others
-#    (names sort by UTC time; uninstall sets are left alone). The set restored by
-#    --from-backup counts as one of the others but is never pruned by its own run.
-if [ -d "$support/backups" ]; then
-  keep="${from_backup:+$(basename "$from_backup")}"
-  find "$support/backups" -mindepth 1 -maxdepth 1 -type d ! -name '*-uninstall' ! -name "$stamp" -exec basename {} \; \
-    | sort -r | tail -n +3 | while IFS= read -r old; do
-        [ "$old" != "$keep" ] || continue
-        rm -rf "${support:?}/backups/$old"
-      done
+# 4. Prune install backup sets: keep this run's set and the 2 newest others (names
+#    <UTC>-<pid> sort by time; uninstall sets and other folders are never touched).
+#    A --from-backup run (update.sh --rollback) prunes nothing, so rolling back and
+#    forth never deletes an older version.
+if [ -z "$from_backup" ] && [ -d "$support/backups" ]; then
+  find "$support/backups" -mindepth 1 -maxdepth 1 -type d ! -name "$stamp" -exec basename {} \; \
+    | { grep -E '^[0-9]{8}T[0-9]{6}Z-[0-9]{10}$' || true; } \
+    | sort -r | tail -n +3 | while IFS= read -r old; do rm -rf "${support:?}/backups/$old"; done
 fi
 
 for d in "${dests[@]}"; do info "Installed $d"; done

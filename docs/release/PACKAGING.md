@@ -130,9 +130,11 @@ all have that release's version (`CFBundleShortVersionString`, compared as an ex
 string: `0.10.0` is not `0.1.0`, and there is no "newer than" logic, so `--version`
 can also go back), it says so, exits 0 and changes nothing: no download, no backup set,
 the bundles are not touched. If one bundle is missing or they differ, it updates as
-usual. `--force` reinstalls anyway (release mode only). Otherwise it downloads
-`SHA256SUMS` and the three zips with `curl` (HTTPS only). Before anything installed is touched it checks, and aborts with a
-non-zero exit and "nothing was changed" on any failure:
+usual. `--force` reinstalls anyway. A local `--from-source` build carries the same
+version number as the release it was built for, so a release update right after it is
+skipped; use `--force` to replace the local build with the release. Otherwise it
+downloads `SHA256SUMS` and the three zips with `curl` (HTTPS only). Before anything
+installed is touched it checks, and aborts with a non-zero exit and "nothing was changed" on any failure:
 
 - every zip's SHA-256 equals its single `SHA256SUMS` entry (a failed download, a missing
   `SHA256SUMS`, a missing or duplicated entry, or a mismatch all abort);
@@ -161,25 +163,36 @@ item).
 
 **Rolling back.** install.sh keeps the version it replaced in
 `~/Library/Application Support/Nocturne/backups/<time>/` (`0` = VST3, `1` = AU,
-`2` = Standalone app; this run's set plus the 2 newest older install sets are kept) and
-prints the folder. `./scripts/update.sh --rollback` puts that version back:
+`2` = Standalone app; an install or update keeps its own set plus the 2 newest older
+install sets; folders not named like a set are never pruned) and prints the folder. `./scripts/update.sh --rollback` puts that version back:
 
 - It takes the **newest install backup set** by name (`<UTC time>-<pid>`, so ordered to
   the second; sets from `uninstall.sh`, named `…-uninstall`, are never used). With no
   such set it stops with "no backup to roll back to" and changes nothing. A set that
-  lacks one of the three slots is refused (restore its slots by hand, below).
+  lacks one of the three slots is refused (restore its slots by hand, below). So is a
+  slot that is a symbolic link (install.sh backs up a symlinked install as the link,
+  which would now restore whatever it points to), in update.sh and in install.sh.
+- If every slot of that set has the version that is installed now (after a reinstall
+  or `--force`), it refuses, because nothing would change and each rollback would use
+  up a set; use `--version <old>` or restore an older set by hand.
+  `--rollback --force` restores it anyway (for example to replace damaged bundles).
+  The message names the set and its version (all three slots are read; "mixed" when
+  they differ).
 - It runs `scripts/install.sh --no-resign --from-backup <set>`, the same transaction as
   an install: the three bundles are **copied** to staging (the set itself is not moved),
   their signatures must verify with `codesign --verify --deep --strict` and are never
   re-signed, then each is swapped in; a failure or Ctrl-C/TERM/HUP part-way puts the
   previous bundles back.
-- The bundles it replaces go into a new backup set, so a second `--rollback` undoes the
-  first (and a third undoes that). After `uninstall.sh` nothing is replaced, so no new
-  set is made.
-- Pruning runs only after the swap, and the set being restored is never pruned by its
-  own run.
-- No download, no network, no `--version`, `--force` or `--from-source` with it. There
-  is no `--dry-run` (update.sh has none).
+- The bundles it replaces go into a new backup set (found by comparing the folder
+  before and after, not by name order), so a second `--rollback` undoes the first.
+  **Rollback alternates between the last two states**: repeated `--rollback` switches
+  back and forth, it does not walk further back in history. After `uninstall.sh`
+  nothing is replaced, so no new set is made.
+- A rollback **never prunes**: install.sh skips pruning on `--from-backup` runs, so
+  rolling back and forth never deletes an older version's set (the next normal install
+  or update prunes as usual).
+- No download, no network, no `--version` or `--from-source` with it. There is no
+  `--dry-run` (update.sh has none).
 
 *Why in update.sh:* rollback is a "change the installed version" command, like the
 release and source updates, and update.sh already tells you how to go back; the swap
@@ -256,10 +269,12 @@ bundle, a wrong bundle version, a zip with stray or `..` paths, failed downloads
 `http://` source, test mode without `NOCTURNE_TESTING`, bad metadata,
 `install.sh --no-resign` (and that update.sh passes it), skip-if-current (no download,
 no change in inode/mtime/ctime or backup sets; mixed or missing bundles and
-`0.1.0`/`0.10.0`/`0.2.0` are not skipped) and `--force`, `--rollback` (byte-identical
-restore, the source set left intact, rollback after rollback, no backup set, uninstall
-sets ignored, an incomplete or altered set refused, Ctrl-C while staging, right after a
-move-aside and right after the last bundle was placed, pruning, after `uninstall.sh`),
+`0.1.0`/`0.10.0`/`0.2.0`/`0.2.0-rc.1` are not skipped) and `--force`, `--rollback`
+(byte-identical restore, the source set left intact, rollback after rollback, no backup
+set, uninstall sets ignored, an incomplete, symlinked, mixed or altered set refused,
+Ctrl-C while staging, right after a move-aside and right after the last bundle was
+placed, a future-named source set, pruning only by set names and never on rollback, the
+installed version refused without `--force`, after `uninstall.sh`),
 `--from-source` (in a scratch
 clone with a stub `build.sh` and a submodule whose pin moves: tag, main, dirty tree,
 failed build with the way back, unknown tag, submodule drift via a no-op

@@ -45,8 +45,8 @@ Contents: [Scope and safety](#1-scope-and-safety) ·
 - **Back up an older Nocturne first.** If a Nocturne was installed before, its earlier
   backup sets are in `~/Library/Application Support/Nocturne/backups/`. `install.sh`
   keeps only the set it makes plus the 2 newest older install sets and deletes the
-  rest, so repeated reinstalls during testing can remove the backup of your original
-  version. Copy the folder somewhere safe before the first install:
+  rest (`update.sh --rollback` never deletes any), so repeated reinstalls during
+  testing can remove the backup of your original version. Copy the folder somewhere safe before the first install:
   `ditto "$HOME/Library/Application Support/Nocturne/backups" "$HOME/Music/Nocturne-QA/backups-copy"`.
 - **Write down Live's settings before you change them**: Settings → Plug-Ins (the Audio
   Units and VST3 switches), Settings → Audio (sample rate, buffer size) and Options →
