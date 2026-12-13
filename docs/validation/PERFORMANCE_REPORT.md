@@ -76,9 +76,24 @@ Same machine and tool: a software benchmark on the dev M2, not a hardware measur
 - **Not free.** At the same 192 kHz host rate, 1x lets hot input (about ±10) alias more than 2x did: up to about 25–30 dB more; at ±4 the gap is about 24 dB but still near −130 dB, simulated in the PR #132 review. It is inaudible at today's voice levels (±2 at most). At 192 kHz the aliases are exactly those of a 96 kHz host at 2x, which is what `kOneXRate` is chosen for (`LPF_MODELS.md`).
 - 1x at 88.2–96 kHz was rejected: at a 20 kHz cutoff the self-oscillation mode-locks (ratio 0.80 instead of 0.851). The 96 kHz test pins this ("NewtonLowpass: 96 kHz host keeps the self-oscillation ratio"), and 96 kHz already has room (p99 about 30 %).
 
+## Full output chain, every quality mode, profile (2026-12-13)
+
+Software benchmark on the same dev M2, **heavily loaded** (load average 18–58, recorded per row), not a hardware measurement. New `full` and `unison` scenarios add LFO and aftertouch to every destination, glide, Slop + Vintage, and the plug-in's chain (distortion -> effects A + B -> Master Volume -> output stage). Method, full table, profile and follow-ups: [`docs/perf/BENCHMARK.md`](../perf/BENCHMARK.md). Raw JSON: [`bench/2026-12-13-apple-m2-full/`](bench/2026-12-13-apple-m2-full/).
+
+| scenario | quality | rate / block | CPU mean | CPU p50 | CPU p99 |
+|---|---|---|---|---|---|
+| full (chorus + hall, distortion 0.6) | Normal | 48000 / 128 | 725 (27.2%) | 566 (21.2%) | 1180 (44.3%) |
+| full | High | 48000 / 128 | 944 (35.4%) | 797 (29.9%) | 1508 (56.6%) |
+| unison | Normal | 48000 / 128 | 858 (32.2%) | 718 (26.9%) | 1182 (44.3%) |
+| full | Normal | 96000 / 128 | 555 (41.6%) | 556 (41.7%) | 626 (46.9%) |
+| full | Normal | 192000 / 128 | 317 (47.6%) | 317 (47.5%) | 357 (53.5%) |
+
+- The target point (48k / 128 / 6 voices / Normal) stays under 50 % at p99 even on the loaded machine, with less margin than the engine-only rows suggested. p99 is inflated by the load (worst / Eco p50 is 394 µs here vs 334 µs on 2026-12-12), so quote these as an upper bound. High quality (p99 57 %) and 192 kHz (p99 54 %) go over half the buffer under this load.
+- Profile: the voice engine is 89 % of the time, the voice LPF alone about half (libm `tanh` ≈ 28 %); distortion 8 %, effects 3 %.
+- A ctest guard (`perf.cpu_guard_48k_128_6voices`) now catches dropout-level regressions in optimised builds. It fails when the full patch costs 9x or more of a fixed reference workload timed on the same thread; today that reads 3.3–4.5 on performance cores and about 6 on efficiency cores (see BENCHMARK.md).
+
 ## Not yet measured
-- Apple **M1** (target hardware), an idle machine, plug-in processBlock overhead inside a DAW, effects, oscillator oversampling, Slop/Vintage, GUI open.
-- Profiling (hot spots) — required before any optimisation (MASTER_PLAN §7).
+- Apple **M1** (target hardware), a quiet machine for the full chain, plug-in processBlock overhead inside a DAW, GUI open.
 
 ## Reproduce
 ```bash

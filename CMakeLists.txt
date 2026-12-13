@@ -115,6 +115,18 @@ if(NOCTURNE_BUILD_TESTS)
     include(${CMAKE_CURRENT_SOURCE_DIR}/external/Catch2/extras/Catch.cmake)
     catch_discover_tests(nocturne_unit_tests)
 
+    # CPU guard (NOC-PERF-001): enforced only in optimised builds without
+    # sanitizers; elsewhere it exits 77 and ctest reports it as skipped.
+    add_executable(nocturne_cpu_guard tests/performance/test_cpu_guard.cpp)
+    target_link_libraries(nocturne_cpu_guard PRIVATE nocturne_dsp)
+    if(NOT NOCTURNE_SANITIZERS)
+        target_compile_definitions(nocturne_cpu_guard PRIVATE
+            $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:NOCTURNE_PERF_GUARD_ENFORCE>)
+    endif()
+    add_test(NAME perf.cpu_guard_48k_128_6voices COMMAND nocturne_cpu_guard)
+    set_tests_properties(perf.cpu_guard_48k_128_6voices PROPERTIES
+        SKIP_RETURN_CODE 77 RUN_SERIAL TRUE LABELS performance TIMEOUT 120)
+
     # Plug-in integration tests (need JUCE): the real processor's state handling.
     if(NOCTURNE_BUILD_PLUGIN)
         juce_add_console_app(nocturne_plugin_tests PRODUCT_NAME "nocturne_plugin_tests")
