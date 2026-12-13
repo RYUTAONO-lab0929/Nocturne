@@ -131,7 +131,22 @@ struct HardwareValues
     float pbendRange = 2.0f;
     float atAmount = 127.0f;
     bool atFreq1 = false, atFreq2 = false, atLpf = false, atHpf = false, atAmp = false, atLfoAmt = false;
+    // NOC-VOICE-003 (OM p.49-50): glide off by default, so old states keep their sound.
+    bool glideOn = false;
+    float glideRate = 64.0f; // 0-127
+    float glideMode = 0.0f;  // 0 FR, 1 FRA, 2 FT, 3 FTA
 };
+
+/** Glide Rate 0-127 -> seconds (INFERRED, U-GLD-1): 0 = instant, otherwise
+    exponential from ~1 ms to kGlideMaxSeconds at 127. FR reads it as seconds
+    per octave, FT as seconds per glide. */
+inline constexpr float kGlideMaxSeconds = 5.0f;
+inline float glideSeconds (float v) noexcept
+{
+    if (! std::isfinite (v) || v <= 0.0f)
+        return 0.0f;
+    return 0.001f * std::pow (kGlideMaxSeconds / 0.001f, clamp (v, 0.0f, 127.0f) / 127.0f);
+}
 
 /** Pitch wheel range in semitones, 0-12 (OM p.59), whole steps. */
 inline float pitchBendRange (float v) noexcept { return std::isfinite (v) ? std::round (clamp (v, 0.0f, 12.0f)) : 2.0f; }
@@ -221,6 +236,9 @@ inline SynthParams toSynthParams (const HardwareValues& h, float pitchBendSemis 
     p.aftertouch.toHpf = h.atHpf;
     p.aftertouch.toAmp = h.atAmp;
     p.aftertouch.toLfoAmt = h.atLfoAmt;
+    p.glide.on = h.glideOn;
+    p.glide.mode = std::isfinite (h.glideMode) ? static_cast<int> (std::round (clamp (h.glideMode, 0.0f, 3.0f))) : 0;
+    p.glide.seconds = glideSeconds (h.glideRate);
     p.pitchBendSemis = pitchBendSemis;
     return p;
 }

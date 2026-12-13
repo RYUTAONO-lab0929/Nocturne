@@ -102,6 +102,10 @@ inline constexpr const char* atLpf = "at_dest_lpf";
 inline constexpr const char* atHpf = "at_dest_hpf";
 inline constexpr const char* atAmp = "at_dest_amp";
 inline constexpr const char* atLfoAmt = "at_dest_lfo_amt";
+// NOC-VOICE-003 (#33): glide (OM p.49-50), appended
+inline constexpr const char* glideOn = "glide_on";
+inline constexpr const char* glideRate = "glide_rate";
+inline constexpr const char* glideMode = "glide_mode";
 } // namespace pid
 
 namespace state
@@ -131,6 +135,7 @@ namespace detail
 {
 inline constexpr const char* kKeyAmount[] = { "Off", "Half", "Full" };
 inline constexpr const char* kOscQuality[] = { "Eco", "Normal", "High" };
+inline constexpr const char* kGlideModes[] = { "Fixed Rate", "Fixed Rate Auto", "Fixed Time", "Fixed Time Auto" };
 inline constexpr const char* kLfoShapes[] = { "Triangle", "Sawtooth", "Reverse Sawtooth", "Square", "Random" };
 // Effect type names in fx::Type order (manual order, OM p.29-30); slot A uses the first 10.
 inline constexpr const char* kFxTypes[] = { "Off", "BBD Delay", "Digital Delay", "Chorus", "Phaser 1", "Phaser 2",
@@ -225,6 +230,9 @@ inline constexpr ParamSpec kParams[] = {
     { pid::atHpf, "Aftertouch HPF", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (atHpf) },
     { pid::atAmp, "Aftertouch Amp", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (atAmp) },
     { pid::atLfoAmt, "Aftertouch LFO Amt", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (atLfoAmt) },
+    { pid::glideOn, "Glide", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (glideOn) },
+    { pid::glideRate, "Glide Rate", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (glideRate) },
+    { pid::glideMode, "Glide Mode", 0, 3, Kind::choice, detail::kGlideModes, NOCTURNE_FIELD (glideMode) },
 };
 #undef NOCTURNE_FIELD
 

@@ -346,3 +346,29 @@ TEST_CASE ("Plug-in scales the pitch wheel by Pitch Wheel Range and routes chann
     REQUIRE (none > 1.0e-3);
     CHECK (full / none == Catch::Approx (2.0).epsilon (0.02));
 }
+
+TEST_CASE ("Plug-in passes glide on, rate and mode to the engine (default off)", "[plugin][state][glide]")
+{
+    // NOC-VOICE-003: glide_on / glide_rate / glide_mode -> SynthParams::glide.
+    JuceSession session;
+    NocturneProcessor p;
+    ParameterSnapshot snap (p.getState());
+    auto set = [&] (const char* id, float v) {
+        auto* param = p.getState().getParameter (id);
+        REQUIRE (param != nullptr);
+        param->setValueNotifyingHost (param->convertTo0to1 (v));
+    };
+    CHECK_FALSE (snap.read (0.0f).glide.on);
+    set (pid::glideOn, 1.0f);
+    set (pid::glideRate, 127.0f);
+    set (pid::glideMode, 3.0f);
+    auto g = snap.read (0.0f).glide;
+    CHECK (g.on);
+    CHECK (g.mode == 3);
+    CHECK (g.seconds == Catch::Approx (5.0f));
+    set (pid::glideRate, 0.0f);
+    set (pid::glideMode, 1.0f);
+    g = snap.read (0.0f).glide;
+    CHECK (g.mode == 1);
+    CHECK (g.seconds == 0.0f);
+}
