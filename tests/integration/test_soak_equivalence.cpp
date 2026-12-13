@@ -162,6 +162,27 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed)
             if (state::kParams[i].automatable && ! keepAudible (i))
                 setBoth (p, c, i, randomValue (rng, i));
         }
+        // The sequencer's actions (not automatable, so skipped above) and
+        // sequence loads, on both sides (NOC-SEQ-002).
+        if (rng.chance (0.1))
+        {
+            const char* ids[] = { pid::seqRecord, pid::seqRestTie, pid::seqStepBack, pid::seqOn };
+            const auto i = *state::indexOf (ids[rng.intIn (0, 3)]);
+            setBoth (p, c, i, c.values[i] >= 0.5f ? 0.0f : 1.0f);
+        }
+        if (rng.chance (0.03))
+        {
+            dsp::SeqPattern seq;
+            seq.length = rng.intIn (1, 16);
+            for (int s = 0; s < seq.length; ++s)
+                if (rng.chance (0.25))
+                    seq.steps[(size_t) s] = dsp::SeqStep::makeTie();
+                else
+                    for (int k = rng.intIn (0, 6); k > 0; --k)
+                        seq.steps[(size_t) s].addNote (rng.intIn (30, 90), rng.intIn (1, 127));
+            p.setSequence (seq);
+            c.loadSequence (seq);
+        }
         juce::MidiBuffer midi;
         std::vector<soak::Event> ev;
         std::vector<int> pos;
@@ -197,6 +218,7 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed)
     REQUIRE (received >= 5);
     for (std::size_t i = 0; i < state::kParamCount; ++i)
         REQUIRE (c.liveValue (i) == p.getLiveValue (state::kParams[i].id));
+    REQUIRE (c.sequence() == p.getSequence()); // recordings and loads agree too
     return -1;
 }
 } // namespace

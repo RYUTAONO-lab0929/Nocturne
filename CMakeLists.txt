@@ -205,6 +205,7 @@ if(NOCTURNE_BUILD_TESTS)
             tests/integration/test_gui_display.cpp
             tests/integration/test_plugin_midi_params.cpp
             tests/integration/test_plugin_arp.cpp
+            tests/integration/test_plugin_seq.cpp
             src/plugin/PluginProcessor.cpp
             src/plugin/Parameters.cpp
             src/plugin/ParameterText.cpp

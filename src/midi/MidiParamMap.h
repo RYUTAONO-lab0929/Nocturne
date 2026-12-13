@@ -104,9 +104,10 @@ inline constexpr CcMapping kCcMap[] = {
 };
 
 // NRPNs with no row are ignored on receive: 62 program volume (no parameter
-// yet), 167 BPM (the host tempo rules, docs/specs/CLOCK.md), 168-171
-// sequencer, 236-1023 name and sequence steps
-// (not implemented), 1024-1040 and 1044 globals that select hardware ports,
+// yet), 167 BPM (the host tempo rules, docs/specs/CLOCK.md), 169-171
+// sequence length, Seq Mode and Seq Play Mode (the length is part of the
+// sequence data; the modes' meanings are unknown, U-SEQ-5), 236-1023 name and
+// sequence steps (sequence data, not parameters; receive is a follow-up), 1024-1040 and 1044 globals that select hardware ports,
 // pot behaviour, jacks or tuning Nocturne does not have, 1088 sequencer
 // play/stop. 1027 (MIDI Clock) and 1033 (MIDI Out) are listed in
 // kIgnoredNrpns: REFERENCES #6 requires them to be ignored, never acted on.
@@ -194,6 +195,7 @@ inline constexpr NrpnMapping kNrpnMap[] = {
     { 161, pid::arpMode, E::inferred },     // 0-4 = Up, Down, Up+Down, Random, Assign: manual order (OM p.41)
     { 162, pid::arpOctaves, E::inferred },  // 0-2 = 1-3 octaves (INFERRED)
     { 163, pid::clockValue, E::inferred },  // 0-9 = Half … 32nd: manual order (OM p.40)
+    { 168, pid::seqOn, E::inferred },       // Seq On/Off read as the Play switch (#49, U-SEQ-5)
     { 1041, pid::velCurve, E::inferred },   // printed 0-3; accepts 0-7 (REFERENCES #11)
     { 1042, pid::atCurve, E::inferred },    // printed 0-3; accepts 0-7 (REFERENCES #5)
     { 1043, pid::stereoMono, E::unverified }, // identity 0 = Stereo, 1 = Mono; value order undocumented
