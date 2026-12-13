@@ -15,7 +15,8 @@ Tags/citations: see `REFERENCES.md`.
 | Amp velocity | Button lets velocity modulate VCA env amount | DOCUMENTED [OM p.28] |
 | Filter velocity | Per-filter velocity on/off (see FILTER_MODEL) | DOCUMENTED [OM p.23] |
 | Gate sources | Keys, MIDI, Hold, sustain pedal (CC64 holds envelopes in sustain), Seq jack Gate / T-G modes gate envelopes from audio | DOCUMENTED [OM p.15, p.49, p.74] |
-| Retrigger | Key modes LOr / Hir / LAr retrigger envelopes on each key in unison; LO/Hi/LAS do not (INFERRED legato) | DOCUMENTED [OM p.52] |
+| Retrigger | Key modes LOr / Hir / LAr retrigger envelopes in unison; LO/Hi/LAS do not (INFERRED legato) | DOCUMENTED [OM p.52] |
+| Retrigger timing (implementation) | The r modes retrigger when the sounding note changes, or when the sounding key is pressed again; a key that does not change the sounding note retriggers nothing (NOC-VOICE-004) | INFERRED (U-UNI-1) |
 
 ### Filter-envelope "response" hidden feature
 

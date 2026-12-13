@@ -119,7 +119,7 @@ Send: CC99 (param MSB), CC98 (param LSB), CC6 (value MSB), CC38 (value LSB). 7-b
 | 832-895 | 0-127 | vel 5 | 896-959 | 12-108 | note 6 |
 | 960-1023 | 0-127 | vel 6 | | | |
 
-Value-meaning notes (INFERRED unless stated): bipolar 0-254 params centre at 127; Glide Mode 0-3 = FR, FRA, FT, FTA (order of manual, OM p.49-50); Arp Mode 0-4 = Up, Down, Up+Down, Random, Assign (OM p.41 order); Arp Range 0-2 = 1-3 octaves; Arp Time Sig 0-9 = the 10 clock values Half…32nd (OM p.40); Unison Mode 0-6 = voice counts and/or chord memory (UNVERIFIED mapping); Key Mode 0-5 = LO/LOr/Hi/Hir/LAS/LAr (order UNVERIFIED); Seq Mode / Seq Play Mode meanings UNVERIFIED; FX select index↔type mapping UNVERIFIED.
+Value-meaning notes (INFERRED unless stated): bipolar 0-254 params centre at 127; Glide Mode 0-3 = FR, FRA, FT, FTA (order of manual, OM p.49-50); Arp Mode 0-4 = Up, Down, Up+Down, Random, Assign (OM p.41 order); Arp Range 0-2 = 1-3 octaves; Arp Time Sig 0-9 = the 10 clock values Half…32nd (OM p.40); Unison Mode 0-6 = voice counts and/or chord memory (UNVERIFIED mapping); Key Mode 0-5 = LO/LOr/Hi/Hir/LAS/LAr (order INFERRED: each priority followed by its retrigger variant; no source gives the values; an earlier draft of the parameter matrix guessed LO/Hi/LAS/LOr/Hir/LAr; the plug-in uses this order, NOC-VOICE-004; the default LAr is index 5 in both); Seq Mode / Seq Play Mode meanings UNVERIFIED; FX select index↔type mapping UNVERIFIED.
 
 Not present in NRPN table: Hold, Osc 1 fine (does not exist), program-level vintage mode, MPE settings.
 

@@ -49,10 +49,11 @@ struct Rig
                 return false;
         return true;
     }
-    // Amp level of voice 0 ~10 ms after an event: ~0.3 at sustain, > 0.6 after a retrigger.
+    // Amp level of voice 0 2 ms after an event: 0.3 at the sustain, near the
+    // peak after a retrigger (1 ms attack, 50 ms decay).
     float levelSoon()
     {
-        e.render (l.data(), r.data(), 480);
+        e.render (l.data(), r.data(), 96);
         return e.getVoice (0).getAmpLevel();
     }
 };
@@ -222,4 +223,73 @@ TEST_CASE ("Hardware mapping: Key Mode", "[keymode][mapping]")
     CHECK (hw::toSynthParams (h).unison.keyMode == 0);
     h.keyMode = std::numeric_limits<float>::quiet_NaN();
     CHECK (hw::toSynthParams (h).unison.keyMode == 5);
+}
+
+TEST_CASE ("Key modes: the sounding key pressed again retriggers only in the r modes", "[keymode]")
+{
+    // A repeated note-on for the held, sounding key (overlapping notes in a
+    // clip, two merged MIDI sources): LAr retriggers as unison did before the
+    // key modes; LAS does nothing.
+    for (const int mode : { LAr, LAS, LOr, LO })
+    {
+        CAPTURE (mode);
+        Rig r (keyed (mode));
+        r.e.noteOn (60, 1.0f);
+        r.run (30);
+        r.e.noteOn (60, 1.0f);
+        CHECK (r.allOn (60));
+        if (mode % 2 != 0)
+            CHECK (r.levelSoon() > 0.8f);
+        else
+            CHECK (r.levelSoon() < 0.35f);
+    }
+    // In LOr a held key above the low note pressed again is not sounding: nothing.
+    Rig r (keyed (LOr));
+    r.e.noteOn (60, 1.0f);
+    r.e.noteOn (64, 1.0f);
+    r.run (30);
+    r.e.noteOn (64, 1.0f);
+    CHECK (r.allOn (60));
+    CHECK (r.levelSoon() < 0.35f);
+}
+
+TEST_CASE ("Key modes: a full key stack never drops the sounding key", "[keymode]")
+{
+    // LO: 40 is held first and is the lowest; 16 more keys fill the stack.
+    Rig r (keyed (LO));
+    r.e.noteOn (40, 1.0f);
+    for (int k = 41; k <= 56; ++k)
+        r.e.noteOn (k, 1.0f);
+    CHECK (r.allOn (40));
+    // Releasing the newer keys leaves 40 sounding (41, the oldest of the
+    // others, was the one dropped).
+    for (int k = 56; k >= 42; --k)
+        r.e.noteOff (k);
+    CHECK (r.allOn (40));
+    int gated = 0;
+    for (int v = 0; v < SynthEngine::kNumVoices; ++v)
+        gated += r.e.getVoice (v).isGateOn() ? 1 : 0;
+    CHECK (gated == 3);
+    r.e.noteOff (40);
+    gated = 0;
+    for (int v = 0; v < SynthEngine::kNumVoices; ++v)
+        gated += r.e.getVoice (v).isGateOn() ? 1 : 0;
+    CHECK (gated == 0);
+}
+
+TEST_CASE ("Key modes: legato keeps the first note's velocity", "[keymode]")
+{
+    // Amp Velocity is on by default: the VCA follows velocity. After a legato
+    // move, a stack started at 0.3 plays at 0.3 whatever the new key's velocity.
+    auto play = [] (float secondVelocity, int mode) {
+        Rig r (keyed (mode));
+        r.e.noteOn (60, 0.3f);
+        r.run (30);
+        r.e.noteOn (48, secondVelocity); // lower: LO moves to it
+        r.run (10);
+        return r.l;
+    };
+    CHECK (play (1.0f, LO) == play (0.3f, LO));
+    // The r mode does take the new velocity: the check above can fail.
+    CHECK (play (1.0f, LOr) != play (0.3f, LOr));
 }

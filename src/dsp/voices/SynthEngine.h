@@ -94,12 +94,16 @@ public:
         {
             // Key modes (OM p.52): the first key starts the stack; a key added
             // while others are held moves it only if it becomes the priority
-            // note, legato or retriggered per the mode (INFERRED: a key that
-            // does not change the sounding note retriggers nothing, U-UNI-1).
+            // note, legato or retriggered per the mode. INFERRED (U-UNI-1): a
+            // key that does not change the sounding note retriggers nothing,
+            // except the sounding key pressed again (a repeated note-on),
+            // which the r modes retrigger.
             const bool keysHeld = heldCount > 0;
             pushHeld (note, velocity);
             const int target = priorityIndex();
-            if (! keysHeld || held[(size_t) target].note != unisonNote)
+            const bool repeat = keysHeld && note == unisonNote && held[(size_t) target].note == note;
+            if (! keysHeld || held[(size_t) target].note != unisonNote
+                || (repeat && params.unison.retrigger()))
                 startUnison (held[(size_t) target].note, held[(size_t) target].velocity, anyHeld,
                              ! keysHeld || params.unison.retrigger());
             return;
@@ -420,13 +424,17 @@ private:
         return best;
     }
 
-    // Keys held down in unison, oldest first. A full stack drops its oldest key.
+    // Keys held down in unison, oldest first. A full stack drops its oldest
+    // key that is not sounding (in LO / Hi the oldest key may be the one heard).
     void pushHeld (int note, float velocity) noexcept
     {
         removeHeld (note);
         if (heldCount == kMaxHeld)
         {
-            for (int i = 1; i < kMaxHeld; ++i)
+            int drop = 0;
+            while (drop < kMaxHeld - 1 && held[(size_t) drop].note == unisonNote)
+                ++drop;
+            for (int i = drop + 1; i < kMaxHeld; ++i)
                 held[(size_t) i - 1] = held[(size_t) i];
             --heldCount;
         }
