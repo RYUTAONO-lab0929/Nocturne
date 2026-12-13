@@ -109,8 +109,9 @@ in capitals on the panel.
   it; its LED lights. With the column focused, the arrow keys step through the
   choices and Home / End select the first / last.
 - **Right-click** (or Ctrl-click on macOS) a control for its MIDI-learn menu (below); this never
-  moves the control. Right-click an empty part of the panel for **Undo**, **Redo** and
-  **Size**.
+  moves the control. Right-click an empty part of the panel for **Undo**, **Redo**,
+  **Size** and **MPE**; **Shift+F10** opens the same menu from the keyboard (arrow keys
+  and Return choose; some hosts keep the key for themselves).
 
 **Undo and redo.** Each edit you make on the panel is one step: a whole knob drag, a
 wheel notch, a key press, a switch click, a menu choice. **Cmd+Z** undoes the last
@@ -941,13 +942,120 @@ the full table is in `src/midi/MidiParamMap.h`):
 
 - CC 7 volume and CC 74 brightness (performance controllers, follow-up of #57); MIDI
   output of parameter changes (Param Xmit) is planned too.
-- MPE (per-note pitch bend and CC 74, OS 1.6.7): [#58](https://github.com/RYUTAONO-lab0929/Nocturne/issues/58).
 - Program Change and bank select (MIDI): not yet; presets are chosen in the editor
   (see Presets). CC 0 / 32 stay reserved for it.
 - MIDI output (arpeggiator / sequencer notes): [#48](https://github.com/RYUTAONO-lab0929/Nocturne/issues/48),
   [#49](https://github.com/RYUTAONO-lab0929/Nocturne/issues/49).
 
 Polyphonic key pressure is ignored. SysEx (program and global dumps) is out of scope.
+
+### MPE (MIDI Polyphonic Expression)
+
+MPE gives every note its own MIDI channel, so each finger on an MPE controller
+(LinnStrument, Osmose, Seaboard, ...) or each note in a DAW's MPE clip can bend,
+brighten and swell on its own. Nocturne follows the Prophet-6's OS 1.6.7 MPE
+([#58](https://github.com/RYUTAONO-lab0929/Nocturne/issues/58)). Evidence: `D`
+DOCUMENTED [ADD p.2-4], `I` INFERRED (a Nocturne choice), `U` UNVERIFIED.
+
+**Switching it on.** Right-click the panel background (or press Shift+F10) → **MPE** →
+**MPE On**. On the
+hardware this is the last value of the global MIDI Channel setting, "mpe" [ADD p.2] (D).
+In Nocturne it is a plug-in setting saved with your project, not a parameter: it
+cannot be automated, and loading a preset leaves it as it is (it is global on the
+hardware) (I). Switching it on or off ends the notes sounding (I).
+
+| Setting (MPE menu) | Range, default | What it does |
+|---|---|---|
+| MPE On | off | Lower zone: channel 1 is the master channel, 2–16 the note channels (I; the hardware uses 2–7 [ADD p.2], D). The menu item shows the note channels in use |
+| Master Bend Range | 1–96 semitones, 2 | Pitch wheel on channel 1; replaces the program's Bend Range while MPE is on [ADD p.3] (D) |
+| Per-Note Bend Range | 1–96 semitones, 48 | Pitch bend on each note channel, for that note only [ADD p.3] (D) |
+| Y Axis (CC 74) Destination | LPF Cutoff, Pulse Width 1, Pulse Width 2, Pulse Width 1+2; LPF Cutoff | Where each note's CC 74 goes [ADD p.4] (D; the default is I) |
+| Y Axis Mode | Unipolar, Bipolar; Unipolar | Unipolar adds 0–127 to the destination, bipolar adds −63…+63 with 64 as no change [ADD p.4] (D; the default is I) |
+
+The menu lists common bend ranges; a project can hold any value 1–96.
+
+**What each channel does**
+
+- **Note channels (2–16 by default):** each note plays on any free voice, which follows its
+  channel: that channel's pitch bend (× Per-Note Bend Range), CC 74 and channel
+  pressure reach that voice only (D for bend and CC 74). The same note number on two
+  channels plays two voices; a note-off ends only the note of its own channel (I).
+  CC 74 adds in panel steps: LPF Cutoff by semitones (127 = more than ten octaves,
+  so a uni CC 74 of 64 already opens the filter far), pulse width by steps of the
+  0–255 knob, clamped to its travel (unit sizes I). Other controllers on note
+  channels are ignored — the mod wheel, sustain pedal and parameter CCs belong on
+  channel 1; CC 121 resets that channel's bend, CC 74 and pressure;
+  All Notes Off / All Sound Off work on any channel (I).
+- **After a note ends (I, as the MPE specification and JUCE's MPE classes do):** a
+  channel's last bend and CC 74 stay and apply to its next note until new values
+  arrive (MPE senders send them before each note-on). All Notes Off clears every
+  channel's pressure but keeps bend and CC 74; All Sound Off, CC 121 on channel 1 and
+  switching MPE on or off clear all three.
+- **Pressure (Z):** the addendum does not say where per-note pressure goes (U).
+  Nocturne sends it through the Aftertouch section — the Aftertouch Curve, Amount
+  and the Freq 1, Freq 2, LPF, HPF and Amp destinations — to that note's voice only (I).
+  The LFO Amt destination is shared by all voices, so per-note pressure does not
+  reach it; channel pressure on channel 1 still works as global aftertouch (I).
+- **Master channel (1):** pitch wheel (× Master Bend Range) bends every voice, on top
+  of the per-note bends; mod wheel, sustain pedal, channel pressure, parameter CCs and
+  NRPNs act on everything, as without MPE. Notes on channel 1 play without per-note
+  expression (I).
+- **Zone size — differs from the hardware.** The Prophet-6 listens to note channels
+  2–7 only [ADD p.2] (D). Nocturne listens to 2–16 by default, because many senders
+  (LinnStrument and Seaboard defaults, Logic, most DAWs) use all 15 note channels and
+  would otherwise lose notes; since any voice takes any channel, the wider zone costs
+  nothing (I). A controller or DAW can narrow it with the MPE Configuration Message
+  (RPN 6 on channel 1): N = 1–15 note channels, channels 2 to N + 1; channels above
+  are then ignored, except All Notes / Sound Off. The message counts whether MPE is on
+  or off, and switching MPE on keeps it; it is not saved with the project, so a
+  reloaded project starts from 2–16 until the sender announces its zone again. A
+  message that would turn the zone off, or one for an upper zone (channel 16), is
+  ignored. A zone change while MPE is on ends the notes sounding. The addendum does
+  not mention this message (I).
+
+**Voices, glide, unison, arpeggiator.** Six voices are shared by the note channels;
+with more than six notes the usual voice stealing applies. On the hardware voice 1–6
+belongs to channel 2–7 [ADD p.2-3] (D); in Nocturne any voice takes any channel's
+note, which only changes which voice's Vintage spread a note gets (I). Glide works
+per voice as without MPE, with the note's bend on top. In Unison the stack plays the
+bend, CC 74 and pressure of the channel of the key it sounds (I). The arpeggiator and
+the sequencer only take notes from channel 1: notes on the note channels play straight
+through (I).
+
+**Sustain and Hold with MPE (I).** With the arpeggiator off, the sustain pedal (on
+channel 1) and the arpeggiator's Hold switch hold note-channel notes like any other.
+With the arpeggiator on, the pedal and Hold keep keys in the arpeggio instead, so they
+do not hold note-channel notes: those end at their note-off.
+
+**MIDI learn with MPE (I).** While MPE is on, controllers on the note channels never
+reach [MIDI learn](#using-the-panel) or the fixed CC map: send the CCs you learn on
+channel 1, or switch MPE off while learning.
+
+**Using MPE in a DAW.** Switch MPE on in Nocturne first, then in the host. These host
+steps follow each host's documentation and have not been checked with Nocturne yet
+(U); docs/validation/ABLETON.md, M23 is the manual check for Live.
+
+- **Ableton Live (11.1 or later)** (U). Live sends MPE to a plug-in when the plug-in's
+  MPE mode is on (right-click the device title bar); the same menu's **MPE Settings**
+  set the zone: Lower Zone, any number of note channels (Nocturne takes 2–16).
+  Per-note pitch, slide and pressure drawn in the clip's MPE editor should arrive as
+  per-note bend, CC 74 and pressure. Set the per-note range to 48 in Live's MPE data
+  and in Nocturne (the default), or match them. For the VST3 version, JUCE passes the
+  per-channel data through its MIDI controller mapping (I).
+- **Bitwig Studio** (U). In the instrument's Inspector, turn **MPE** on and set the
+  **Pitch Bend Range** to Nocturne's Per-Note Bend Range (48 by default). Bitwig sends a
+  lower zone, which Nocturne's default 2–16 covers.
+- **Logic Pro** (U). In the Nocturne track's MIDI settings, set **MIDI Mono Mode** to
+  **On (Base: 1)** and **Mono Mode Pitch Range** to the Per-Note Bend Range (48). Logic
+  passes a controller's MPE output to the AU as it is.
+- **Standalone** (I). Select the MPE controller as the MIDI input and set it to a lower
+  zone (master channel 1); any number of note channels works.
+
+Nocturne does not tell hosts that it supports MPE: the AU (and AUv3 / VST2) "supports
+MPE" flag stays off, so a host never switches it to MPE behind your back (VST3 has no
+such flag; hosts send per-channel data to the VST3 either way). It plays MPE only
+after you switch it on (I). RPN 0 (pitch bend sensitivity) sent by a host is ignored;
+set the ranges in the MPE menu.
 The hardware's complete MIDI implementation is summarised in
 [MIDI_IMPLEMENTATION.md](../research/MIDI_IMPLEMENTATION.md).
 
@@ -1059,7 +1167,7 @@ In the footer, between the value display and the logo:
   settings (U-SEQ-1, U-SEQ-5); sequence step NRPNs are not received yet.
 - **Not implemented yet:** Program Change / bank select over MIDI,
   CC/NRPN transmit (receive is done, [#57](https://github.com/RYUTAONO-lab0929/Nocturne/issues/57)),
-  MPE ([#58](https://github.com/RYUTAONO-lab0929/Nocturne/issues/58)), program volume,
+  program volume,
   master tune and transpose, alternative tunings, internal BPM and tap tempo, and the
   filter-envelope "response" technique as a distinct mechanism
   ([#25](https://github.com/RYUTAONO-lab0929/Nocturne/issues/25)). The parity status

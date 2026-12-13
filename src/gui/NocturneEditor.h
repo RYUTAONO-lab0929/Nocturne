@@ -58,12 +58,21 @@ public:
         cancelLearnItem,
         undoItem = 10,
         redoItem,
-        firstScaleItem = 20 // + index into metrics::editorScalePresets
+        firstScaleItem = 20, // + index into metrics::editorScalePresets
+        // MPE submenu (#58; the hardware's Globals page 3, ADD p.2-4)
+        mpeOnItem = 40,
+        firstMpeYDestItem = 41, // + midi::MpeConfig::YDest (41-44)
+        mpeYUniItem = 45,
+        mpeYBiItem = 46,
+        firstMpeMasterRangeItem = 100, // + semitones (101-196)
+        firstMpeNoteRangeItem = 200    // + semitones (201-296)
     };
+    /** Bend ranges the MPE menu lists (the current one is added if it is not here). */
+    static constexpr int mpeMenuRanges[] = { 1, 2, 3, 4, 5, 7, 12, 24, 36, 48, 60, 72, 84, 96 };
     /** The menu of a control: MIDI learn, forget, cancel. */
     juce::PopupMenu createControlMenu (const juce::String& paramId) const;
     void handleControlMenu (const juce::String& paramId, int result);
-    /** The menu of the panel background: undo, redo, size. */
+    /** The menu of the panel background: undo, redo, size, MPE. */
     juce::PopupMenu createBackgroundMenu() const;
     void handleBackgroundMenu (int result);
 

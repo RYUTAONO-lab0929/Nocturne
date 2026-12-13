@@ -25,6 +25,35 @@ public:
         INFERRED gain staging, not a hardware measurement. */
     static constexpr float kVoiceBusGain = 0.2818f;
 
+    /** MPE (NOC-MIDI-002; Prophet-6 OS 1.6.7, ADD p.2-4). The plug-in decides
+        which MIDI channels are member channels and passes their number with
+        each note and per-note message; the engine keeps one expression state
+        per channel and gives every voice its note's channel's state. */
+    struct MpeSettings
+    {
+        bool on = false;
+        float noteBendRange = 48.0f; // per-note bend range, semitones (1-96, default 48, ADD p.3)
+        enum class YDest { lpf, pw1, pw2, pwAll } yDest = YDest::lpf; // CC 74 destination (ADD p.4)
+        bool yBipolar = false;       // uni: adds 0..127; bi: -63..+63 around 64 (ADD p.4)
+        bool operator== (const MpeSettings&) const = default;
+    };
+    /** Highest MIDI channel number (channels are 1-16; 0 = untagged). */
+    static constexpr int kMaxChannel = 16;
+    /** Y axis (CC 74) offset, in the destination's panel units, per received
+        value: uni adds 0..127 (no CC 74 yet: 0), bi adds value - 64, clamped to
+        -63..+63 (no CC 74 yet: 0). DOCUMENTED (ADD p.4). */
+    static float yAxisUnits (float cc74, bool bipolar) noexcept
+    {
+        if (! (cc74 >= 0.0f))
+            return 0.0f; // none received on this channel
+        const float v = std::min (cc74, 127.0f);
+        return bipolar ? std::clamp (v - 64.0f, -63.0f, 63.0f) : v;
+    }
+    /** Panel units to engine units (INFERRED): LPF cutoff 1 unit = 1 semitone
+        (hw::cutoffHz), pulse width 1 unit = 0.9 / 255 duty (hw::pulseWidth). */
+    static constexpr float kYCutoffOctavesPerUnit = 1.0f / 12.0f;
+    static constexpr float kYPwDutyPerUnit = 0.9f / 255.0f;
+
     void prepare (double sr, int maxBlockSize) noexcept
     {
         sampleRate = sr;
@@ -40,6 +69,7 @@ public:
         // have stopped with a key pressed and the release never arrives, so the
         // next session starts with none. The mod wheel stays where it was left.
         clearPressure();
+        resetAllChannels(); // likewise the per-note (MPE) controllers
         lfoDepth.reset (sr, 0.005 / 4.6, lfoDepthTarget());
         atEffect.reset (sr, 0.005 / 4.6, atEffectTarget());
         panWidth.reset (sr, 0.005 / 4.6, panTarget());
@@ -96,11 +126,92 @@ public:
     }
     const SynthParams& getParams() const noexcept { return params; }
 
-    void noteOn (int note, float velocity) noexcept
+    /** MPE on/off and its global settings (ADD p.2-4). Switching MPE on or
+        off releases the notes and clears the per-channel controllers: notes
+        played before the switch were matched by note only (INFERRED). */
+    void setMpe (const MpeSettings& s) noexcept
     {
+        MpeSettings clean = s;
+        clean.noteBendRange = std::isfinite (s.noteBendRange) ? std::clamp (s.noteBendRange, 0.0f, 96.0f) : 48.0f;
+        if (clean.on != mpe.on)
+        {
+            allNotesOff();
+            resetAllChannels();
+        }
+        mpe = clean;
+    }
+    const MpeSettings& getMpe() const noexcept { return mpe; }
+
+    /** Per-note controllers of MIDI channel ch (1-16), MPE only: the pitch
+        wheel (-1..1, x the per-note range), CC 74 (0-127) and channel pressure
+        (0..1). Other channels are ignored. A voice plays the controllers of
+        the channel its note arrived on, whenever they arrive (before or
+        during the note). */
+    void setNoteBend (int ch, float wheel) noexcept
+    {
+        if (validChannel (ch))
+            chBend[(size_t) ch] = std::isfinite (wheel) ? clamp (wheel, -1.0f, 1.0f) : 0.0f;
+    }
+    void setNoteTimbre (int ch, float cc74) noexcept
+    {
+        if (validChannel (ch))
+            chTimbre[(size_t) ch] = std::isfinite (cc74) ? clamp (cc74, 0.0f, 127.0f) : -1.0f;
+    }
+    void setNotePressure (int ch, float p) noexcept
+    {
+        if (validChannel (ch))
+            chPressure[(size_t) ch] = std::isfinite (p) ? clamp (p, 0.0f, 1.0f) : 0.0f;
+    }
+    /** Reset All Controllers on a member channel (INFERRED after RP-015 / the
+        MPE spec): centre its bend, no CC 74, no pressure. */
+    void resetChannel (int ch) noexcept
+    {
+        if (validChannel (ch))
+        {
+            chBend[(size_t) ch] = 0.0f;
+            chTimbre[(size_t) ch] = -1.0f;
+            chPressure[(size_t) ch] = 0.0f;
+        }
+    }
+    void resetAllChannels() noexcept
+    {
+        for (int ch = 0; ch <= kMaxChannel; ++ch)
+            resetChannel (ch);
+    }
+    /** The expression a voice on channel ch plays (tests and metering). */
+    NoteExpression expressionFor (int ch) const noexcept
+    {
+        NoteExpression e;
+        if (! mpe.on || ! validChannel (ch))
+            return e;
+        e.bendSemis = static_cast<double> (chBend[(size_t) ch]) * mpe.noteBendRange;
+        const float y = yAxisUnits (chTimbre[(size_t) ch], mpe.yBipolar);
+        using D = MpeSettings::YDest;
+        if (mpe.yDest == D::lpf)
+            e.cutoffOctaves = y * kYCutoffOctavesPerUnit;
+        if (mpe.yDest == D::pw1 || mpe.yDest == D::pwAll)
+            e.pw1 = y * kYPwDutyPerUnit;
+        if (mpe.yDest == D::pw2 || mpe.yDest == D::pwAll)
+            e.pw2 = y * kYPwDutyPerUnit;
+        // Per-note pressure (Z): not described in ADD (UNVERIFIED). Nocturne
+        // sends it through the aftertouch curve, amount and voice destinations,
+        // as channel pressure, to its own voice only (INFERRED).
+        const auto& at = params.aftertouch;
+        if (at.anyVoiceDest())
+            e.pressure = clamp (at.amount, -1.0f, 1.0f) * responseCurve (chPressure[(size_t) ch], at.curve);
+        return e;
+    }
+
+    /** channel: the MIDI channel (1-16) of an MPE member-channel note, whose
+        voice then plays that channel's per-note controllers and is released
+        only by a note-off on the same channel; 0 (default) = untagged, as
+        without MPE. With MPE off the channel is ignored. */
+    void noteOn (int note, float velocity, int channel = 0) noexcept
+    {
+        channel = mpe.on && validChannel (channel) ? channel : 0; // MPE off: every note untagged, as before
         if (! (velocity > 0.0f))
         {
-            noteOff (note);
+            noteOff (note, channel);
             return;
         }
         // Global velocity curve (OM p.16), applied once here: everything after
@@ -122,17 +233,20 @@ public:
             // key that does not change the sounding note retriggers nothing,
             // except the sounding key pressed again (a repeated note-on),
             // which the r modes retrigger.
+            // MPE: a held key is a note on its channel; the stack plays the
+            // expression of the channel of the key it sounds (INFERRED).
             const bool keysHeld = heldCount > 0;
-            pushHeld (note, velocity);
+            pushHeld (note, velocity, channel);
             const int target = priorityIndex();
-            const bool repeat = keysHeld && note == unisonNote && held[(size_t) target].note == note;
-            if (! keysHeld || held[(size_t) target].note != unisonNote
+            const auto& t = held[(size_t) target];
+            const bool repeat = keysHeld && note == unisonNote && channel == unisonChannel && t.note == note
+                                && t.channel == channel;
+            if (! keysHeld || t.note != unisonNote || t.channel != unisonChannel
                 || (repeat && params.unison.retrigger()))
-                startUnison (held[(size_t) target].note, held[(size_t) target].velocity, anyHeld,
-                             ! keysHeld || params.unison.retrigger());
+                startUnison (t.note, t.velocity, anyHeld, ! keysHeld || params.unison.retrigger(), t.channel);
             return;
         }
-        const int v = pickVoice (note);
+        const int v = pickVoice (note, channel);
         sustained[(size_t) v] = false;
         // Pan Spread side: each note that starts an idle voice takes the next
         // side in turn (left, right, ...), so a single-note line alternates too.
@@ -149,11 +263,14 @@ public:
         const bool glide = g.on && (! g.legatoOnly() || anyHeld);
         // A sounding voice taken by a different note fades its old note out
         // first (steal fade, NOC-VOICE-004); a same-note retrigger does not.
-        voices[(size_t) v].start (note, velocity, ++clock, glide, g, true, true);
+        voices[(size_t) v].start (note, velocity, ++clock, glide, g, true, true, channel);
     }
 
-    void noteOff (int note) noexcept
+    /** Releases the note played on `channel` (see noteOn); a note-off on
+        another channel leaves it sounding. */
+    void noteOff (int note, int channel = 0) noexcept
     {
+        channel = mpe.on && validChannel (channel) ? channel : 0;
         if (params.unison.on)
         {
             // Unison: releasing a key moves the stack to the priority note of
@@ -161,14 +278,14 @@ public:
             // the key mode); the last key up releases the stack (or leaves it
             // to the pedal).
             const int before = heldCount;
-            removeHeld (note);
+            removeHeld (note, channel);
             if (heldCount == before)
                 return; // not a held key
             if (heldCount > 0)
             {
                 const auto& h = held[(size_t) priorityIndex()];
-                if (h.note != unisonNote)
-                    startUnison (h.note, h.velocity, true, params.unison.retrigger());
+                if (h.note != unisonNote || h.channel != unisonChannel)
+                    startUnison (h.note, h.velocity, true, params.unison.retrigger(), h.channel);
                 return;
             }
             unisonNote = -1;
@@ -188,7 +305,7 @@ public:
         for (int v = 0; v < kNumVoices; ++v)
         {
             auto& voice = voices[(size_t) v];
-            if (voice.isGateOn() && voice.getNote() == note)
+            if (voice.isGateOn() && voice.getNote() == note && voice.getChannel() == channel)
             {
                 if (sustainDown)
                     sustained[(size_t) v] = true;
@@ -247,6 +364,12 @@ public:
                 }
     }
 
+    /** MPE per-channel controllers (INFERRED, after the MPE spec and JUCE's
+        MPE classes): a member channel's bend and CC 74 are sticky, they stay
+        after its note ends and apply to the channel's next note until a new
+        value arrives. All Notes Off clears the per-channel pressure (no key
+        is held, so no finger presses one) and keeps bend and CC 74; All
+        Sound Off clears all three, as prepare() does (#173). */
     void allNotesOff() noexcept
     {
         heldCount = 0;
@@ -255,6 +378,7 @@ public:
         for (auto& v : voices)
             if (v.isGateOn())
                 v.release();
+        chPressure.fill (0.0f);
     }
 
     void allSoundOff() noexcept
@@ -269,6 +393,7 @@ public:
         // snap to their new targets: nothing sounds to jump, and the next note
         // starts exactly as without pressure. The mod wheel stays.
         clearPressure();
+        resetAllChannels(); // and the per-channel (MPE) bend, CC 74 and pressure
         lfoDepth.snap (lfoDepthTarget());
         atEffect.snap (atEffectTarget());
     }
@@ -316,6 +441,14 @@ public:
     {
         for (int i = 0; i < n; ++i)
             left[i] = 0.0f;
+        // MPE: each voice reads its channel's row of this table (computed per
+        // render call, so a controller applies from the event's sample on).
+        // Off: no table, every voice path exactly as without MPE.
+        if (mpe.on)
+            for (int ch = 0; ch <= kMaxChannel; ++ch)
+                exprTable[(size_t) ch] = expressionFor (ch);
+        for (auto& v : voices)
+            v.setExpressionTable (mpe.on ? exprTable.data() : nullptr);
         // Pan Spread (OM p.59): smoothed width; off (the common case) keeps the
         // mono path below exactly. Gated like the depths, below kDepthOff.
         if (right == nullptr) // one channel: same as right aliasing left
@@ -462,9 +595,10 @@ private:
         Pan Spread: voice v sits on side v % 2 (even left, odd right), so the
         stack is spread evenly whatever the voices played before (INFERRED,
         U-OUT-1, U-UNI-1). */
-    void startUnison (int note, float velocity, bool legato, bool retrigger) noexcept
+    void startUnison (int note, float velocity, bool legato, bool retrigger, int channel) noexcept
     {
         unisonNote = note;
+        unisonChannel = channel;
         const auto& u = params.unison;
         const bool chord = u.playsChord();
         const int n = chord ? std::clamp (u.chordMemory.size, 1, kNumVoices) : std::clamp (u.voices, 1, kNumVoices);
@@ -475,7 +609,8 @@ private:
         {
             sustained[(size_t) v] = false;
             panSide[(size_t) v] = (v % 2) != 0;
-            voices[(size_t) v].start (chord ? u.chordMemory.noteFor (v, note) : note, velocity, clock, glide, g, retrigger);
+            voices[(size_t) v].start (chord ? u.chordMemory.noteFor (v, note) : note, velocity, clock, glide, g, retrigger,
+                                      false, channel);
         }
     }
 
@@ -496,40 +631,42 @@ private:
 
     // Keys held down in unison, oldest first. A full stack drops its oldest
     // key that is not sounding (in LO / Hi the oldest key may be the one heard).
-    void pushHeld (int note, float velocity) noexcept
+    void pushHeld (int note, float velocity, int channel) noexcept
     {
-        removeHeld (note);
+        removeHeld (note, channel);
         if (heldCount == kMaxHeld)
         {
             int drop = 0;
-            while (drop < kMaxHeld - 1 && held[(size_t) drop].note == unisonNote)
+            while (drop < kMaxHeld - 1 && held[(size_t) drop].note == unisonNote && held[(size_t) drop].channel == unisonChannel)
                 ++drop;
             for (int i = drop + 1; i < kMaxHeld; ++i)
                 held[(size_t) i - 1] = held[(size_t) i];
             --heldCount;
         }
-        held[(size_t) heldCount++] = { note, velocity };
+        held[(size_t) heldCount++] = { note, velocity, channel };
     }
 
-    void removeHeld (int note) noexcept
+    void removeHeld (int note, int channel) noexcept
     {
         int out = 0;
         for (int i = 0; i < heldCount; ++i)
-            if (held[(size_t) i].note != note)
+            if (held[(size_t) i].note != note || held[(size_t) i].channel != channel)
                 held[(size_t) out++] = held[(size_t) i];
         heldCount = out;
     }
 
     /** Voice allocation (baseline NOC-DSP-VOICE-001):
-        1. a voice already playing this note (same-note retrigger),
+        1. a voice already playing this note on this channel (same-note
+           retrigger; MPE: the same note on another channel takes another voice),
         2. a free voice,
         3. the oldest released voice,
         4. the oldest held voice.
         Envelopes restart from their current level, so stealing does not click. */
-    int pickVoice (int note) const noexcept
+    int pickVoice (int note, int channel) const noexcept
     {
         for (int v = 0; v < kNumVoices; ++v)
-            if (voices[(size_t) v].isActive() && voices[(size_t) v].getNote() == note)
+            if (voices[(size_t) v].isActive() && voices[(size_t) v].getNote() == note
+                && voices[(size_t) v].getChannel() == channel)
                 return v;
         for (int v = 0; v < kNumVoices; ++v)
             if (! voices[(size_t) v].isActive())
@@ -595,11 +732,24 @@ private:
     {
         int note = 0;
         float velocity = 0.0f;
+        int channel = 0; // MPE member channel, 0 = untagged
     };
     static constexpr int kMaxHeld = 16;
     std::array<HeldKey, kMaxHeld> held {};
     int heldCount = 0;
     int unisonNote = -1; // the note the unison stack plays, -1 when released
+    int unisonChannel = 0; // and its channel (MPE)
+    static bool validChannel (int ch) noexcept { return ch >= 0 && ch <= kMaxChannel; }
+    MpeSettings mpe;
+    std::array<float, kMaxChannel + 1> chBend {};     // per-channel pitch wheel, -1..1
+    std::array<float, kMaxChannel + 1> chTimbre = [] {  // per-channel CC 74, 0..127; -1 = none received
+        std::array<float, kMaxChannel + 1> a {};
+        a.fill (-1.0f);
+        return a;
+    }();
+    std::array<float, kMaxChannel + 1> chPressure {}; // per-channel pressure, 0..1
+    std::array<NoteExpression, kMaxChannel + 1> exprTable {};
+    static_assert (kMaxChannel + 1 == Voice::kExpressionChannels);
     static constexpr int kChordState = 100;
     int unisonState = -1; // 0 = off, voice count, kChordState (a chord); -1 before the first setParams
     Chord unisonChord;    // the chord the stack plays (empty when not in Chord mode)

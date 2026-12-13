@@ -48,6 +48,9 @@ void NocturneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, samplesPerBlock);
     engine.setApplyMasterVolume (false); // Master Volume is applied at the outputs below
+    engine.setMpe (dsp::SynthEngine::MpeSettings { mpeActive.on, (float) mpeActive.noteBendRange,
+                                                   static_cast<dsp::SynthEngine::MpeSettings::YDest> (mpeActive.yDest),
+                                                   mpeActive.yBipolar });
     live.sync ([this] (std::size_t i) { return midiMailbox.isPending (i); });
     engine.setParams (snapshot.read (pitchBendSemis));
     masterVolume.prepare (sampleRate, engine.getParams().masterVolume);
@@ -71,8 +74,99 @@ bool NocturneProcessor::isBusesLayoutSupported (const BusesLayout& layouts) cons
     return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
 }
 
+float NocturneProcessor::wheelRange() const noexcept
+{
+    return mpeActive.on ? static_cast<float> (mpeActive.masterBendRange) : snapshot.pitchBendRange();
+}
+
+void NocturneProcessor::setMpeConfig (const midi::MpeConfig& c)
+{
+    const auto clean = c.sanitized();
+    if (clean == mpeStore.load())
+        return;
+    mpeStore.store (clean);
+    // Not a parameter: tell the host the project changed.
+    updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+}
+
+void NocturneProcessor::applyMpeSettings (EngineSink& sink) noexcept
+{
+    const auto c = mpeStore.load();
+    if (c == mpeActive)
+        return;
+    if (c.on != mpeActive.on)
+    {
+        // Notes played before the switch were matched by note only (or by
+        // channel): end them all, wherever they are held (INFERRED).
+        seq.allNotesOff (sink);
+        arp.clearKeys (sink);
+        // The zone is kept: a Configuration Message sent before MPE was
+        // switched on still counts (INFERRED).
+    }
+    mpeActive = c;
+    engine.setMpe (dsp::SynthEngine::MpeSettings { c.on, (float) c.noteBendRange,
+                                                   static_cast<dsp::SynthEngine::MpeSettings::YDest> (c.yDest),
+                                                   c.yBipolar }); // releases the engine's notes on a switch
+    pitchBendSemis = pitchWheel * wheelRange();
+}
+
+bool NocturneProcessor::handleMpeMember (const juce::MidiMessage& m, int ch) noexcept
+{
+    // Member channel (ADD p.2-3): the note and its own bend, Y axis (CC 74)
+    // and pressure. Notes go straight to the engine, past the sequencer and
+    // the arpeggiator, which see the master channel only (INFERRED: their
+    // notes have no channel of their own). Other controllers on a member
+    // channel are ignored (INFERRED, MPE spec: zone-wide messages belong on
+    // the master channel), except Reset All Controllers, which resets that
+    // channel, and All Notes / Sound Off, which act as on any channel.
+    if (m.isNoteOn())
+    {
+        chordCapture.noteOn (m.getNoteNumber());
+        engine.noteOn (m.getNoteNumber(), m.getFloatVelocity(), ch);
+    }
+    else if (m.isNoteOff())
+        engine.noteOff (m.getNoteNumber(), ch);
+    else if (m.isPitchWheel())
+        engine.setNoteBend (ch, static_cast<float> ((m.getPitchWheelValue() - 8192) / 8192.0));
+    else if (m.isChannelPressure())
+        engine.setNotePressure (ch, static_cast<float> (m.getChannelPressureValue()) / 127.0f);
+    else if (m.isAllNotesOff() || m.isAllSoundOff())
+        return false;
+    else if (m.isResetAllControllers())
+        engine.resetChannel (ch);
+    else if (m.isController() && m.getControllerNumber() == 74)
+        engine.setNoteTimbre (ch, static_cast<float> (m.getControllerValue()));
+    return true;
+}
+
 void NocturneProcessor::handleMidi (const juce::MidiMessage& m, int sampleOffset, EngineSink& sink) noexcept
 {
+    // MPE Configuration Message (RPN 6) on channel 1: taken whether MPE is on
+    // or off, and kept (INFERRED). While MPE is on, a changed zone ends the
+    // notes: notes on channels that left it could never be released.
+    if (m.isController() && mpeZone.controller (m.getChannel(), m.getControllerNumber(), m.getControllerValue())
+        && mpeActive.on)
+    {
+        engine.allNotesOff();
+        engine.resetAllChannels();
+    }
+    // MPE (NOC-MIDI-002): member channels play per-note; the master channel
+    // takes the path below (keys, wheels, pedal, CC / NRPN, all global);
+    // other channels are ignored apart from All Notes / Sound Off (INFERRED).
+    if (mpeActive.on)
+    {
+        const int ch = m.getChannel();
+        if (mpeZone.isMember (ch))
+        {
+            if (handleMpeMember (m, ch))
+                return;
+        }
+        else if (! mpeZone.isMaster (ch))
+        {
+            if (! (m.isAllNotesOff() || m.isAllSoundOff()))
+                return;
+        }
+    }
     // Keys and the sustain pedal go through the arpeggiator (NOC-SEQ-001): with
     // it off they reach the engine unchanged; with it on it plays the notes.
     // The sequencer sees every key first: while recording it enters the key
@@ -107,11 +201,13 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m, int sampleOffset
     else if (m.isPitchWheel())
     {
         pitchWheel = static_cast<float> ((m.getPitchWheelValue() - 8192) / 8192.0);
-        pitchBendSemis = pitchWheel * snapshot.pitchBendRange();
+        pitchBendSemis = pitchWheel * wheelRange();
     }
     else if (m.isResetAllControllers()) // CC 121 (OM p.74); what it resets is INFERRED after MIDI RP-015 (#173)
     {
         engine.resetControllers(); // pressure and mod wheel to 0
+        if (mpeActive.on)
+            engine.resetAllChannels(); // on the master channel: the whole zone (INFERRED)
         arp.setPedal (false, sink); // sustain pedal up (Hold, if on, still holds)
         pitchWheel = 0.0f;         // pitch bend centred
         pitchBendSemis = 0.0f;
@@ -140,7 +236,7 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m, int sampleOffset
             // the message thread.
             live.set ((std::size_t) change.index, change.value);
             midiMailbox.post ((std::size_t) change.index, change.value);
-            pitchBendSemis = pitchWheel * snapshot.pitchBendRange(); // NRPN 31 may have changed it
+            pitchBendSemis = pitchWheel * wheelRange(); // NRPN 31 may have changed it
         }
     }
 }
@@ -182,7 +278,10 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     // Chord Learn (NOC-VOICE-002 part 2): on starts an empty capture, off
     // publishes the keys pressed meanwhile for the message thread to store.
     chordCapture.setLearning (snapshot.chordLearn());
-    pitchBendSemis = pitchWheel * snapshot.pitchBendRange(); // the range may have changed
+    // MPE settings from the message thread first: the wheel range depends on them.
+    EngineSink sink { engine };
+    applyMpeSettings (sink);
+    pitchBendSemis = pitchWheel * wheelRange(); // the range may have changed
     engine.setParams (snapshot.read (pitchBendSemis));
 
     float* left = buffer.getWritePointer (0);
@@ -202,7 +301,6 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     // as they stand at the block's end (NOC-MIDI-001). The arpeggiator's
     // notes start and end at their own ticks between the events; events at a
     // sample are applied before a tick at that sample (NOC-SEQ-001).
-    EngineSink sink { engine };
     // A sequence loaded on the message thread takes over at the block start (NOC-SEQ-002).
     if (const auto* loaded = seqStore.receive())
         seq.setPattern (loaded->pattern, sink);
@@ -439,6 +537,20 @@ void NocturneProcessor::getStateInformation (juce::MemoryBlock& destData)
     juce::ValueTree editor ("EDITOR");
     editor.setProperty ("scale", (double) getEditorScale(), nullptr);
     state.appendChild (editor, nullptr);
+    // MPE (#58): global settings, saved with the session (not in presets).
+    {
+        const auto c = getMpeConfig();
+        static constexpr const char* yNames[] = { "lpf", "pw1", "pw2", "pwa" };
+        namespace k = midi::mpeState;
+        auto id = [] (std::string_view s) { return juce::Identifier (juce::String (s.data(), s.size())); };
+        juce::ValueTree mpe ("MPE");
+        mpe.setProperty (id (k::on), c.on ? 1 : 0, nullptr);
+        mpe.setProperty (id (k::masterBendRange), c.masterBendRange, nullptr);
+        mpe.setProperty (id (k::noteBendRange), c.noteBendRange, nullptr);
+        mpe.setProperty (id (k::yAxis), juce::String (yNames[c.yDest]), nullptr);
+        mpe.setProperty (id (k::yMode), juce::String (c.yBipolar ? "bi" : "uni"), nullptr);
+        state.appendChild (mpe, nullptr);
+    }
     // The preset slot (#55): name, bank, program, file, modified. Only with a preset.
     presets.writeState (state);
     if (auto xml = state.createXml())
@@ -499,6 +611,31 @@ void NocturneProcessor::setStateInformation (const void* data, int sizeInBytes)
         const double value = std::strtod (text.c_str(), &end);
         if (! text.empty() && end == text.c_str() + text.size() && std::isfinite (value))
             setEditorScale ((float) value);
+    }
+    // MPE (#58): a state without it (older sessions) has MPE off and the
+    // hardware defaults; each malformed attribute keeps its default (lenient).
+    {
+        midi::MpeConfig c;
+        if (auto* mpe = xml->getChildByName ("MPE"))
+        {
+            namespace k = midi::mpeState;
+            auto attr = [mpe] (std::string_view name) {
+                return mpe->getStringAttribute (juce::String (name.data(), name.size())).trim();
+            };
+            auto intAttr = [&attr] (std::string_view name, int fallback) {
+                const auto text = attr (name);
+                return text.isNotEmpty() && text.length() <= 3 && text.containsOnly ("0123456789") ? text.getIntValue()
+                                                                                                  : fallback;
+            };
+            c.on = intAttr (k::on, 0) == 1;
+            c.masterBendRange = intAttr (k::masterBendRange, c.masterBendRange);
+            c.noteBendRange = intAttr (k::noteBendRange, c.noteBendRange);
+            const auto y = attr (k::yAxis).toLowerCase();
+            c.yDest = y == "pw1" ? midi::MpeConfig::yPw1 : y == "pw2" ? midi::MpeConfig::yPw2
+                    : y == "pwa" ? midi::MpeConfig::yPwAll : midi::MpeConfig::yLpf;
+            c.yBipolar = attr (k::yMode).toLowerCase() == "bi";
+        }
+        mpeStore.store (c.sanitized()); // the restored setting is the saved state: not reported as a change
     }
     // The restored mappings are the saved state, not a change to it: the timer
     // adopts this revision instead of telling the host (which would mark a

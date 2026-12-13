@@ -19,6 +19,7 @@
 #include "dsp/voices/SynthEngine.h"
 #include "midi/LiveParams.h"
 #include "midi/MidiLearn.h"
+#include "midi/Mpe.h"
 #include "midi/ParamMailbox.h"
 #include "midi/ParamReceiver.h"
 
@@ -111,6 +112,17 @@ public:
     float getEditorScale() const noexcept { return editorScale.load (std::memory_order_relaxed); }
     void setEditorScale (float scale) noexcept;
 
+    /** MPE (NOC-MIDI-002, #58): the hardware's global MIDI Channel = mpe and
+        Globals page 3 (ADD p.2-4). A plug-in setting, saved with the session
+        (MPE element) but not in presets: it is global on the hardware.
+        Message thread (the editor's menu); the audio thread takes it at its
+        next block. Switching MPE on or off releases the notes sounding. */
+    midi::MpeConfig getMpeConfig() const noexcept { return mpeStore.load(); }
+    void setMpeConfig (const midi::MpeConfig&);
+    /** Member channels of the lower zone the audio thread uses now (2..1+N;
+        tests: written on the audio thread without synchronisation). */
+    int getMpeZoneMembers() const noexcept { return mpeZone.members(); }
+
     /** The preset slot and library (NOC-GUI-006, #55; message thread, see PresetManager.h). */
     PresetManager& getPresetManager() noexcept { return presets; }
     /** Every parameter's current value in schema order (any thread). */
@@ -127,6 +139,15 @@ private:
         void sustain (bool down) noexcept { engine.setSustain (down); }
     };
     void handleMidi (const juce::MidiMessage& m, int sampleOffset, EngineSink& sink) noexcept;
+    /** A message on an MPE member channel: its note and per-note controllers.
+        Returns false for a message the normal path handles (All Notes Off,
+        All Sound Off). */
+    bool handleMpeMember (const juce::MidiMessage& m, int channel) noexcept;
+    /** Takes the MPE settings the message thread stored (block start). */
+    void applyMpeSettings (EngineSink& sink) noexcept;
+    /** Semitones of a full pitch wheel on the master channel: the program's
+        Pitch Wheel Range, or the MPE master range while MPE is on (ADD p.3). */
+    float wheelRange() const noexcept;
     /** Takes what recording published into the saved sequence; when it changed,
         tells the host the project has unsaved changes (message thread). */
     void collectRecordedSequence();
@@ -167,6 +188,11 @@ private:
     dsp::fx::Clock lastFxClock;     // context the effects last saw
     dsp::fx::Factory fxFactory { dsp::fx::makeEffect }; // shipped algorithms
     std::vector<float> fxMonoScratch; // second channel for a mono output bus
+    // MPE (NOC-MIDI-002): settings from the message thread; the audio
+    // thread's copy and its lower zone.
+    midi::MpeSettingsStore mpeStore;
+    midi::MpeConfig mpeActive;
+    midi::MpeZone mpeZone;
     float pitchWheel = 0.0f;     // -1..1, last pitch wheel position
     float pitchBendSemis = 0.0f; // pitchWheel x the program's Pitch Wheel Range
     // Chord Learn: keys are collected on the audio thread and published

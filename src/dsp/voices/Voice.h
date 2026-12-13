@@ -4,6 +4,8 @@
 #pragma once
 
 #include <array>
+#include <cmath>
+#include <initializer_list>
 
 #include "../core/DspMath.h"
 #include "../envelopes/AdsrEnvelope.h"
@@ -23,6 +25,17 @@ struct LfoBlock
     const float* value = nullptr;   // shape value x depth (bipolar -1..1 or unipolar 0..1)
     const float* ampGain = nullptr; // LFO gain on the VCA, in 0..1
     const float* pressure = nullptr; // aftertouch amount x smoothed pressure, -1..1 (NOC-MOD-EXP-001)
+};
+
+/** Per-note expression of one voice (MPE, NOC-MIDI-002, ADD p.2-4): the
+    engine fills it from the MIDI channel the voice's note arrived on, before
+    each render. All zero = no expression. */
+struct NoteExpression
+{
+    double bendSemis = 0.0;       // per-note pitch bend, semitones (ADD p.3)
+    float cutoffOctaves = 0.0f;   // Y axis (CC 74) to the LPF cutoff (ADD p.4)
+    float pw1 = 0.0f, pw2 = 0.0f; // Y axis to pulse width 1 / 2, duty-cycle offset (ADD p.4)
+    float pressure = 0.0f;        // per-note pressure: aftertouch amount x curved pressure, -1..1 (INFERRED)
 };
 
 class Voice
@@ -54,6 +67,9 @@ public:
     // Aftertouch full-scale ranges (INFERRED, U-AT-1; calibrate in M10): as the LFO's.
     static constexpr double kAtFreqOctaves = 1.0;   // Freq 1 / Freq 2: +-1 octave
     static constexpr double kAtFilterOctaves = 4.0; // LPF / HPF cutoff: +-4 octaves
+    // MPE Y axis to pulse width (ADD p.4): stays within the knob's duty range
+    // (hw::pulseWidth, 0.05-0.95; INFERRED).
+    static constexpr float kPwKnobMin = 0.05f, kPwKnobMax = 0.95f;
     // Amp: amount x pressure adds to Amp Env Amount, clamped to 0..1, so at a
     // full Env Amount positive pressure has no effect (DOCUMENTED, OM p.61;
     // the additive law is INFERRED).
@@ -104,6 +120,8 @@ public:
         osc2.setPhase (0.5 + 0.5 * r.nextBipolar());
         for (auto& s : smooth)
             s.reset (sr, kSmoothSeconds / 4.6, 0.0f); // reset() takes a time constant
+        for (auto* s : { &exprCutoff, &exprPw1, &exprPw2, &exprPressure })
+            s->reset (sr, kSmoothSeconds / 4.6, 0.0f);
         smoothersPrimed = false;
         reset();
     }
@@ -117,6 +135,8 @@ public:
         filterEnv.reset();
         ampEnv.reset();
         note = -1; // no earlier pitch: the next note does not glide
+        channel = fadeChannel = 0;
+        exprFresh = true;
         gate = false;
         glideOffset = 0.0;
         glideStep = 0.0;
@@ -134,7 +154,8 @@ public:
         retrigger = false on a voice whose gate is on: legato, only the pitch
         moves; the envelopes and the velocity carry on (unison key modes). */
     void start (int midiNote, float vel, uint64_t timestamp, bool glide = false,
-                const SynthParams::Glide& g = {}, bool retrigger = true, bool steal = false) noexcept
+                const SynthParams::Glide& g = {}, bool retrigger = true, bool steal = false,
+                int midiChannel = 0) noexcept
     {
         // Steal fade: a sounding voice given to a different note first fades the
         // old note out over kStealFadeSeconds (raised cosine, on the VCA gain
@@ -149,22 +170,25 @@ public:
             if (! stealPending)
             {
                 fadeNote = note;
+                fadeChannel = channel; // the old note keeps its own expression while it fades
                 fadeLeft = fadeTotal;
             }
             stealPending = true;
             pendingRelease = false;
             pending = { vel, glide, g };
             note = midiNote;
+            channel = midiChannel;
             gate = true;
             startedAt = timestamp;
             return;
         }
-        startNow (midiNote, vel, timestamp, glide, g, retrigger);
+        startNow (midiNote, vel, timestamp, glide, g, retrigger, midiChannel);
     }
 
     void startNow (int midiNote, float vel, uint64_t timestamp, bool glide,
-                   const SynthParams::Glide& g, bool retrigger) noexcept
+                   const SynthParams::Glide& g, bool retrigger, int midiChannel = 0) noexcept
     {
+        channel = midiChannel;
         // Pitch the voice is at now (its note plus any glide still in progress).
         const double from = static_cast<double> (note) + glideOffset;
         glideOffset = 0.0;
@@ -195,6 +219,7 @@ public:
             band4.reset();
             stepTail.fill (0.0f);
             controlsPrimed = false;
+            exprFresh = true; // a note from silence starts at its channel's expression, no glide in
         }
         note = midiNote;
         velocity = clamp (vel, 0.0f, 1.0f);
@@ -223,6 +248,21 @@ public:
     bool isActive() const noexcept { return stealPending || sounding(); }
     bool isGateOn() const noexcept { return gate; }
     int getNote() const noexcept { return note; }
+    /** MIDI channel the note arrived on (MPE, NOC-MIDI-002); 0 = untagged (MPE
+        off, the master channel, the arpeggiator and sequencer). Note-offs match it. */
+    int getChannel() const noexcept { return channel; }
+    /** Channel whose expression the voice plays now: while a steal fades the
+        old note, the old note's channel. */
+    int getExpressionChannel() const noexcept { return stealPending ? fadeChannel : channel; }
+    /** Per-note expression (MPE): `table` has kExpressionChannels entries, one
+        per MIDI channel (index 0 = untagged, all zero); each render reads the
+        entry of getExpressionChannel(). nullptr (MPE off) leaves every path
+        exactly as without MPE. The table must outlive the renders (the
+        engine owns it). Bend applies per block (as the global pitch wheel);
+        the Y axis and pressure glide over 5 ms, except that a note starting
+        from silence takes them at once. */
+    static constexpr int kExpressionChannels = 17;
+    void setExpressionTable (const NoteExpression* table) noexcept { exprTable = table; }
     uint64_t getStartTime() const noexcept { return startedAt; }
     /** Semitones from the note to the pitch the voice plays now (glide), for tests and metering. */
     double getGlideOffset() const noexcept { return glideOffset; }
@@ -264,7 +304,8 @@ private:
         const bool rel = pendingRelease;
         pendingRelease = false;
         ampEnv.reset(); // faded to silence: the new note's VCA starts from zero
-        startNow (target, pending.velocity, startedAt, pending.glide, pending.g, true);
+        exprFresh = true;
+        startNow (target, pending.velocity, startedAt, pending.glide, pending.g, true, channel);
         if (rel)
             release();
     }
@@ -272,6 +313,7 @@ private:
     void renderBlock (const SynthParams& p, float* out, int n, const LfoBlock& lfo) noexcept
     {
         setSmootherTargets (p);
+        setExpressionTargets();
         requestedQuality = p.oscQuality;
         if (! isActive())
         {
@@ -307,11 +349,14 @@ private:
 
         // While a steal fades, the old note keeps its pitch and key tracking.
         const int heard = stealPending ? fadeNote : note;
-        const double baseNote = static_cast<double> (heard) + p.pitchBendSemis;
+        // MPE per-note bend (ADD p.3) adds to the global wheel; it bends the
+        // whole voice, Osc 2 with Keyboard off too (INFERRED, as the wheel).
+        const double noteBend = exprActive ? expr.bendSemis : 0.0;
+        const double baseNote = static_cast<double> (heard) + p.pitchBendSemis + noteBend;
         const double f1Base = midiToHz (baseNote + p.osc1.semitones + p.osc1.fineCents * 0.01);
         // Osc 2 Keyboard off: ignores the played note, sits at kOsc2KeyOffNote
         // (+ bend, still modulatable). Low Freq: scaled by kOsc2LowFreqRatio (1/128).
-        const double osc2Note = (p.osc2Keyboard ? baseNote : kOsc2KeyOffNote + p.pitchBendSemis)
+        const double osc2Note = (p.osc2Keyboard ? baseNote : kOsc2KeyOffNote + p.pitchBendSemis + noteBend)
                                 + p.osc2.semitones + p.osc2.fineCents * 0.01;
         const double f2Base = midiToHz (osc2Note) * (p.osc2LowFreq ? kOsc2LowFreqRatio : 1.0);
         // Rate and mode are read at note-on; turning glide off, or the rate to
@@ -334,7 +379,7 @@ private:
                 --tailSamples;
             const float lvl1 = smooth[kLevel1].next(), lvl2 = smooth[kLevel2].next();
             const float sh1 = smooth[kShape1].next(), sh2 = smooth[kShape2].next();
-            const float pw1 = smooth[kPw1].next(), pw2 = smooth[kPw2].next();
+            float pw1 = smooth[kPw1].next(), pw2 = smooth[kPw2].next();
             const float subLvl = smooth[kSub].next(), noiseLvl = smooth[kNoise].next();
             const float cutLog2 = smooth[kCutoffLog2].next();
             const float res = smooth[kRes].next();
@@ -370,10 +415,25 @@ private:
             }
             double f1 = slop > 0.0f ? f1B * std::exp2 (c1 / 1200.0) : f1B;
             double f2 = slop > 0.0f ? f2B * std::exp2 (c2 / 1200.0) : f2B;
+            // MPE (ADD p.4): the Y axis moves the pulse width like the knob,
+            // within the knob's range (INFERRED); the LFO and Poly Mod add on
+            // top. Per-note pressure adds to the channel pressure's effect.
+            float notePressure = 0.0f, yCutoff = 0.0f;
+            if (exprActive)
+            {
+                const float y1 = exprPw1.next(), y2 = exprPw2.next();
+                yCutoff = exprCutoff.next();
+                notePressure = exprPressure.next();
+                if (y1 != 0.0f)
+                    pw1 = clamp (pw1 + y1, kPwKnobMin, kPwKnobMax);
+                if (y2 != 0.0f)
+                    pw2 = clamp (pw2 + y2, kPwKnobMin, kPwKnobMax);
+            }
             float pw1L = pw1, pw2L = pw2;
-            const float atV = lfo.pressure != nullptr ? lfo.pressure[i] : 0.0f;
+            const bool atOn = lfo.pressure != nullptr || exprActive;
+            const float atV = (lfo.pressure != nullptr ? lfo.pressure[i] : 0.0f) + notePressure;
             const auto& at = p.aftertouch;
-            if (lfo.pressure != nullptr)
+            if (atOn)
             {
                 if (at.toFreq1) f1 *= std::exp2 (kAtFreqOctaves * atV);
                 if (at.toFreq2) f2 *= std::exp2 (kAtFreqOctaves * atV);
@@ -445,15 +505,16 @@ private:
             const double cutOct = keyOct + envAmt * lpfVel * kEnvOctaves * fe + lpfPm
                                   + (vSlop > 0.0f ? vintageSpread.cutoffOctaves (vSlop) : 0.0)
                                   + (lfo.value != nullptr && lr.toLpf ? kLfoFilterOctaves * lfoV : 0.0)
-                                  + (lfo.pressure != nullptr && at.toLpf ? kAtFilterOctaves * atV : 0.0);
+                                  + (atOn && at.toLpf ? kAtFilterOctaves * atV : 0.0)
+                                  + static_cast<double> (yCutoff);
             const double lpLog2 = static_cast<double> (cutLog2) + cutOct;
             const double hpfLfo = (lfo.value != nullptr && lr.toHpf ? kLfoFilterOctaves * lfoV : 0.0)
-                                  + (lfo.pressure != nullptr && at.toHpf ? kAtFilterOctaves * atV : 0.0);
+                                  + (atOn && at.toHpf ? kAtFilterOctaves * atV : 0.0);
             // The HPF follows the same filter envelope with its own bipolar amount
             // (OM p.23-24); range and curve as the LPF's (INFERRED).
             const double hpLog2Mod = static_cast<double> (hpLog2) + hpKeyOct + hpEnvAmt * hpfVel * kEnvOctaves * fe
                                      + hpfPm + hpfLfo;
-            const float ampAmtAt = lfo.pressure != nullptr && at.toAmp ? clamp (ampAmt + atV, 0.0f, 1.0f) : ampAmt;
+            const float ampAmtAt = atOn && at.toAmp ? clamp (ampAmt + atV, 0.0f, 1.0f) : ampAmt;
             float gain = ae * ampAmtAt * ampVel; // VCA: amp env x Amp Env Amount (+ aftertouch) x velocity (if on)
             if (lfo.ampGain != nullptr && lr.toAmp)
                 gain *= lfo.ampGain[i];
@@ -646,6 +707,28 @@ private:
 
     float velocityGain() const noexcept { return 0.3f + 0.7f * velocity; }
 
+    /** MPE expression smoothers (5 ms, as the knobs): targets from the last
+        setExpression; a note from silence snaps to them. Off: held at 0. */
+    void setExpressionTargets() noexcept
+    {
+        exprActive = exprTable != nullptr;
+        const int ch = getExpressionChannel();
+        expr = exprActive && ch > 0 && ch < kExpressionChannels ? exprTable[ch] : NoteExpression {};
+        const bool on = exprActive;
+        const float t[4] = { on ? expr.cutoffOctaves : 0.0f, on ? expr.pw1 : 0.0f, on ? expr.pw2 : 0.0f,
+                             on ? expr.pressure : 0.0f };
+        Smoother* s[4] = { &exprCutoff, &exprPw1, &exprPw2, &exprPressure };
+        for (int k = 0; k < 4; ++k)
+        {
+            if (! std::isfinite (t[k]))
+                continue;
+            s[k]->setTarget (t[k]);
+            if (exprFresh || ! on || ! isActive())
+                s[k]->snap (t[k]);
+        }
+        exprFresh = false;
+    }
+
     /** Fixed-length delay for control values; push returns the value from N pushes ago. */
     template <typename T, int N>
     struct ControlDelay
@@ -701,6 +784,11 @@ private:
     bool smoothersPrimed = false;
     double pendingSync = -1.0;
     int note = -1;
+    int channel = 0, fadeChannel = 0; // MPE: the note's MIDI channel, and the fading old note's
+    NoteExpression expr;
+    const NoteExpression* exprTable = nullptr;
+    bool exprActive = false, exprFresh = true;
+    Smoother exprCutoff, exprPw1, exprPw2, exprPressure;
     double glideOffset = 0.0; // semitones from the note to the pitch now (glide)
     double glideStep = 0.0;   // semitones per sample toward the note
     float velocity = 0.0f;
