@@ -398,11 +398,20 @@ undo is the one tested.
    `Nocturne-QA-test.adv`.
 2. Load it on a new MIDI track from the browser.
 3. Look at the host program list (the plug-in's program menu, if Live shows one).
-4. Delete `Nocturne-QA-test.adv` from the User Library afterwards.
+4. In Nocturne's editor, click the preset name in the footer to open its browser. Check
+   the BANKS list, then load one preset from each factory bank with ◀ ▶ or a double-click.
+5. Delete `Nocturne-QA-test.adv` from the User Library afterwards.
 
 Expected: the loaded preset sounds and shows the same values. The program list shows
-one program, "Init". Nocturne's own preset browser and factory presets do not exist yet
-(#55, #60: UNSUPPORTED today).
+one program, "Init". Nocturne's own preset browser (#55) and factory banks (#60) are separate
+from the host program list. The browser lists the eight factory banks first (`Factory/Ambient
+and Drone`, `Factory/Bass`, `Factory/Brass`, `Factory/Cinematic`, `Factory/Experimental`,
+`Factory/Keys and Organ`, `Factory/Lead`, `Factory/Pads and Strings`), 100 presets in all,
+and the status line reports no unreadable files. This is the only check that the installed
+plug-in finds its bundle's `Contents/Resources/Presets` (`PresetManager::defaultFactoryRoot`);
+the automated tests read the bundles' folders directly. Each factory preset loads, shows its
+name with BANK / PROGRAM numbers, and sounds (the presets are not human-auditioned yet:
+note any that sound broken, far too loud or too quiet).
 
 ### M20 · Mono and stereo
 

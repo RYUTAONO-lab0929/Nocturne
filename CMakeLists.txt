@@ -72,6 +72,30 @@ if(NOCTURNE_BUILD_PLUGIN)
         AU_MAIN_TYPE kAudioUnitType_MusicDevice
         COPY_PLUGIN_AFTER_BUILD FALSE)
 
+    # NOC-PRESET-001 (#60): the factory presets ship in every bundle's
+    # Contents/Resources/Presets/<Bank>/, the factory root PresetManager reads (#55).
+    # Bundle resources: copied when the bundle is built, before the signing below, and
+    # re-copied when a preset changes. tests/integration/test_factory_bundle.cpp checks
+    # each built bundle holds exactly these files. A preset deleted or renamed in the source
+    # stays in an incrementally built bundle (CMake never removes bundle resources), and that
+    # test then reports it as extra: delete the bundle or build clean (CI always does).
+    file(GLOB_RECURSE NOCTURNE_FACTORY_PRESETS CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/presets/*.nocturnepreset")
+    if(APPLE)
+        foreach(preset IN LISTS NOCTURNE_FACTORY_PRESETS)
+            file(RELATIVE_PATH rel "${CMAKE_CURRENT_SOURCE_DIR}/assets/presets" "${preset}")
+            get_filename_component(bank "${rel}" DIRECTORY)
+            set_source_files_properties("${preset}" PROPERTIES
+                MACOSX_PACKAGE_LOCATION "Resources/Presets/${bank}" HEADER_FILE_ONLY TRUE)
+        endforeach()
+        foreach(fmt VST3 AU Standalone)
+            target_sources(Nocturne_${fmt} PRIVATE ${NOCTURNE_FACTORY_PRESETS})
+            # A changed preset relinks the bundle, so the POST_BUILD signing below runs
+            # again and seals the new resource (else `codesign --verify` fails).
+            set_property(TARGET Nocturne_${fmt} APPEND PROPERTY LINK_DEPENDS ${NOCTURNE_FACTORY_PRESETS})
+        endforeach()
+    endif()
+
     # NOC-INFRA-005: ad-hoc sign every bundle after it is built, so it passes
     # `codesign --verify --deep --strict` (JUCE leaves the AU and Standalone with only
     # the linker's signature). Local signature only: no Developer ID, no notarization.
@@ -153,6 +177,33 @@ if(NOCTURNE_BUILD_TESTS)
     endif()
     catch_discover_tests(nocturne_regression_tests TEST_PREFIX "regression: ")
 
+    # Factory presets (NOC-PRESET-001, #60): every file in assets/presets parses strictly,
+    # is in range, and renders a phrase through the whole audio path without NaN,
+    # clipping or silence. Engine-only, so every preset runs it; one ctest per bank.
+    add_executable(nocturne_preset_tests tests/unit/test_factory_presets.cpp)
+    target_link_libraries(nocturne_preset_tests PRIVATE nocturne_dsp Catch2::Catch2WithMain)
+    target_compile_definitions(nocturne_preset_tests PRIVATE NOCTURNE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    if(NOCTURNE_SANITIZERS)
+        target_compile_options(nocturne_preset_tests PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -O1)  # -O1: 100 renders of 3 s run minutes unoptimised
+        target_link_options(nocturne_preset_tests PRIVATE -fsanitize=address,undefined)
+    endif()
+    catch_discover_tests(nocturne_preset_tests TEST_PREFIX "presets: "
+        PROPERTIES ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1")
+
+    # The committed preset files must be exactly what tools/presets/make_factory_presets.py
+    # writes (byte for byte), so a hand edit cannot drift from the generator. Needs Python 3
+    # (standard library only); without it the check is not registered.
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME presets.generator_check
+            COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/presets/make_factory_presets.py --check)
+        # ... and that check can fail: a value edit, CRLF, a missing or a stray file in a temporary copy.
+        add_test(NAME presets.generator_check_detects_drift
+            COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/presets/make_factory_presets.py --self-test)
+    else()
+        message(STATUS "Python 3 not found: presets.generator_check is skipped")
+    endif()
+
     # CPU guard (NOC-PERF-001): enforced only in optimised builds without
     # sanitizers; elsewhere it exits 77 and ctest reports it as skipped.
     add_executable(nocturne_cpu_guard tests/performance/test_cpu_guard.cpp)
@@ -232,6 +283,14 @@ if(NOCTURNE_BUILD_TESTS)
             NOCTURNE_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/gui-snapshots"
             # Preset folders under the build tree: no test can reach the real user folder (#55).
             NOCTURNE_PRESET_ROOT_OVERRIDE="${CMAKE_CURRENT_BINARY_DIR}/test-presets")
+        if(APPLE) # bundles (and the AU) exist on macOS only
+            # The factory presets in each built bundle (#60): test_factory_bundle.cpp gets the
+            # bundles, '|'-separated; they are built first, so it always sees current ones.
+            target_sources(nocturne_plugin_tests PRIVATE tests/integration/test_factory_bundle.cpp)
+            target_compile_definitions(nocturne_plugin_tests PRIVATE
+                NOCTURNE_BUNDLE_DIRS="$<TARGET_BUNDLE_DIR:Nocturne_VST3>|$<TARGET_BUNDLE_DIR:Nocturne_AU>|$<TARGET_BUNDLE_DIR:Nocturne_Standalone>")
+            add_dependencies(nocturne_plugin_tests Nocturne_VST3 Nocturne_AU Nocturne_Standalone)
+        endif()
         target_link_libraries(nocturne_plugin_tests PRIVATE
             nocturne_dsp NocturneFonts juce::juce_audio_utils Catch2::Catch2WithMain
             juce::juce_recommended_config_flags)
