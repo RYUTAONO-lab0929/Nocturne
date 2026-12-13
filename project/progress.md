@@ -485,18 +485,18 @@ Resume: open the repo in Claude Code and run
 - Next: #51 panel renderer, #54 panel layout, #55 preset browser, #56 MIDI learn/undo/resize, #60 factory presets, #58 MPE, #170, #181, #200, and the follow-ups #192-#194, #202, #205.
 
 ## Iteration 48 — 2026-12-14
-- Merged in this batch (5 PRs, one at a time, each on current main):
+- Merged in this batch (6 PRs, one at a time, each on current main):
   - #207 (closes #51): cached walnut frame and piano-black panel renderer (procedural grain, fixed seed, no photo assets).
   - #209 (closes #54): panel layout per the approved concept, re-flowed into rows; every one of the 103 parameters bound to exactly one control.
   - #210 (ci): `scripts/test.sh` runs ctest in parallel; the DSP job timeout goes from 30 to 45 minutes as headroom. The DSP + ASan/UBSan job took 23-27 minutes before (one run hit the 30-minute timeout); it took about 15.5 minutes on PR #210 and 16.8 minutes on main 38f4a79.
   - #208 (refs #196): rollback source no longer depends on backup-set name order (`backups/.latest`), plus the remaining review nits. #196 item 3 (real-release run) stays owner-only.
   - #215 (closes #214): test-only fix for the flaky GUI LED test; it waits for off-thread automation with a 2 s pumpUntil in place of the fixed 50 ms pump. No test cases added.
-- Open: PR #212 (#56 MIDI learn, undo/redo, resizing/Retina), approved after 2 review rounds, waiting for CI on its rebased head; not merged, its tests are not counted below.
+  - #212 (closes #56): MIDI learn, undo/redo, resizing and Retina. Approved by the independent reviewer after 2 rounds plus a final nit (no GitHub review). Squash-merged as ed3c948.
 - In progress: #55 preset browser (no PR yet).
-- Test totals on main, verified from main CI run 49147641177 (38f4a79): plug-in tests 128 cases (still 128 on dff77a4: #215 added no TEST_CASE), dsp ctest 499/499, pytest 168 passed.
-- CI on main: the run on 38f4a79 (#210) had the flaky GUI test failure (1 of 128 plug-in cases, cross-thread LED check for `polymod_dest_freq1`, tests/integration/test_gui_display.cpp:374), tracked as #214 and fixed by #215. The runs on 37247ac (#209) and 78744b9 (#208) had their DSP jobs cancelled because no macOS arm64 runner was acquired (capacity), not because tests failed. The run on dff77a4 (#215, run 49153993372) was in progress when this was written.
+- Test totals on main after #212 (ed3c948), verified from the PR #212 CI run 49154004658 on 31fe5fb (all 3 jobs SUCCESS) and by counting TEST_CASEs in tests/integration: plug-in tests 145 cases, dsp ctest 503/503, pytest 168 passed.
+- CI on main: the run on 38f4a79 (#210) had the flaky GUI test failure (1 of 128 plug-in cases, cross-thread LED check for `polymod_dest_freq1`, tests/integration/test_gui_display.cpp:374), tracked as #214 and fixed by #215. The runs on 37247ac (#209) and 78744b9 (#208) had their DSP jobs cancelled because no macOS arm64 runner was acquired (capacity), not because tests failed. On 78744b9 the plug-in and pytest jobs passed. The run on dff77a4 (#215, run 49153993372): all 3 jobs SUCCESS. The run on ed3c948 (#212, run 49155512436) was in progress when this was written.
 - Issues filed: #211 (valueChanged a11y test does not detect a missing notifyAccessibilityEvent); #214 (flaky GUI LED test), filed and closed by #215. Still open from earlier: #200, #202, #205.
 - Owner / hardware only: the Ableton checks M1-M22 in docs/validation/ABLETON.md; hardware calibration #19 and #70-#72; #196 item 3 (real-release run); freeing about 10 GB of disk would allow more parallel workers.
 - Evidence tags: still no MEASURED data.
 - Not verified: listening, auval, Ableton Live loading, M1 CPU, a real GitHub release, and any hardware comparison (no hardware data).
-- Next: #56 (PR #212), #55 preset browser, #58 MPE, #60 factory presets, #200, #211, #170, #181, #192-#194, and the follow-ups in #205 and #202.
+- Next: #55 preset browser, #58 MPE, #60 factory presets, #200, #211, #170, #181, #192-#194, and the follow-ups in #205 and #202.
