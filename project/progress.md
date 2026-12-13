@@ -303,3 +303,21 @@ Resume: open the repo in Claude Code and run
 - Not done: listening and DAW check of glide; no hardware data for the rate curve.
 - Orca: both workers still blocked by macOS privacy (waiting on the owner).
 - Next: #150, #145, then #34 key modes.
+
+## Iteration 38 — 2026-12-13
+- Status PR #156 merged (iteration 37).
+- Picked #35 (NOC-STEREO-001, P1, M4). Unison (#32) and key modes (#34) belong together and come later.
+- PR #157 merged (#35 part 1; the issue stays open for the global Stereo/Mono mode).
+  - Per-voice Pan Spread: each note that starts an idle voice takes the next side (left, right, …); a sounding voice keeps its side.
+  - Balance law: the near side stays at unity and the far side is × (1 − w), with a 5 ms glide.
+  - A channel's worst-case peak is no higher than the mono sum's (HEADROOM.md).
+  - Spread 0, or a one-channel output, keeps the mono path bit-exact.
+  - `pan_spread` appended (80 parameters). Law, width and side order INFERRED (U-OUT-1).
+- Review:
+  - Round 1, APPROVE with should-fixes: a single-note line sat on voice 0 (left only), now alternating; LFO and aftertouch under pan were untested, now tested; the headroom claim was overstated per sample, now reworded.
+  - Round 2: APPROVE.
+  - Mutants: 9 tried, all killed.
+- CI on a420c6e: both checks SUCCESS, verified via the statusCheckRollup JSON before merge.
+- Not done: listening and DAW check of the stereo image; CPU cost of the chunked panned path not measured.
+- Orca: both workers still blocked by macOS privacy (waiting on the owner).
+- Next: #150, #145, then #34 key modes and #32 unison.
