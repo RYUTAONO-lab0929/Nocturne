@@ -108,6 +108,9 @@ inline constexpr const char* glideRate = "glide_rate";
 inline constexpr const char* glideMode = "glide_mode";
 // NOC-STEREO-001 (#35): Pan Spread (OM p.59), appended
 inline constexpr const char* panSpread = "pan_spread";
+// NOC-VOICE-002 (#32): Unison (OM p.50-53), appended
+inline constexpr const char* unisonOn = "unison_on";
+inline constexpr const char* unisonMode = "unison_mode";
 } // namespace pid
 
 namespace state
@@ -138,6 +141,7 @@ namespace detail
 inline constexpr const char* kKeyAmount[] = { "Off", "Half", "Full" };
 inline constexpr const char* kOscQuality[] = { "Eco", "Normal", "High" };
 inline constexpr const char* kGlideModes[] = { "Fixed Rate", "Fixed Rate Auto", "Fixed Time", "Fixed Time Auto" };
+inline constexpr const char* kUnisonModes[] = { "1 Voice", "2 Voices", "3 Voices", "4 Voices", "5 Voices", "6 Voices", "Chord (6 voices for now)" };
 inline constexpr const char* kLfoShapes[] = { "Triangle", "Sawtooth", "Reverse Sawtooth", "Square", "Random" };
 // Effect type names in fx::Type order (manual order, OM p.29-30); slot A uses the first 10.
 inline constexpr const char* kFxTypes[] = { "Off", "BBD Delay", "Digital Delay", "Chorus", "Phaser 1", "Phaser 2",
@@ -236,6 +240,8 @@ inline constexpr ParamSpec kParams[] = {
     { pid::glideRate, "Glide Rate", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (glideRate) },
     { pid::glideMode, "Glide Mode", 0, 3, Kind::choice, detail::kGlideModes, NOCTURNE_FIELD (glideMode) },
     { pid::panSpread, "Pan Spread", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (panSpread) },
+    { pid::unisonOn, "Unison", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (unisonOn) },
+    { pid::unisonMode, "Unison Mode", 0, 6, Kind::choice, detail::kUnisonModes, NOCTURNE_FIELD (unisonMode) },
 };
 #undef NOCTURNE_FIELD
 

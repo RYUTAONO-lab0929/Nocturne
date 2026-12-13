@@ -44,11 +44,21 @@ public:
         sustained.fill (false);
         panSide.fill (false);
         nextPanSide = false;
+        heldCount = 0;
+        unisonState = -1;
     }
 
     void setParams (const SynthParams& p) noexcept
     {
         params = p;
+        // Unison switched on or off, or its voice count changed: the notes
+        // sounding were laid out for the old mode, so release them (INFERRED).
+        const int uni = p.unison.on ? p.unison.voices : 0;
+        if (unisonState >= 0 && uni != unisonState)
+        {
+            allNotesOff(); // also clears the held-key stack
+        }
+        unisonState = uni;
         for (auto& voice : voices) // idle voices adopt it now; a note started next uses it
             voice.setQuality (p.oscQuality);
         volume.setTarget (p.masterVolume);
@@ -79,6 +89,12 @@ public:
         // INFERRED: no key reset while synced, so the LFO stays locked to the clock grid.
         if (! anyHeld && ! params.lfo.sync)
             lfo.reset();
+        if (params.unison.on)
+        {
+            pushHeld (note, velocity);
+            startUnison (note, velocity, anyHeld);
+            return;
+        }
         const int v = pickVoice (note);
         sustained[(size_t) v] = false;
         // Pan Spread side: each note that starts an idle voice takes the next
@@ -99,6 +115,34 @@ public:
 
     void noteOff (int note) noexcept
     {
+        if (params.unison.on)
+        {
+            // Unison (last-note priority, INFERRED until the key modes, #34):
+            // releasing the newest key returns to the newest key still held,
+            // and the last key up releases the stack (or leaves it to the pedal).
+            const bool wasTop = heldCount > 0 && held[(size_t) heldCount - 1].note == note;
+            removeHeld (note);
+            if (! wasTop)
+                return;
+            if (heldCount > 0)
+            {
+                const auto& h = held[(size_t) heldCount - 1];
+                startUnison (h.note, h.velocity, true);
+                return;
+            }
+            for (int v = 0; v < kNumVoices; ++v)
+            {
+                auto& voice = voices[(size_t) v];
+                if (voice.isGateOn())
+                {
+                    if (sustainDown)
+                        sustained[(size_t) v] = true;
+                    else
+                        voice.release();
+                }
+            }
+            return;
+        }
         for (int v = 0; v < kNumVoices; ++v)
         {
             auto& voice = voices[(size_t) v];
@@ -146,6 +190,7 @@ public:
 
     void allNotesOff() noexcept
     {
+        heldCount = 0;
         sustained.fill (false);
         for (auto& v : voices)
             if (v.isGateOn())
@@ -154,6 +199,7 @@ public:
 
     void allSoundOff() noexcept
     {
+        heldCount = 0;
         sustained.fill (false);
         for (auto& v : voices)
             v.reset();
@@ -322,6 +368,49 @@ public:
     }
 
 private:
+    /** Unison: voices 0..n-1 all start the note (n = the Unison voice count,
+        OM p.50-53). Each voice keeps its own Slop drift, which detunes the
+        stack. Envelopes restart on every new note (retrigger, INFERRED until
+        the key modes, #34); `legato` tells the auto glide modes a key was held.
+        Pan Spread: voice v sits on side v % 2 (even left, odd right), so the
+        stack is spread evenly whatever the voices played before (INFERRED,
+        U-OUT-1, U-UNI-1). */
+    void startUnison (int note, float velocity, bool legato) noexcept
+    {
+        const int n = std::clamp (params.unison.voices, 1, kNumVoices);
+        const auto& g = params.glide;
+        const bool glide = g.on && (! g.legatoOnly() || legato);
+        ++clock;
+        for (int v = 0; v < n; ++v)
+        {
+            sustained[(size_t) v] = false;
+            panSide[(size_t) v] = (v % 2) != 0;
+            voices[(size_t) v].start (note, velocity, clock, glide, g);
+        }
+    }
+
+    // Keys held down in unison, oldest first. A full stack drops its oldest key.
+    void pushHeld (int note, float velocity) noexcept
+    {
+        removeHeld (note);
+        if (heldCount == kMaxHeld)
+        {
+            for (int i = 1; i < kMaxHeld; ++i)
+                held[(size_t) i - 1] = held[(size_t) i];
+            --heldCount;
+        }
+        held[(size_t) heldCount++] = { note, velocity };
+    }
+
+    void removeHeld (int note) noexcept
+    {
+        int out = 0;
+        for (int i = 0; i < heldCount; ++i)
+            if (held[(size_t) i].note != note)
+                held[(size_t) out++] = held[(size_t) i];
+        heldCount = out;
+    }
+
     /** Voice allocation (baseline NOC-DSP-VOICE-001):
         1. a voice already playing this note (same-note retrigger),
         2. a free voice,
@@ -390,5 +479,14 @@ private:
     Smoother volume;
     uint64_t clock = 0;
     bool sustainDown = false;
+    struct HeldKey
+    {
+        int note = 0;
+        float velocity = 0.0f;
+    };
+    static constexpr int kMaxHeld = 16;
+    std::array<HeldKey, kMaxHeld> held {};
+    int heldCount = 0;
+    int unisonState = -1; // 0 = off, else voice count; -1 before the first setParams
 };
 } // namespace nocturne::dsp

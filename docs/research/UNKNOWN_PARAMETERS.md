@@ -40,7 +40,8 @@ Nothing here can be filled from official documents. Each item lists the measurem
 | U-FX-4 | FX | Ring mod frequency range; low-note tracking behaviour | Sine input tests |
 | U-FX-5 | FX | Mix law (crossfade vs send); per-slot vs global mix | Level tests |
 | U-FX-6 | FX | Sync value mapping onto Param 1 range | Step through values with sync on |
-| U-OUT-1 | Output | Pan spread law and max width; which voice goes to which side. Baseline guess (NOC-STEREO-001): balance law, far side 1 − w, full width hard-panned, notes alternate sides starting left | L/R level per voice |
+| U-OUT-1 | Output | Pan spread law and max width; which voice goes to which side. Baseline guess (NOC-STEREO-001): balance law, far side 1 − w, full width hard-panned, notes alternate sides starting left; in unison voice v on side v % 2 (a voice still releasing from poly may jump sides when unison restarts it) | L/R level per voice |
+| U-UNI-1 | Unison | Note priority and envelope retrigger when no key mode applies; what happens to held notes when Unison or its voice count changes; Unison Mode index ↔ voice count. Baseline guess (NOC-VOICE-002): last-note priority, retrigger, release on change, 0-5 = 1-6 voices, 6 = Chord | Play legato lines and chords with Unison on; NRPN transmit while stepping the mode |
 | U-OUT-2 | Output | Program volume curve; overall headroom | Level tests |
 | U-OUT-3 | Signal flow | Distortion before/after FX | Distort + reverb: listen for distorted tails |
 | U-MIDI-1 | MIDI | NRPN index ↔ enum meaning for Unison Mode, Key Mode, Seq Mode/Play Mode, FX select | NRPN transmit monitoring while changing panel |

@@ -66,6 +66,13 @@ struct SynthParams
         bool fixedTime() const noexcept { return mode >= 2; }
         bool legatoOnly() const noexcept { return mode == 1 || mode == 3; }
     } glide;
+    // Unison, NOC-VOICE-002 (OM p.50-53): one note on a stack of voices.
+    struct Unison
+    {
+        bool on = false;
+        int voices = 6;     // 1..6
+        bool chord = false; // Chord mode selected: chord memory not implemented yet (plays as 6 voices)
+    } unison;
     // Pan Spread, NOC-STEREO-001 (OM p.59): 0..1, voices alternate left and right.
     float panSpread = 0.0f;
     float slop = 0.0f;       // 0..1, Slop knob (OM p.20); 0 = perfectly stable
