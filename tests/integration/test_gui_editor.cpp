@@ -168,7 +168,8 @@ ImageDiff compare (const juce::Image& a, const juce::Image& b, int threshold, ju
 // would let it through.
 constexpr int kPixelThreshold = 24;     // per channel, 0..255
 constexpr double kMaxFractionOver = 0;  // no pixel over the threshold
-constexpr double kMaxMeanAbs = 0.05;    // 0..255
+constexpr double kMaxMeanAbs = 0.05;    // 0..255; catches broad faint shifts (e.g. a slightly
+                                        // changed fill) that stay under kPixelThreshold everywhere
 
 void checkSnapshot (const juce::Image& actual, const char* name)
 {

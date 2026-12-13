@@ -94,6 +94,8 @@ NOCTURNE_UPDATE_SNAPSHOTS=1 ./build/release/nocturne_plugin_tests_artefacts/Rele
 
 Look at the new PNGs before you commit them. A reference update is a design change, so it should be reviewed in the PR.
 
+If the snapshots fail suddenly on CI and nothing in `src/gui` changed, the most likely cause is a change of runner image (macOS, JUCE or font rasteriser), not a code fault. Look at the uploaded `actual_`/`diff_` images first. Regenerate the references only after a visual check confirms that the difference is rendering noise and not a real change.
+
 ## Known gaps outside this issue
 
 - **pluginval with the editor.** CI runs pluginval with `--skip-gui` (no window server on the runner), so on CI the editor is exercised only by the offscreen tests above. Running `./scripts/validate.sh` without `--skip-gui` on a Mac opens the editor too; that is a local check, not a CI one. Tracked in #181.
