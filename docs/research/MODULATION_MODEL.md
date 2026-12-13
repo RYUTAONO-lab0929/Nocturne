@@ -6,7 +6,7 @@ Tags/citations: see `REFERENCES.md`.
 
 | Topic | Summary | Tag / source |
 |---|---|---|
-| Shapes | Triangle, Sawtooth, Reverse Sawtooth, Square, Random (sample & hold) | DOCUMENTED [OM p.34-35]. WEB lists "sine" instead of triangle (conflict, REFERENCES #7) |
+| Shapes | Triangle, Sawtooth, Reverse Sawtooth, Square, Random (sample & hold) | DOCUMENTED [OM p.34-35]. WEB lists "sine" instead of triangle; Nocturne follows the manual (REFERENCES #7) |
 | Hidden noise | Random shape with Frequency fully clockwise produces white noise | DOCUMENTED [OM p.34-35] |
 | Polarity | Triangle and Random are bipolar; Square, Saw, Reverse Saw are unipolar (positive only) | DOCUMENTED [OM p.34] |
 | S&H | Random holds a new random value for one cycle | DOCUMENTED [OM p.34] |
@@ -65,7 +65,7 @@ Unknown: scale of each destination at full amount (semitones / cutoff semitones 
 
 - Filter velocity on/off per filter (scales env amount effect). DOCUMENTED [OM p.23].
 - Amp velocity on/off (modulates VCA env amount). DOCUMENTED [OM p.28].
-- Velocity curves: 8 global curves 0-7 [OM p.16] (NRPN 1041 says 0-3, conflict).
+- Velocity curves: 8 global curves 0-7 [OM p.16] (NRPN 1041 says 0-3 [OM p.78]; Nocturne uses 8 curves, REFERENCES #11).
 - Velocity is not documented as a Poly Mod or LFO source.
 
 ## 5. Wheels, pedals, MIDI controllers
