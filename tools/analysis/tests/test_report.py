@@ -131,9 +131,10 @@ def _write_pcm24(path, codes, sr=SR):
     """Mono 24-bit PCM WAV (write_wav and scipy cannot write 24-bit)."""
     import struct
     data = b"".join(int(c).to_bytes(3, "little", signed=True) for c in codes)
+    pad = b"\0" * (len(data) % 2)  # RIFF chunks are word-aligned: odd-sized data gets a pad byte
     fmt = struct.pack("<HHIIHH", 1, 1, sr, 3 * sr, 3, 24)
-    path.write_bytes(b"RIFF" + struct.pack("<I", 4 + 8 + len(fmt) + 8 + len(data)) + b"WAVE"
-                     + b"fmt " + struct.pack("<I", len(fmt)) + fmt + b"data" + struct.pack("<I", len(data)) + data)
+    path.write_bytes(b"RIFF" + struct.pack("<I", 4 + 8 + len(fmt) + 8 + len(data) + len(pad)) + b"WAVE"
+                     + b"fmt " + struct.pack("<I", len(fmt)) + fmt + b"data" + struct.pack("<I", len(data)) + data + pad)
 
 
 def test_24bit_and_int32_positive_full_scale_is_clipped(tmp_path):

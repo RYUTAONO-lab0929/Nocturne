@@ -93,7 +93,8 @@ Rules and limits:
 - Drift depth: each frame averages the pitch over its length, so depth is
   only accurate for modulation slower than about 1 / (2 x frame length)
   (5 Hz with the default 0.1 s frames). Faster vibrato reads shallow:
-  +-30 cents at 6 Hz reads about +-25 cents with the default frames and hop.
+  +-30 cents at 6 Hz reads +-25 to +-26.5 cents with the default frames
+  and hop, depending on the start phase.
   For fast vibrato pass a shorter `frame_s` (still >= 8 periods of f0);
   0.025 s frames read the same vibrato within 0.5 cent.
 - Harmonic fit: rejected (ValueError; `harmonics.skipped` in a report) when
@@ -120,7 +121,7 @@ f0, so it tracks drift and vibrato, not melodies.
 | Pitch track, glide | 0 -> +300 cents in 2 s, hint 440 Hz | 1 cent per frame |
 | Drift with noise tail | 1.5 s tone + 1 s noise at -80 dBFS | peak-to-peak < 0.05 cent |
 | Drift | +2.5 cents/s ramp; +-5 cent 0.5 Hz wobble | slope 0.01 c/s; extremes 0.02-0.05 c |
-| Fast vibrato (limit) | +-30 cents at 6 Hz: default 0.1 s frames / 0.025 s frames | reads +-25.2 / +-30 cents, 0.5 c |
+| Fast vibrato (limit) | +-30 cents at 6 Hz: default 0.1 s frames / 0.025 s frames | reads +-24.5..27 (3 start phases) / +-30 cents, 0.5 c |
 | THD | H2 1 %, H3 0.5 %, off-bin f0; band-limited square | 0.1 % / 0.01 % relative |
 | THD+N | same + white noise sigma = 1e-3 | 2 % relative |
 | THD+N with DC | 0.2 DC + H2 1 % | 0.1 % relative |
@@ -150,6 +151,7 @@ integer clip levels, level-based steady segment, f0-scaled envelope window,
 too-short reason, low-pass check). Issue #182 added 6 more, all failing
 the suite: spectrum and centroid taken with the DC offset kept, int32 clip
 level 1.0 and 1 - 2^-24 (both miss positive full scale), and default pitch
-track frame 0.025 s and hop frame/8 (the fast-vibrato under-read is pinned).
+track frame 0.025 s (fails the fast-vibrato under-read test) and hop
+frame/8 (fails the low-note and noise-tail drift tests).
 The mutant list is not part of the
 repository; this is a record of a manual run.

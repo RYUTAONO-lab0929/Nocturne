@@ -120,7 +120,8 @@ def pitch_track(x, sr: float, frame_s: float | None = None, hop_s: float | None 
     Each frame averages the pitch over its length, so drift depth is only
     accurate for modulation slower than about 1 / (2 * frame_s) (5 Hz for
     0.1 s frames). Faster vibrato reads shallow: +-30 cents at 6 Hz reads
-    about +-25 cents with the default 0.1 s frames and hop; pass a shorter
+    +-25 to +-26.5 cents with the default 0.1 s frames
+    and hop (depending on the start phase); pass a shorter
     frame_s (still >= 8 periods) to follow it, e.g. 0.025 s reads within
     0.5 cent."""
     x = as_mono(x)
