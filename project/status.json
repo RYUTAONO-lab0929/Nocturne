@@ -1,7 +1,7 @@
 {
-  "updated": "2026-12-13",
+  "updated": "2026-12-14",
   "level": "pre-A",
-  "iteration": 46,
+  "iteration": 47,
   "toolchain": {
     "os": "macOS 26.6 arm64",
     "clang": "Apple clang 21.0.0",
@@ -16,22 +16,22 @@
     "standalone": "ok (local + CI build)"
   },
   "tests": {
-    "dsp_unit": "445/445 pass (dsp-only ctest, PR #188); stress label 10/10",
-    "asan_ubsan": "CI ASan/UBSan green on PR #188 (af75fd2); merges gated on gh pr view --json statusCheckRollup (all COMPLETED/SUCCESS)",
-    "plugin_integration": "77+ cases pass locally (PR #188/#191); CI green",
+    "dsp_unit": "497/497 pass (dsp-only ctest, PR #203); stress label 10/10",
+    "asan_ubsan": "CI ASan/UBSan green on PR #203 (f165502); merges gated on gh pr view --json statusCheckRollup (all COMPLETED/SUCCESS)",
+    "plugin_integration": "104 cases pass locally (PR #203); CI green",
     "pluginval_vst3_strict10": "SUCCESS (local + CI); local 44.1–192 kHz run SUCCESS",
     "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI",
-    "python_analysis": "CI pytest job (hash-pinned), incl. test_user_manual and test_reference_decisions",
-    "update_script": "tests/scripts/test_update.sh 100 checks"
+    "python_analysis": "CI pytest job (hash-pinned), incl. test_user_manual, test_reference_decisions and test_parameter_matrix",
+    "update_script": "tests/scripts/test_update.sh 162 checks (PR #204)"
   },
   "in_progress": [
+    "NOC-GUI-002 (#51): walnut frame and piano-black panel renderer",
     "NOC-PERF-001 (engine + full-chain benchmark on M2; M1 not measured)",
     "NOC-DSP-MIX-001 (#19): per-voice mixer spread held until there is data",
     "NOC-DSP-ENV-002 (#25): response-procedure mechanism blocked on hardware U-ENV-3"
   ],
   "next": [
-    "#48 arpeggiator",
-    "#49 sequencer",
+    "#51 panel renderer",
     "#54 panel layout",
     "#55 preset browser",
     "#56 MIDI learn/undo/resize",
@@ -40,7 +40,8 @@
     "#65 Ableton checklist",
     "#170 Mono fold decision",
     "#181 pluginval with GUI",
-    "follow-ups #192-#196"
+    "#200 sustainDown after CC 123",
+    "follow-ups #192-#194, #202, #205"
   ],
   "ableton_verified": false,
   "ci": "GitHub Actions macos-15-arm64 green on main",
@@ -99,7 +100,9 @@
     "NOC-REL-002",
     "NOC-REL-004",
     "NOC-GUI-004",
-    "NOC-MIDI-001"
+    "NOC-MIDI-001",
+    "NOC-SEQ-001",
+    "NOC-SEQ-002"
   ],
   "licence": "AGPL-3.0-only",
   "done": [
@@ -119,6 +122,7 @@
     "NOC-DSP-MIX-002 (#145): headroom pulse voicing record 1.15 -> 1.27 (+2.1 dBFS; up to 1.31 over twelve 10 s windows), bisected to the in-phase pulse of #140; test range re-centred (1.15, 1.40); simulated (#167)",
     "NOC-STEREO-001 part 2 (#35): global Stereo/Mono; stereo_mono appended, 84 total; Mono centres the voices regardless of Pan Spread (OM p.17), bit for bit the mono sum, 5 ms width glide; effects stay stereo (INFERRED, U-OUT-4, follow-up #170) (#169)",
     "NOC-MOD-EXP-001 part 2 (#29): global velocity and aftertouch curves; vel_curve, at_curve appended, 86 total; 8 power curves x^g (INFERRED, U-VEL-1/U-AT-1), Curve 4 linear and default (#172)",
-    "Iteration 46 batch (Claude-only, parallel subagents): #175 (#173), #176+#183 (#61, #182), #177 (#50), #178 (#32 chord memory), #179 (#68 packaging), #180 (NOC-PERF-001 full chain), #184 (#8), #185 (#52 gold knob), #186 (#62 regression), #187 (#64 soak), #189 (#67 update.sh), #190 (#69 manual/README/DSP doc), #191 (#53 7-segment/LED), #188 (#57 CC/NRPN receive)"
+    "Iteration 46 batch (Claude-only, parallel subagents): #175 (#173), #176+#183 (#61, #182), #177 (#50), #178 (#32 chord memory), #179 (#68 packaging), #180 (NOC-PERF-001 full chain), #184 (#8), #185 (#52 gold knob), #186 (#62 regression), #187 (#64 soak), #189 (#67 update.sh), #190 (#69 manual/README/DSP doc), #191 (#53 7-segment/LED), #188 (#57 CC/NRPN receive)",
+    "Iteration 47 batch (Claude-only, parallel subagents, independent reviewer + mutants per PR): #199 (#48 arpeggiator; follow-ups #202), #201 (#195 matrix rows + test_parameter_matrix.py), #204 (#196 items 1-2: update.sh --rollback, skip-if-current, --force; item 3 manual), #203 (#49 64-step sequencer, state v3 SEQUENCE element, STATE_DATA matrix exemption; follow-ups #205)"
   ]
 }
