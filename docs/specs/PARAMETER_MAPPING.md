@@ -10,7 +10,7 @@ Plug-in parameters use the **Prophet-6 program value ranges** (DOCUMENTED, OM p.
 |---|---|---|---|---|---|
 | osc1_freq / osc2_freq | osc1_freq / osc2_freq | 0–60, stepped | 24 | semitones = v − 24 | 1 step = 1 semitone; 24 = played note |
 | osc2_fine | osc2_fine | 0–254 | 127 | cents = (v − 127)/127 × 50 | ±50 cents span DOCUMENTED (OM p.18); centre and linearity INFERRED |
-| — (Nocturne extension) | osc1_fine | 0–254 | 127 | same as osc2_fine | the hardware has Fine on Osc 2 only |
+| osc1_fine (Nocturne extension) | osc1_fine | 0–254 | 127 | same as osc2_fine | the hardware has Fine on Osc 2 only |
 | osc1_shape / osc2_shape | osc1_shape / osc2_shape | 0–254 | 127 | shape = v/254 (0 tri, 0.5 saw, 1 pulse) | linear morph; breakpoints UNVERIFIED |
 | osc1_pw / osc2_pw | osc1_pw / osc2_pw | 0–255 | 127.5 | duty = 0.05 + 0.9 × v/255 | centre = square, narrow at both ends (DOCUMENTED); linear |
 | mix_osc1 / mix_osc2 | osc1_level / osc2_level | 0–127 | 102 / 0 | level = v/127 | linear |
@@ -31,8 +31,8 @@ Plug-in parameters use the **Prophet-6 program value ranges** (DOCUMENTED, OM p.
 | unison_on | unison_on | 0–1 | 0 | toggle | NOC-VOICE-002 |
 | unison_mode | unison_mode | 0–6 | 5 | 0–5 → 1–6 voices, 6 → Chord (the stored chord; 6 voices when none is stored) | index meaning INFERRED (U-MIDI-1, U-UNI-1); NOC-VOICE-002 |
 | unison_chord (no single NRPN known) | unison_chord_size | 0–6, stepped | 0 | number of chord notes; 0 = no chord | saved with the program (OM p.51-52); NOC-VOICE-002 part 2 |
-| — | unison_chord_note1 … _note6 | 0–127, stepped | 60 | MIDI note numbers in capture order; notes past the size ignored | a key plays note i + (key − lowest note) (reference INFERRED, U-UNI-2); absolute notes keep the captured pitches, so a different reference rule found on hardware needs no state migration; size and notes are not host-automatable (program data, and each change releases the chord sounding) |
-| — (Nocturne) | chord_learn | 0/1 | 0 | on = collect keys, off = store them as the chord | stands in for the hardware capture gesture (U-UNI-3); not host-automatable; every load path (session, preset file) loads it off and preset files always write 0; a restore also drops a capture not yet stored. The capture is written to the parameters by a message-thread timer (about 30 Hz): with no message loop running it is not applied; each changed parameter is its own host gesture (up to 7 undo steps) |
+| unison_chord_note1 … _note6 | unison_chord_note1 … _note6 | 0–127, stepped | 60 | MIDI note numbers in capture order; notes past the size ignored | a key plays note i + (key − lowest note) (reference INFERRED, U-UNI-2); absolute notes keep the captured pitches, so a different reference rule found on hardware needs no state migration; size and notes are not host-automatable (program data, and each change releases the chord sounding) |
+| chord_learn (Nocturne) | chord_learn | 0/1 | 0 | on = collect keys, off = store them as the chord | stands in for the hardware capture gesture (U-UNI-3); not host-automatable; every load path (session, preset file) loads it off and preset files always write 0; a restore also drops a capture not yet stored. The capture is written to the parameters by a message-thread timer (about 30 Hz): with no message loop running it is not applied; each changed parameter is its own host gesture (up to 7 undo steps) |
 | vel_curve | vel_curve | 0–7 | 3 | Curve 1–8; y = v^g, g = 2^((k−3)/2) (0.35 … 4), 3 linear | global (OM p.16); applied at note-on; shapes INFERRED (U-VEL-1); NRPN 1041 range 0–3 vs 8 curves open; NOC-MOD-EXP-001 |
 | at_curve | at_curve | 0–7 | 3 | as vel_curve, on channel pressure | global (ADD p.5, OS 1.6.7); before amount x pressure; shapes INFERRED (U-AT-1); NOC-MOD-EXP-001 |
 | stereo_mono | stereo_mono | 0–1 | 0 | 0 Stereo, 1 Mono | global (OM p.17); Mono defeats Pan Spread, the voices centred (bit-exact mono sum); a 5 ms width glide on switching; effects stay stereo (INFERRED, U-OUT-4); NOC-STEREO-001 |
@@ -47,7 +47,7 @@ Plug-in parameters use the **Prophet-6 program value ranges** (DOCUMENTED, OM p.
 | lfo_freq | lfo_freq | 0–254 | 102 (≈ 2.0 Hz) | Hz = 0.05 × 10000^(v/254) | exponential 0.05 … 500 Hz; with LFO Sync on, selects a clock division instead (table in MODULATION_MODEL.md §1.1, INFERRED) |
 | lfo_initial_amt | lfo_initial_amt | 0–255 | 0 | depth = v/255 | linear |
 | lfo_shape | lfo_shape | 0–4 | 0 | Lfo::Shape | order INFERRED (manual order) |
-| — (global knob) | master_volume | 0–1 | 0.7 | gain | not a program parameter on the hardware; kept 0–1 |
+| master_volume (global knob) | master_volume | 0–1 | 0.7 | gain | not a program parameter on the hardware; kept 0–1 |
 | lfo_sync | lfo_sync | 0/1 | 0 | bool | appended after the 48 original IDs (hint 1, no release yet) |
 | fx_on | fx_on | 0/1 | 0 | chain On/Off | true bypass when off (docs/specs/EFFECTS.md); default off INFERRED |
 | fx_a_type / fx_b_type | same IDs | 0–9 / 0–13 | 0 (Off) | fx::Type, manual order | B adds Hall, Room, Plate, Spring; order INFERRED; the printed NRPN select ranges (0–5 / 0–9) are not enforced (REFERENCES #1) |
@@ -63,7 +63,7 @@ Defaults were chosen to keep the previous engine defaults (e.g. attack 17 → 2.
 
 ## ID differences (permanent IDs are kept)
 
-The plug-in IDs were fixed before the parameter matrix names settled. IDs are permanent, so the differences are recorded here rather than renamed: `osc1_level`↔`mix_osc1`, `osc2_level`↔`mix_osc2`, `sub_level`↔`mix_sub`, `noise_level`↔`mix_noise`, `lpf_env_amount`↔`lpf_env_amt`, `lpf_key_track`↔`lpf_key_amt`, `hpf_env_amount`↔`hpf_env_amt`, `hpf_key_track`↔`hpf_key_amt`, `stereo_mono`↔`g_stereo_mono`, `vel_curve`↔`g_vel_response`, `at_curve`↔`g_at_response`. `osc1_fine` (a Nocturne extension) and `master_volume` (the hardware's global knob) have no row in PARAMETER_MATRIX.csv yet.
+The plug-in IDs were fixed before the parameter matrix names settled. IDs are permanent, so the differences are recorded here rather than renamed: `osc1_level`↔`mix_osc1`, `osc2_level`↔`mix_osc2`, `sub_level`↔`mix_sub`, `noise_level`↔`mix_noise`, `lpf_env_amount`↔`lpf_env_amt`, `lpf_key_track`↔`lpf_key_amt`, `hpf_env_amount`↔`hpf_env_amt`, `hpf_key_track`↔`hpf_key_amt`, `stereo_mono`↔`g_stereo_mono`, `vel_curve`↔`g_vel_response`, `at_curve`↔`g_at_response`. `osc1_fine` (a Nocturne extension) and `master_volume` (the hardware's global knob, not a program parameter) have matrix rows under their plug-in IDs, tagged UNSUPPORTED (Nocturne-only). `tools/analysis/tests/test_parameter_matrix.py` reads this list: every plug-in ID needs a matrix row under its own ID or its alias here.
 
 ## Compatibility
 
