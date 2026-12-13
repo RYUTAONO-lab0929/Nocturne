@@ -970,12 +970,37 @@ The hardware's complete MIDI implementation is summarised in
   ([STATE_FORMAT.md](../specs/STATE_FORMAT.md)). Your presets live in
   `~/Library/Application Support/Nocturne/Presets` (created when you first save);
   every folder in it is a **bank** ("User", "User/Bass", ... up to four folders deep),
-  so you can sort presets into folders in the Finder. Factory presets are read-only;
-  none ship yet: the library of original factory presets is planned in
-  [#60](https://github.com/RYUTAONO-lab0929/Nocturne/issues/60). Nocturne does not
-  ship or import any factory content of the hardware.
+  so you can sort presets into folders in the Finder. Factory presets are read-only
+  and ship inside the plug-in (see "Factory banks" below). Nocturne does not ship or
+  import any factory content of the hardware.
 - **Your files are safe.** Installing, updating or uninstalling never touches presets
   or settings ([PACKAGING.md](../release/PACKAGING.md)).
+
+### Factory banks
+
+Nocturne comes with 100 original presets in eight read-only banks, listed in the
+browser as `Factory/<bank>` before your own banks. They lean toward the instrument's
+night-time character: slow, misty, warm, with tape-like drift.
+
+| Bank | Presets | What they are for |
+|---|---|---|
+| Ambient and Drone | 25 | long-held beds, drones and textures; hold a key or a chord and let them evolve |
+| Pads and Strings | 20 | chord pads and string-like ensembles for backing |
+| Cinematic | 15 | swells, pulses, tension and big held moments for picture |
+| Bass | 10 | mono basslines (most play one voice with last-note priority) |
+| Lead | 10 | melodies and solos (several glide; aftertouch adds vibrato on some) |
+| Brass | 5 | brass sections, stabs and swells |
+| Keys and Organ | 5 | plucked and organ-like keys |
+| Experimental | 10 | cross-modulation, sync, noise and self-oscillation sounds |
+
+Each preset's intended use is listed in `assets/presets/MANIFEST.csv` in the source.
+**None has been auditioned by a person yet** (UNVERIFIED): every one is only checked by an
+automatic offline render (it loads, stays in range, and plays a short phrase without
+silence, clipping or invalid values). Levels and characters may change once they are
+listened to. Like every preset file, a factory preset also sets the global settings (Master
+Volume, Stereo/Mono, Vintage, velocity and aftertouch curves, oscillator quality); the
+factory presets all set them to their defaults (Master Volume 0.7, Stereo, Vintage off,
+linear curves, Normal quality).
 
 ### Preset displays and browser
 
@@ -1032,7 +1057,7 @@ In the footer, between the value display and the logo:
   no internal BPM, tap tempo or Arp Beat Sync yet, and their notes are not sent to MIDI
   out. The sequencer has no per-step gate, swing amount or Seq Mode / Play Mode
   settings (U-SEQ-1, U-SEQ-5); sequence step NRPNs are not received yet.
-- **Not implemented yet:** factory presets (#60), Program Change / bank select over MIDI,
+- **Not implemented yet:** Program Change / bank select over MIDI,
   CC/NRPN transmit (receive is done, [#57](https://github.com/RYUTAONO-lab0929/Nocturne/issues/57)),
   MPE ([#58](https://github.com/RYUTAONO-lab0929/Nocturne/issues/58)), program volume,
   master tune and transpose, alternative tunings, internal BPM and tap tempo, and the

@@ -401,8 +401,8 @@ undo is the one tested.
 4. Delete `Nocturne-QA-test.adv` from the User Library afterwards.
 
 Expected: the loaded preset sounds and shows the same values. The program list shows
-one program, "Init". Nocturne's own preset browser and factory presets do not exist yet
-(#55, #60: UNSUPPORTED today).
+one program, "Init". Nocturne's own preset browser (#55) and factory banks (#60) are separate
+from the host program list.
 
 ### M20 · Mono and stereo
 
