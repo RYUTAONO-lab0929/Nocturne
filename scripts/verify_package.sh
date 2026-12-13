@@ -89,11 +89,11 @@ if [ -f "$sbom" ] && plutil -convert xml1 -o /dev/null "$sbom" 2>/dev/null; then
   check 'v="$(pval packages.0.name "$sbom")" && [ "$v" = Nocturne ] && [ -n "$version" ]' "SBOM names Nocturne $version"
   check 'v="$(pval packages.0.licenseDeclared "$sbom")" && [ "$v" = AGPL-3.0-only ]' "SBOM declares Nocturne AGPL-3.0-only"
   spdx_pkgs=""; i=0   # lines "SPDXID licenseDeclared"
-  while id="$(pval "packages.$i.SPDXID" "$sbom")"; do
+  while [ "$i" -lt 100 ] && id="$(pval "packages.$i.SPDXID" "$sbom")"; do   # bounded: a broken pval must not hang
     spdx_pkgs+="$id $(pval "packages.$i.licenseDeclared" "$sbom" || true)"$'\n'; i=$((i + 1))
   done
   spdx_rels=""; i=0   # lines "element type related"
-  while e="$(pval "relationships.$i.spdxElementId" "$sbom")"; do
+  while [ "$i" -lt 100 ] && e="$(pval "relationships.$i.spdxElementId" "$sbom")"; do
     spdx_rels+="$e $(pval "relationships.$i.relationshipType" "$sbom" || true) $(pval "relationships.$i.relatedSpdxElement" "$sbom" || true)"$'\n'; i=$((i + 1))
   done
   for fam in ${fams[@]+"${fams[@]}"}; do
