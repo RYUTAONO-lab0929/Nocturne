@@ -1,5 +1,5 @@
-// Nocturne plug-in editor (NOC-GUI-001): every parameter as a knob, LED switch
-// or selector, grouped into gold-outlined sections and drawn by
+// Nocturne plug-in editor (NOC-GUI-001): every parameter as a gold knob
+// (GoldKnob, NOC-GUI-003), LED switch or selector, grouped into gold-outlined sections and drawn by
 // NocturneLookAndFeel. Each control is attached to its APVTS parameter and
 // carries the parameter ID as its component ID. The concept-accurate panel,
 // walnut frame and displays come in NOC-GUI-002..005 (#51-#54).
@@ -8,6 +8,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "GoldKnob.h"
 #include "NocturneLookAndFeel.h"
 #include "PanelSections.h"
 
@@ -39,7 +40,6 @@ public:
     static constexpr const char* unlistedSectionTitle = "More";
 
 private:
-    using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
     using ComboAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
 
@@ -57,13 +57,12 @@ private:
         int contentWidth() const;
     };
 
-    void addControl (Section&, juce::AudioProcessorValueTreeState&, const char* paramId, const char* caption);
+    void addControl (Section&, juce::AudioProcessorValueTreeState&, const PanelControl&);
 
     // Declaration order matters: the LookAndFeel outlives the controls, and the
     // attachments are destroyed before the controls they observe.
     NocturneLookAndFeel lnf;
     std::vector<Section> sections;
-    std::vector<std::unique_ptr<SliderAttachment>> sliderAttachments;
     std::vector<std::unique_ptr<ButtonAttachment>> buttonAttachments;
     std::vector<std::unique_ptr<ComboAttachment>> comboAttachments;
     std::vector<std::vector<int>> rows; // section indices per row

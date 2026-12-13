@@ -41,6 +41,20 @@ public:
     juce::Font getPopupMenuFont() override;
     void drawPopupMenuBackground (juce::Graphics&, int width, int height) override;
 
+    /** The gold knob (scale dots, shadow, knurled skirt, domed cap, pointer) in `area`.
+        `sliderPos` is 0..1 along the travel from startAngle to endAngle. Shared by
+        drawRotarySlider and GoldKnob. */
+    static void drawGoldKnob (juce::Graphics&, juce::Rectangle<float> area, float sliderPos, float startAngle,
+                              float endAngle, bool enabled);
+    /** Radius of the knob skirt drawn in `area`. */
+    static float knobRadius (juce::Rectangle<float> area) noexcept;
+    /** Keyboard-focus ring around a knob drawn in `area`. */
+    static void drawKnobFocusRing (juce::Graphics&, juce::Rectangle<float> area);
+
+    /** The value read-out plate a knob shows while hovered or dragged. */
+    void drawValueReadout (juce::Graphics&, juce::Rectangle<float> area, const juce::String& text);
+    juce::Font readoutFont() const;
+
     /** Draws one LED (used by switches; later by the panel's status LEDs). */
     static void drawLed (juce::Graphics&, juce::Rectangle<float> area, bool lit);
 

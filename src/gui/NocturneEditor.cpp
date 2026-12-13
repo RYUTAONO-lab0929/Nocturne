@@ -38,11 +38,10 @@ int NocturneEditor::Section::contentWidth() const
     return w;
 }
 
-void NocturneEditor::addControl (Section& section,
-                                 juce::AudioProcessorValueTreeState& apvts,
-                                 const char* paramId,
-                                 const char* caption)
+void NocturneEditor::addControl (Section& section, juce::AudioProcessorValueTreeState& apvts, const PanelControl& spec)
 {
+    const auto* paramId = spec.paramId;
+    const auto* caption = spec.caption;
     auto* param = apvts.getParameter (paramId);
     const auto index = state::indexOf (paramId);
     jassert (param != nullptr && index.has_value()); // the layout names an unknown parameter
@@ -75,11 +74,11 @@ void NocturneEditor::addControl (Section& section,
         case state::Kind::continuous:
         case state::Kind::stepped:
         {
-            auto s = std::make_unique<juce::Slider> (juce::Slider::RotaryHorizontalVerticalDrag,
-                                                     juce::Slider::NoTextBox);
-            s->setRotaryParameters (juce::MathConstants<float>::pi * 1.2f, juce::MathConstants<float>::pi * 2.8f, true);
-            sliderAttachments.push_back (std::make_unique<SliderAttachment> (apvts, paramId, *s));
-            cell.control = std::move (s);
+            auto knob = std::make_unique<GoldKnob> (*param, apvts.undoManager);
+            knob->setDescription (juce::String (section.group->getText()) + ": " + caption);
+            knob->setHelpText ("Drag up or down (Shift for fine), scroll, or use the arrow keys. "
+                               "Double-click resets to the default.");
+            cell.control = std::move (knob);
             cell.caption = makeCaption (caption);
             cell.width = cellWidthFor (state::Kind::continuous);
             break;
@@ -122,7 +121,7 @@ NocturneEditor::NocturneEditor (juce::AudioProcessor& owner,
             const bool fresh = placed.insert (ctl.paramId).second;
             jassert (fresh); // the layout names a parameter twice
             if (fresh)
-                addControl (section, apvts, ctl.paramId, ctl.caption);
+                addControl (section, apvts, ctl);
         }
     }
 
@@ -137,7 +136,7 @@ NocturneEditor::NocturneEditor (juce::AudioProcessor& owner,
                 const auto w = cellWidthFor (spec.kind);
                 if (more == nullptr || more->contentWidth() + w > metrics::maxRowWidth)
                     more = &makeSection (unlistedSectionTitle);
-                addControl (*more, apvts, spec.id, spec.name);
+                addControl (*more, apvts, { spec.id, spec.name });
             }
     }
 
@@ -211,7 +210,7 @@ void NocturneEditor::resized()
             {
                 const juce::Rectangle<int> area (cx, metrics::sectionTitleBand, cell.width, metrics::cellHeight);
                 const auto controlBand = area.withTrimmedBottom (metrics::labelHeight);
-                if (dynamic_cast<juce::Slider*> (cell.control.get()) != nullptr)
+                if (dynamic_cast<GoldKnob*> (cell.control.get()) != nullptr)
                     cell.control->setBounds (controlBand.withSizeKeepingCentre (metrics::knobDiameter + 12,
                                                                                 metrics::knobDiameter + 12));
                 else if (dynamic_cast<juce::ComboBox*> (cell.control.get()) != nullptr)

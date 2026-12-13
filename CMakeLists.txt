@@ -86,11 +86,13 @@ if(NOCTURNE_BUILD_PLUGIN)
 
     set(NOCTURNE_GUI_SOURCES
         src/gui/NocturneLookAndFeel.cpp
+        src/gui/GoldKnob.cpp
         src/gui/NocturneEditor.cpp)
 
     target_sources(Nocturne PRIVATE
         src/plugin/PluginProcessor.cpp
         src/plugin/Parameters.cpp
+        src/plugin/ParameterText.cpp
         ${NOCTURNE_GUI_SOURCES})
 
     target_compile_definitions(Nocturne PUBLIC
@@ -155,8 +157,10 @@ if(NOCTURNE_BUILD_TESTS)
             tests/integration/test_plugin_output.cpp
             tests/integration/test_gui_editor.cpp
             tests/integration/test_plugin_chord.cpp
+            tests/integration/test_gui_knob.cpp
             src/plugin/PluginProcessor.cpp
             src/plugin/Parameters.cpp
+            src/plugin/ParameterText.cpp
             ${NOCTURNE_GUI_SOURCES})
         target_compile_definitions(nocturne_plugin_tests PRIVATE
             JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0

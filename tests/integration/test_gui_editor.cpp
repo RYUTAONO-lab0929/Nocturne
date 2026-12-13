@@ -12,6 +12,7 @@
 #include <set>
 
 #include "gui/DesignSystem.h"
+#include "gui/GoldKnob.h"
 #include "gui/NocturneEditor.h"
 #include "gui/PanelSections.h"
 #include "plugin/PluginProcessor.h"
@@ -27,7 +28,8 @@ struct JuceSession
 
 bool isControl (juce::Component& c)
 {
-    return dynamic_cast<juce::Slider*> (&c) != nullptr || dynamic_cast<juce::Button*> (&c) != nullptr
+    return dynamic_cast<gui::GoldKnob*> (&c) != nullptr || dynamic_cast<juce::Slider*> (&c) != nullptr
+           || dynamic_cast<juce::Button*> (&c) != nullptr
            || dynamic_cast<juce::ComboBox*> (&c) != nullptr;
 }
 
@@ -69,7 +71,9 @@ void checkControlsInside (juce::Component& editor)
 /** Moves the control to a different legal position, as a user would. */
 void moveControl (juce::Component& c)
 {
-    if (auto* s = dynamic_cast<juce::Slider*> (&c))
+    if (auto* k = dynamic_cast<gui::GoldKnob*> (&c)) // Home / End on the focused knob
+        k->keyPressed (juce::KeyPress (k->getNormalisedValue() > 0.5f ? juce::KeyPress::homeKey : juce::KeyPress::endKey));
+    else if (auto* s = dynamic_cast<juce::Slider*> (&c))
         s->setValue (s->getValue() > (s->getMinimum() + s->getMaximum()) * 0.5 ? s->getMinimum() : s->getMaximum(),
                      juce::sendNotificationSync);
     else if (auto* b = dynamic_cast<juce::Button*> (&c))
@@ -82,6 +86,8 @@ void moveControl (juce::Component& c)
 /** The control's position, normalised 0..1, for comparison with the parameter. */
 float controlValue01 (juce::Component& c)
 {
+    if (auto* k = dynamic_cast<gui::GoldKnob*> (&c))
+        return k->getNormalisedValue();
     if (auto* s = dynamic_cast<juce::Slider*> (&c))
         return (float) ((s->getValue() - s->getMinimum()) / (s->getMaximum() - s->getMinimum()));
     if (auto* b = dynamic_cast<juce::Button*> (&c))
@@ -295,7 +301,7 @@ TEST_CASE ("Parameters missing from the section table still get an attached cont
     CHECK (mores.size() > 1); // split into several row-wide sections
     REQUIRE_FALSE (mores.empty());
     auto* more = mores.front();
-    auto* knob = dynamic_cast<juce::Slider*> (more->findChildWithID (pid::osc2Level));
+    auto* knob = dynamic_cast<gui::GoldKnob*> (more->findChildWithID (pid::osc2Level));
     REQUIRE (knob != nullptr);
     auto* caption = dynamic_cast<juce::Label*> (
         more->findChildWithID (juce::String (pid::osc2Level) + gui::NocturneEditor::captionIdSuffix));
@@ -434,4 +440,53 @@ TEST_CASE ("LookAndFeel specimen renders like the stored reference image", "[gui
         sheet.paintEntireComponent (g, false);
     }
     checkSnapshot (img, "lookandfeel_specimen.png");
+}
+
+TEST_CASE ("Gold knob specimen renders like the stored reference image", "[gui][snapshot]")
+{
+    // NOC-GUI-003: the value read-out (a unit value and a chord note name), the
+    // keyboard-focus ring and a disabled knob, which the default editor never shows.
+    JuceSession s;
+    NocturneProcessor p;
+    auto& apvts = p.getState();
+    gui::NocturneLookAndFeel lnf;
+    juce::Component sheet;
+    sheet.setLookAndFeel (&lnf);
+    struct ResetLookAndFeel
+    {
+        juce::Component& c;
+        ~ResetLookAndFeel() { c.setLookAndFeel (nullptr); }
+    } resetLookAndFeel { sheet };
+    sheet.setSize (4 * 72, 92);
+
+    apvts.getParameter (pid::lpfCutoff)->setValueNotifyingHost (apvts.getParameter (pid::lpfCutoff)->convertTo0to1 (100.0f));
+    std::vector<std::unique_ptr<gui::GoldKnob>> knobs;
+    int x = 0;
+    for (const char* id : { pid::lpfCutoff, pid::chordNote1, pid::lpfRes, pid::osc1Level })
+    {
+        auto k = std::make_unique<gui::GoldKnob> (*apvts.getParameter (id));
+        k->setBounds (x + 7, 4, 58, 58);
+        sheet.addAndMakeVisible (*k);
+        knobs.push_back (std::move (k));
+        x += 72;
+    }
+    knobs[3]->setEnabled (false);
+    for (int i : { 0, 1 }) // hovered: read-outs over the caption band
+    {
+        auto& k = *knobs[(size_t) i];
+        const auto now = juce::Time::getCurrentTime();
+        k.mouseEnter (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), { 29.0f, 29.0f }, {},
+                                        1.0f, 0.0f, 0.0f, 0.0f, 0.0f, &k, &k, now, {}, now, 0, false));
+        REQUIRE (k.isReadoutShowing());
+    }
+
+    juce::Image img (juce::Image::ARGB, sheet.getWidth(), sheet.getHeight(), true, juce::SoftwareImageType {});
+    {
+        juce::Graphics g (img);
+        g.fillAll (gui::palette::panelBlack);
+        sheet.paintEntireComponent (g, false);
+        // Keyboard focus needs a native window, so draw the ring where the third knob is.
+        gui::NocturneLookAndFeel::drawKnobFocusRing (g, knobs[2]->getBounds().toFloat());
+    }
+    checkSnapshot (img, "gold_knob_specimen.png");
 }
