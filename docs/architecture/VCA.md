@@ -38,6 +38,25 @@ A session saved before these IDs existed therefore loads unchanged. The tests ch
 - A new note's velocity is snapped at the note start. A retriggered or stolen voice therefore takes the new velocity at once, as the baseline did, instead of gliding from the previous note's. With LPF or HPF Velocity on, this also steps the env's share of that cutoff at a steal; that is intended.
 - The VCA gain is still delayed by the LPF latency (47 samples, `LPF_MODELS.md` Part 2b). The first 47 samples after a steal are the old note's audio at the old gain.
 
+## Steal fade (NOC-VOICE-004, #34)
+
+Snapping the velocity is what made a polyphonic steal click: on a dark patch, a sounding voice stolen at velocity 0.1 after velocity 1 measured about −41 dB re the signal peak on a 6 kHz, 4th-order high-pass detector. A pitch change alone did not click (about −85 dB).
+
+When the engine gives a sounding voice to a different note (allocation steps 3 and 4: the oldest released voice, then the oldest held voice), the voice works in two steps:
+1. **Fade out.** The old note fades out over 3 ms (raised cosine), keeping its pitch and key tracking. The fade is applied to the VCA gain before its latency delay, so it stays aligned with the audio.
+2. **Start the new note.** When the fade ends, the new note starts with its amp envelope from zero and its velocity applied at that moment.
+
+The voice reports the new note and gate during the fade, so a note-off sent within the fade releases the new note right after it starts. The fade splits a block where it ends, so the result does not depend on the block size.
+
+Measured on the same detector after the change: −82 dB for the velocity steal, about −73 dB for steals with a pitch change (the new note's attack), under the −60 dB acceptance.
+
+What does not fade:
+- a same-note retrigger;
+- a start on an idle voice;
+- unison and key-mode moves.
+
+These keep the current-level retrigger (U-ENV-4). The fade length and shape are INFERRED; the cost is that a stolen note starts 3 ms late.
+
 ## Tests (`tests/unit/test_vca.cpp`, plug-in wiring in `tests/integration/test_plugin_state.cpp`)
 
 | Behaviour | Check |

@@ -87,6 +87,7 @@ public:
         lpf.prepare (sr);
         // Control delays follow the LPF's latency at this rate (47 at 2x, 0 at 1x).
         lpfDelay = lpf.latency();
+        fadeTotal = std::max (1, static_cast<int> (std::lround (kStealFadeSeconds * sr)));
         lpCtl.setLength ((lpfDelay - 1) / 2 > 0 ? (lpfDelay - 1) / 2 : 0);
         gainCtl.setLength (lpfDelay);
         tailSamples = 0;
@@ -119,14 +120,55 @@ public:
         gate = false;
         glideOffset = 0.0;
         glideStep = 0.0;
+        stealPending = false;
+        pendingRelease = false;
+        fadeLeft = 0;
     }
+
+    /** Steal fade (NOC-VOICE-004): length of the old note's fade-out when the
+        engine gives a sounding voice to a different note. */
+    static constexpr double kStealFadeSeconds = 0.003;
 
     /** glide: slide from this voice's last pitch (if it has one) to the new
         note, per `g` (the engine decides whether glide applies to this note).
         retrigger = false on a voice whose gate is on: legato, only the pitch
         moves; the envelopes and the velocity carry on (unison key modes). */
     void start (int midiNote, float vel, uint64_t timestamp, bool glide = false,
-                const SynthParams::Glide& g = {}, bool retrigger = true) noexcept
+                const SynthParams::Glide& g = {}, bool retrigger = true, bool steal = false) noexcept
+    {
+        // Steal fade: a sounding voice given to a different note first fades the
+        // old note out over kStealFadeSeconds (raised cosine, on the VCA gain
+        // before its filter-latency delay, so the fade stays aligned with the
+        // audio); the new note then starts from silence, its amp envelope from
+        // zero and its velocity applied at that moment. The voice reports the
+        // new note and gate at once, so the engine's note-off finds it.
+        if (steal && retrigger && isActive() && (note != midiNote || stealPending))
+        {
+            if (! stealPending)
+            {
+                fadeNote = note;
+                fadeLeft = fadeTotal;
+            }
+            stealPending = true;
+            pendingRelease = false;
+            pending = { vel, glide, g };
+            note = midiNote;
+            gate = true;
+            startedAt = timestamp;
+            return;
+        }
+        if (stealPending) // a plain start replaces a pending one: take the pitch being heard
+        {
+            stealPending = false;
+            pendingRelease = false;
+            fadeLeft = 0;
+            note = fadeNote;
+        }
+        startNow (midiNote, vel, timestamp, glide, g, retrigger);
+    }
+
+    void startNow (int midiNote, float vel, uint64_t timestamp, bool glide,
+                   const SynthParams::Glide& g, bool retrigger) noexcept
     {
         // Pitch the voice is at now (its note plus any glide still in progress).
         const double from = static_cast<double> (note) + glideOffset;
@@ -170,6 +212,12 @@ public:
 
     void release() noexcept
     {
+        if (stealPending) // the new note starts after the fade, then releases
+        {
+            pendingRelease = true;
+            gate = false;
+            return;
+        }
         gate = false;
         filterEnv.noteOff();
         ampEnv.noteOff();
@@ -188,6 +236,43 @@ public:
 
     /** Adds this voice's output into out[0..n). */
     void render (const SynthParams& p, float* out, int n, const LfoBlock& lfo = {}) noexcept
+    {
+        if (stealPending && (fadeLeft == 0 || ! isActive()))
+            commitSteal();
+        if (stealPending && fadeLeft < n)
+        {
+            // The fade ends inside this block: the old note to its end, then the new one.
+            const int k = fadeLeft;
+            renderBlock (p, out, k, lfo);
+            commitSteal();
+            auto at = [k] (const float* x) { return x != nullptr ? x + k : nullptr; };
+            renderBlock (p, out + k, n - k, LfoBlock { at (lfo.value), at (lfo.ampGain), at (lfo.pressure) });
+            return;
+        }
+        renderBlock (p, out, n, lfo);
+        if (stealPending && fadeLeft == 0) // the fade ended with the block
+            commitSteal();
+    }
+
+    /** True while a stolen voice fades its old note out (tests and metering). */
+    bool isStealFading() const noexcept { return stealPending; }
+
+private:
+    void commitSteal() noexcept
+    {
+        stealPending = false;
+        fadeLeft = 0;
+        const int target = note;
+        note = fadeNote; // glide (if any) starts from the pitch that was heard
+        const bool rel = pendingRelease;
+        pendingRelease = false;
+        ampEnv.reset(); // faded to silence: the new note's VCA starts from zero
+        startNow (target, pending.velocity, startedAt, pending.glide, pending.g, true);
+        if (rel)
+            release();
+    }
+
+    void renderBlock (const SynthParams& p, float* out, int n, const LfoBlock& lfo) noexcept
     {
         setSmootherTargets (p);
         requestedQuality = p.oscQuality;
@@ -223,7 +308,9 @@ public:
             ampEnv.setParams (p.ampEnv);
         }
 
-        const double baseNote = static_cast<double> (note) + p.pitchBendSemis;
+        // While a steal fades, the old note keeps its pitch and key tracking.
+        const int heard = stealPending ? fadeNote : note;
+        const double baseNote = static_cast<double> (heard) + p.pitchBendSemis;
         const double f1Base = midiToHz (baseNote + p.osc1.semitones + p.osc1.fineCents * 0.01);
         // Osc 2 Keyboard off: ignores the played note, sits at kOsc2KeyOffNote
         // (+ bend, still modulatable). Low Freq: scaled by kOsc2LowFreqRatio (1/128).
@@ -237,8 +324,8 @@ public:
             glideOffset = 0.0;
             glideStep = 0.0;
         }
-        const double keyOct = (note - 60) / 12.0 * p.lpfKeyTrack;
-        const double hpKeyOct = (note - 60) / 12.0 * p.hpfKeyTrack; // HPF key amount (OM p.23), as the LPF's
+        const double keyOct = (heard - 60) / 12.0 * p.lpfKeyTrack;
+        const double hpKeyOct = (heard - 60) / 12.0 * p.hpfKeyTrack; // HPF key amount (OM p.23), as the LPF's
 
         for (int i = 0; i < n; ++i)
         {
@@ -382,6 +469,11 @@ public:
                 }
                 gain *= cachedGain;
             }
+            if (stealPending && fadeLeft > 0) // steal fade: raised cosine to 0 over fadeTotal samples
+            {
+                --fadeLeft;
+                gain *= static_cast<float> (0.5 - 0.5 * std::cos (kPi * fadeLeft / fadeTotal));
+            }
 
             // At 2x the LPF's half-band delays its audio: the core sees the input
             // (lpfDelay - 1) / 2 + 0.5 base samples late and its output is
@@ -445,6 +537,7 @@ public:
         }
     }
 
+public:
     /** Oscillator steps per base sample for a quality (SynthParams::oscQuality) at
         a host rate. Normal keeps the oscillators at about 96 kHz, High at about
         192 kHz; from 176.4 kHz (LPF core at 1x) every mode is 1x. Only rates
@@ -615,6 +708,15 @@ private:
     double glideStep = 0.0;   // semitones per sample toward the note
     float velocity = 0.0f;
     bool velocityChanged = false;
+    // Steal fade state (NOC-VOICE-004).
+    struct PendingStart
+    {
+        float velocity = 0.0f;
+        bool glide = false;
+        SynthParams::Glide g {};
+    } pending;
+    bool stealPending = false, pendingRelease = false;
+    int fadeNote = -1, fadeLeft = 0, fadeTotal = 144;
     bool gate = false;
     uint64_t startedAt = 0;
 };
