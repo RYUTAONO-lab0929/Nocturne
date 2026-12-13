@@ -92,7 +92,7 @@ piano-black panel in a walnut frame. From the top:
 | 4 | Aftertouch · Arpeggiator · Sequencer |
 | 5 | Effects · Vintage |
 | 6 | Chord · Globals · Master |
-| under the gold rule | Glide · Voice, then the value display and the logo |
+| under the gold rule | Glide · Voice, the value display, the preset displays (BANK, PROGRAM, name) and the logo |
 
 The first three rows follow the hardware-style layout of Nocturne's design concept;
 rows 4 to 6 hold the sections that concept does not show. The display at the bottom
@@ -942,8 +942,8 @@ the full table is in `src/midi/MidiParamMap.h`):
 - CC 7 volume and CC 74 brightness (performance controllers, follow-up of #57); MIDI
   output of parameter changes (Param Xmit) is planned too.
 - MPE (per-note pitch bend and CC 74, OS 1.6.7): [#58](https://github.com/RYUTAONO-lab0929/Nocturne/issues/58).
-- Program Change and bank select: with the preset browser,
-  [#55](https://github.com/RYUTAONO-lab0929/Nocturne/issues/55).
+- Program Change and bank select (MIDI): not yet; presets are chosen in the editor
+  (see Presets). CC 0 / 32 stay reserved for it.
 - MIDI output (arpeggiator / sequencer notes): [#48](https://github.com/RYUTAONO-lab0929/Nocturne/issues/48),
   [#49](https://github.com/RYUTAONO-lab0929/Nocturne/issues/49).
 
@@ -962,16 +962,62 @@ The hardware's complete MIDI implementation is summarised in
   before it existed open with the sequencer off and empty. Your MIDI-learn assignments
   and the editor size are saved with the project as well (older projects open with no
   assignments and keep the current size).
-- **Host programs.** The host's program list shows a single program, "Init".
-- **Preset files.** Nocturne has a strict, versioned text preset format
-  (`NOCTURNE-PRESET 3`, one `id value` line per parameter, then the step sequence), validated before anything
-  is applied. There is no way to browse, load or save preset files from the editor
-  yet: the **preset browser** is planned in
-  [#55](https://github.com/RYUTAONO-lab0929/Nocturne/issues/55), and the library of
-  original factory presets in [#60](https://github.com/RYUTAONO-lab0929/Nocturne/issues/60).
-  Nocturne does not ship or import any factory content of the hardware.
+- **Host programs.** The host's program list shows a single program, "Init"; use the
+  preset displays and browser below.
+- **Preset files.** One preset is one text file, `<name>.nocturnepreset`, in a strict,
+  versioned format (`NOCTURNE-PRESET 3`, the name, one `id value` line per parameter,
+  then the step sequence), validated before anything is applied
+  ([STATE_FORMAT.md](../specs/STATE_FORMAT.md)). Your presets live in
+  `~/Library/Application Support/Nocturne/Presets` (created when you first save);
+  every folder in it is a **bank** ("User", "User/Bass", ... up to four folders deep),
+  so you can sort presets into folders in the Finder. Factory presets are read-only;
+  none ship yet: the library of original factory presets is planned in
+  [#60](https://github.com/RYUTAONO-lab0929/Nocturne/issues/60). Nocturne does not
+  ship or import any factory content of the hardware.
 - **Your files are safe.** Installing, updating or uninstalling never touches presets
   or settings ([PACKAGING.md](../release/PACKAGING.md)).
+
+### Preset displays and browser
+
+In the footer, between the value display and the logo:
+
+- **BANK** and **PROGRAM** show the number of the current preset's bank (in the
+  browser's order) and its number in that bank; `--` / `---` when no preset is loaded.
+- **◀ ▶** load the previous / next preset, through all banks, wrapping around at the
+  ends.
+- The preset's **name** is under the displays. When you change the sound after
+  loading or saving, the PROGRAM display's last point lights and the name gets a `*`;
+  undoing back to the saved sound clears it again. If a preset file cannot be read
+  (it was changed or damaged on disk), the reason shows in red in place of the name
+  for a few seconds and nothing changes.
+- **Click the name** to open the browser over the panel: **BANKS** on the left,
+  the bank's **PRESETS** on the right (the current one has a red LED), a status line,
+  a **NAME** field and the buttons:
+  - **Load** (or double-click, or Return) loads the selected preset.
+  - **Save** writes the sound over the current preset if it is one of yours. With a
+    factory preset loaded it saves a new preset of the factory preset's name in
+    "User"; with no preset, one named "Init". If "User" already has a preset of that
+    name, nothing is saved and the status line says so: use Save As with another name.
+  - **Save As** saves the sound as a new preset named as in the NAME field, in the
+    selected user bank (in "User" when a factory bank is selected). A name that
+    already exists in the bank (in any mix of upper and lower case) is refused. Names
+    are up to 64 bytes: 64 plain letters, fewer for accented letters or other
+    scripts; the field stops at the limit and says so.
+  - **Rename** renames the selected user preset (its file too) to the NAME field.
+  - **Delete** deletes the selected user preset: press it, then **Confirm Delete**.
+    The file is deleted for good (not moved to the Trash).
+  - **Close** (or Escape, or a click outside the browser) closes it.
+  Factory presets cannot be renamed, deleted or overwritten. Files that could not be
+  read (damaged, too large, or from a newer Nocturne) are not listed; the status line
+  says how many and why. Hidden files and folders (names starting with a dot) and
+  aliases / symbolic links are not listed either.
+- **Keyboard:** Tab moves between the lists, the field and the buttons; the arrow keys
+  move in a list; Return loads; Delete / Backspace asks to delete; Escape closes.
+- Loading a preset sets every parameter and the step sequence; your MIDI-learn
+  assignments and the editor size stay. It clears the undo history (like loading a
+  project), and your DAW sees the parameter changes. The current preset's name and
+  numbers (and whether it was changed) are saved with your project; projects saved
+  before the preset browser open with no preset shown.
 
 ## Known differences from the hardware
 
@@ -986,8 +1032,7 @@ The hardware's complete MIDI implementation is summarised in
   no internal BPM, tap tempo or Arp Beat Sync yet, and their notes are not sent to MIDI
   out. The sequencer has no per-step gate, swing amount or Seq Mode / Play Mode
   settings (U-SEQ-1, U-SEQ-5); sequence step NRPNs are not received yet.
-- **Not implemented yet:** preset browser ([#55](https://github.com/RYUTAONO-lab0929/Nocturne/issues/55)),
-  factory presets (#60),
+- **Not implemented yet:** factory presets (#60), Program Change / bank select over MIDI,
   CC/NRPN transmit (receive is done, [#57](https://github.com/RYUTAONO-lab0929/Nocturne/issues/57)),
   MPE ([#58](https://github.com/RYUTAONO-lab0929/Nocturne/issues/58)), program volume,
   master tune and transpose, alternative tunings, internal BPM and tap tempo, and the

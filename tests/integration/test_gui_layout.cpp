@@ -44,6 +44,10 @@ void collectControls (juce::Component& root, std::vector<juce::Component*>& out)
 {
     for (auto* child : root.getChildren())
     {
+        // The preset strip and browser (#55) drive the preset library, not a
+        // parameter: test_gui_presets.cpp checks that each does its action.
+        if (dynamic_cast<gui::PresetBar*> (child) != nullptr || dynamic_cast<gui::PresetBrowser*> (child) != nullptr)
+            continue;
         if (isControl (*child))
             out.push_back (child);
         else
@@ -351,6 +355,35 @@ TEST_CASE ("No two controls or captions overlap, and everything sits on the face
         items.push_back ({ "readout title", editor.getReadoutTitle().getBounds() });
         CHECK (editor.getReadoutTitle().getText() == "VALUE");
         CHECK (editor.getReadoutTitle().getBottom() <= editor.getReadout().getY());
+        // The preset strip (#55): titles, BANK and PROGRAM displays, arrows and name,
+        // under the gold rule, between the read-out and the logotype.
+        auto& bar = editor.getPresetBar();
+        CHECK (bar.getY() > editor.getHeight() - gui::metrics::footerHeight + gui::metrics::footerDividerInset);
+        for (juce::Component* part : std::initializer_list<juce::Component*> {
+                 &bar.getBankTitle(), &bar.getBankDisplay(), &bar.getProgramTitle(), &bar.getProgramDisplay(),
+                 &bar.getPrevButton(), &bar.getNextButton(), &bar.getNameButton() })
+        {
+            CHECK (bar.getLocalBounds().contains (part->getBounds()));
+            items.push_back ({ "preset " + part->getComponentID(), inEditor (editor, *part) });
+        }
+        // Titles above their displays, the name below them.
+        CHECK (bar.getBankTitle().getBottom() <= bar.getBankDisplay().getY());
+        CHECK (bar.getProgramTitle().getBottom() <= bar.getProgramDisplay().getY());
+        CHECK (bar.getNameButton().getY() >= bar.getProgramDisplay().getBottom());
+        CHECK (bar.getNameButton().getWidth() >= 200); // room for a name
+        // The read-out keeps room for its name beside the display.
+        CHECK (editor.getReadout().getNameLabel().getWidth() >= 120);
+        {
+            // ...enough for every parameter's name in at most two lines (the label wraps).
+            auto& nameLabel = editor.getReadout().getNameLabel();
+            const auto labelFont = editor.getNocturneLookAndFeel().getLabelFont (nameLabel);
+            CHECK ((float) nameLabel.getHeight() >= 2.0f * labelFont.getHeight());
+            for (const auto& spec : state::kParams)
+            {
+                INFO ("read-out name " << spec.name << " in " << nameLabel.getWidth() << " px");
+                CHECK (gui::NocturnePanel::captionLines (labelFont, spec.name, nameLabel.getWidth()) <= 2);
+            }
+        }
         items.push_back ({ "logo", gui::PanelRenderer::logoArea (editor.getWidth(), editor.getHeight(),
                                                                  { editor.getNocturneLookAndFeel().scriptFont (gui::type::logoHeight) }) });
 

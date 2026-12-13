@@ -439,6 +439,8 @@ void NocturneProcessor::getStateInformation (juce::MemoryBlock& destData)
     juce::ValueTree editor ("EDITOR");
     editor.setProperty ("scale", (double) getEditorScale(), nullptr);
     state.appendChild (editor, nullptr);
+    // The preset slot (#55): name, bank, program, file, modified. Only with a preset.
+    presets.writeState (state);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -470,27 +472,11 @@ void NocturneProcessor::setStateInformation (const void* data, int sizeInBytes)
     if (! loaded.ok)
         return; // version < 1: unusable, keep the current state
 
-    juce::ValueTree tree (apvts.state.getType());
-    for (std::size_t i = 0; i < state::kParamCount; ++i)
-    {
-        juce::ValueTree param ("PARAM");
-        param.setProperty ("id", state::kParams[i].id, nullptr);
-        param.setProperty ("value", loaded.values[i], nullptr);
-        tree.appendChild (param, nullptr);
-    }
-    // fromEntries loads Chord Learn off. Keys collected before this restore
-    // must not overwrite the chord it loads: drop them, and any capture not
-    // yet applied. Before replaceState: some hosts restore off the message
-    // thread, so the timer could otherwise take a pending capture after the
-    // new chord is in. After it too: a block that sees learning end (loaded
-    // off) before the second discard publishes with an old epoch, which
-    // take() then refuses.
     // The sequence: version 3 on; older sessions have none (empty, NOC-SEQ-002).
     dsp::SeqPattern sequence;
     if (version >= state::kSequenceVersion)
         if (auto* s = xml->getChildByName ("SEQUENCE"))
             sequence = state::readSequenceLenient (s->getStringAttribute ("data").toStdString());
-    setSequence (sequence);
 
     // MIDI learn (#56): the saved mappings replace the current ones; a state
     // without MIDI_LEARN (older sessions) has none. Rows that do not name a
@@ -519,6 +505,27 @@ void NocturneProcessor::setStateInformation (const void* data, int sizeInBytes)
     // freshly loaded project as modified). Any thread: published atomically.
     restoredMappingRevision.store (midiLearn.getMappingRevision(), std::memory_order_relaxed);
     mappingRestorePending.store (true, std::memory_order_release);
+
+    applyProgram (loaded.values, sequence);
+    // The preset slot (#55; optional, sessions before it have none). After the
+    // values: they become the reference for "modified". Not reported to the host.
+    presets.restoreState (xml->getChildByName (PresetManager::stateTag));
+}
+
+void NocturneProcessor::applyProgram (const state::ParamValues& values, const dsp::SeqPattern& sequence)
+{
+    // The one path a session restore and a preset load (#55) take into the
+    // parameters and the sequence.
+    juce::ValueTree tree (apvts.state.getType());
+    for (std::size_t i = 0; i < state::kParamCount; ++i)
+    {
+        juce::ValueTree param ("PARAM");
+        param.setProperty ("id", state::kParams[i].id, nullptr);
+        param.setProperty ("value", state::isActionParam (i) ? 0.0f : values[i], nullptr);
+        tree.appendChild (param, nullptr);
+    }
+    setSequence (sequence);
+
     // Undo steps refer to the values this restore replaces. The history is
     // message-thread only: cleared here on the message thread, else by the
     // timer or the next undo.
@@ -527,12 +534,35 @@ void NocturneProcessor::setStateInformation (const void* data, int sizeInBytes)
     else
         undoClearPending.store (true);
 
+    // fromEntries loads Chord Learn off. Keys collected before this restore
+    // must not overwrite the chord it loads: drop them, and any capture not
+    // yet applied. Before replaceState: some hosts restore off the message
+    // thread, so the timer could otherwise take a pending capture after the
+    // new chord is in. After it too: a block that sees learning end (loaded
+    // off) before the second discard publishes with an old epoch, which
+    // take() then refuses.
     chordCapture.discard();
     midiMailbox.clear(); // values received before the restore must not overwrite it
     apvts.replaceState (tree);
     chordCapture.discard();
     midiMailbox.clear(); // again: a value posted during replaceState is older than the restore
     live.requestFullSync(); // the restored values win, even where equal to the old host values
+}
+
+std::array<std::atomic<float>*, state::kParamCount> NocturneProcessor::bindPresetValueSources()
+{
+    std::array<std::atomic<float>*, state::kParamCount> sources {};
+    for (std::size_t i = 0; i < state::kParamCount; ++i)
+        sources[i] = apvts.getRawParameterValue (state::kParams[i].id);
+    return sources;
+}
+
+state::ParamValues NocturneProcessor::getCurrentValues() const
+{
+    state::ParamValues v {};
+    for (std::size_t i = 0; i < state::kParamCount; ++i)
+        v[i] = presetValueSources[i] != nullptr ? presetValueSources[i]->load() : state::defaultValue (i);
+    return v;
 }
 } // namespace nocturne
 

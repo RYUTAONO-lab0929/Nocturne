@@ -39,6 +39,7 @@ public:
 
     juce::Font getLabelFont (juce::Label&) override;
     juce::Font getPopupMenuFont() override;
+    juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override;
     void drawPopupMenuBackground (juce::Graphics&, int width, int height) override;
 
     /** The gold knob (scale dots, shadow, knurled skirt, domed cap, pointer) in `area`.

@@ -93,5 +93,17 @@ inline constexpr float learnGlowRadius = 7.0f;  // the soft LED-red halo around 
 inline constexpr float minEditorScale = 0.75f;  // the editor's size: 75 % ... 200 % of the logical panel
 inline constexpr float maxEditorScale = 2.0f;
 inline constexpr float editorScalePresets[] = { 0.75f, 1.0f, 1.25f, 1.5f, 2.0f };
+
+// Preset strip and browser (#55).
+inline constexpr int presetGap = 10;            // between the BANK and PROGRAM displays and the arrows
+inline constexpr int presetButtonWidth = 28;    // previous / next
+inline constexpr int presetButtonHeight = 24;
+inline constexpr int presetNameHeight = 22;     // the name, in the caption band under the displays
+inline constexpr int browserWidth = 860;        // the browser plate over the panel
+inline constexpr int browserHeight = 560;
+inline constexpr int browserBankListWidth = 300;
+inline constexpr int browserRowHeight = 24;
+inline constexpr int browserButtonHeight = 28;
+inline constexpr float browserBackdropAlpha = 0.72f; // piano black over the panel behind the plate
 } // namespace metrics
 } // namespace nocturne::gui

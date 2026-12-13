@@ -102,6 +102,8 @@ if(NOCTURNE_BUILD_PLUGIN)
         src/gui/PanelRenderer.cpp
         src/gui/LedSelector.cpp
         src/gui/NocturnePanel.cpp
+        src/gui/PresetBar.cpp
+        src/gui/PresetBrowser.cpp
         src/gui/NocturneEditor.cpp)
 
     target_sources(Nocturne PRIVATE
@@ -109,6 +111,7 @@ if(NOCTURNE_BUILD_PLUGIN)
         src/plugin/Parameters.cpp
         src/plugin/ParameterText.cpp
         src/plugin/ParameterUndo.cpp
+        src/plugin/PresetManager.cpp
         ${NOCTURNE_GUI_SOURCES})
 
     target_compile_definitions(Nocturne PUBLIC
@@ -131,7 +134,7 @@ endif()
 if(NOCTURNE_BUILD_TESTS)
     enable_testing()
     add_subdirectory(external/Catch2 EXCLUDE_FROM_ALL)
-    add_executable(nocturne_unit_tests tests/unit/test_dsp_core.cpp tests/unit/test_hardware_mapping.cpp tests/unit/test_state_format.cpp tests/unit/test_host_clock.cpp tests/unit/test_lfo_sync.cpp tests/unit/test_lfo_noise.cpp tests/unit/test_effects_chain.cpp tests/unit/test_digital_delay.cpp tests/unit/test_bbd_delay.cpp tests/unit/test_chorus.cpp tests/unit/test_phaser.cpp tests/unit/test_flanger.cpp tests/unit/test_ring_mod.cpp tests/unit/test_reverb.cpp tests/unit/test_spring_reverb.cpp tests/unit/test_lpf_models.cpp tests/unit/test_newton_lowpass.cpp tests/unit/test_headroom.cpp tests/unit/test_vca.cpp tests/unit/test_output_stage.cpp tests/unit/test_osc_alias.cpp tests/unit/test_mixer_stage.cpp tests/unit/test_quality_modes.cpp tests/unit/test_osc_morph.cpp tests/unit/test_filter_order.cpp tests/unit/test_envelope_curves.cpp tests/unit/test_distortion.cpp tests/unit/test_aftertouch.cpp tests/unit/test_glide.cpp tests/unit/test_pan_spread.cpp tests/unit/test_unison.cpp tests/unit/test_key_modes.cpp tests/unit/test_steal_fade.cpp tests/unit/test_master_volume.cpp tests/unit/test_response_curves.cpp tests/unit/test_chord_memory.cpp tests/unit/test_nonfinite_guard.cpp tests/unit/test_midi_param_map.cpp tests/unit/test_arpeggiator.cpp tests/unit/test_sequencer.cpp tests/unit/test_sequence_format.cpp tests/unit/test_midi_learn.cpp)
+    add_executable(nocturne_unit_tests tests/unit/test_dsp_core.cpp tests/unit/test_hardware_mapping.cpp tests/unit/test_state_format.cpp tests/unit/test_host_clock.cpp tests/unit/test_lfo_sync.cpp tests/unit/test_lfo_noise.cpp tests/unit/test_effects_chain.cpp tests/unit/test_digital_delay.cpp tests/unit/test_bbd_delay.cpp tests/unit/test_chorus.cpp tests/unit/test_phaser.cpp tests/unit/test_flanger.cpp tests/unit/test_ring_mod.cpp tests/unit/test_reverb.cpp tests/unit/test_spring_reverb.cpp tests/unit/test_lpf_models.cpp tests/unit/test_newton_lowpass.cpp tests/unit/test_headroom.cpp tests/unit/test_vca.cpp tests/unit/test_output_stage.cpp tests/unit/test_osc_alias.cpp tests/unit/test_mixer_stage.cpp tests/unit/test_quality_modes.cpp tests/unit/test_osc_morph.cpp tests/unit/test_filter_order.cpp tests/unit/test_envelope_curves.cpp tests/unit/test_distortion.cpp tests/unit/test_aftertouch.cpp tests/unit/test_glide.cpp tests/unit/test_pan_spread.cpp tests/unit/test_unison.cpp tests/unit/test_key_modes.cpp tests/unit/test_steal_fade.cpp tests/unit/test_master_volume.cpp tests/unit/test_response_curves.cpp tests/unit/test_chord_memory.cpp tests/unit/test_nonfinite_guard.cpp tests/unit/test_midi_param_map.cpp tests/unit/test_arpeggiator.cpp tests/unit/test_sequencer.cpp tests/unit/test_sequence_format.cpp tests/unit/test_midi_learn.cpp tests/unit/test_preset_library.cpp)
     target_link_libraries(nocturne_unit_tests PRIVATE nocturne_dsp Catch2::Catch2WithMain)
     if(NOCTURNE_SANITIZERS)
         target_compile_options(nocturne_unit_tests PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
@@ -213,10 +216,12 @@ if(NOCTURNE_BUILD_TESTS)
             tests/integration/test_gui_panel.cpp
             tests/integration/test_gui_layout.cpp
             tests/integration/test_gui_learn_undo_scale.cpp
+            tests/integration/test_gui_presets.cpp
             src/plugin/PluginProcessor.cpp
             src/plugin/Parameters.cpp
             src/plugin/ParameterText.cpp
             src/plugin/ParameterUndo.cpp
+            src/plugin/PresetManager.cpp
             ${NOCTURNE_GUI_SOURCES})
         target_compile_definitions(nocturne_plugin_tests PRIVATE
             JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
@@ -224,7 +229,9 @@ if(NOCTURNE_BUILD_TESTS)
             # cross-thread automation. The plug-in builds without it, so no src/ code may rely on it.
             JUCE_MODAL_LOOPS_PERMITTED=1
             NOCTURNE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
-            NOCTURNE_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/gui-snapshots")
+            NOCTURNE_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/gui-snapshots"
+            # Preset folders under the build tree: no test can reach the real user folder (#55).
+            NOCTURNE_PRESET_ROOT_OVERRIDE="${CMAKE_CURRENT_BINARY_DIR}/test-presets")
         target_link_libraries(nocturne_plugin_tests PRIVATE
             nocturne_dsp NocturneFonts juce::juce_audio_utils Catch2::Catch2WithMain
             juce::juce_recommended_config_flags)

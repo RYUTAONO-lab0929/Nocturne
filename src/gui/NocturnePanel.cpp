@@ -1,6 +1,7 @@
 #include "NocturnePanel.h"
 
 #include "plugin/ParameterText.h"
+#include "plugin/PluginProcessor.h"
 
 #include <limits>
 #include <set>
@@ -278,6 +279,13 @@ NocturnePanel::NocturnePanel (juce::AudioProcessor& owner,
     readoutTitle->setAccessible (false); // the read-out itself announces name and value
     addAndMakeVisible (*readoutTitle);
 
+    // The preset strip (#55), after the read-out; the browser opens over the panel.
+    if (auto* np = dynamic_cast<NocturneProcessor*> (&owner))
+        presets = &np->getPresetManager();
+    presetBar = std::make_unique<PresetBar> (presets, lnf);
+    presetBar->onOpenBrowser = [this] { openPresetBrowser(); };
+    addAndMakeVisible (*presetBar);
+
     // Flow the sections into rows no wider than metrics::maxRowWidth; a section
     // marked Place::newRow starts a row. Footer sections go to the footer strip.
     rows.emplace_back();
@@ -463,5 +471,43 @@ void NocturnePanel::resized()
                         ParameterReadout::numDigits * metrics::displayDigitWidth + 28 + metrics::displayNameWidth,
                         metrics::displayHeight);
     readoutTitle->setBounds (x, groupTop, readout->getWidth(), metrics::footerTitleBand);
+
+    // The preset strip (#55) right-aligned before the logotype, a footer gap
+    // clear of it; the read-out's name takes the room left between them.
+    const auto logo = PanelRenderer::logoArea (getWidth(), getHeight(), { lnf.scriptFont (type::logoHeight) });
+    const int barWidth = PresetBar::preferredWidth();
+    const int barX = logo.getX() - metrics::footerGroupGap - barWidth;
+    presetBar->setBounds (barX, groupTop, barWidth, metrics::footerTitleBand + metrics::cellHeight);
+    const int readoutWidth = juce::jmin (readout->getWidth(), barX - metrics::footerGroupGap - x);
+    readout->setSize (readoutWidth, readout->getHeight());
+    readoutTitle->setSize (readoutWidth, readoutTitle->getHeight());
+    if (presetBrowser != nullptr)
+        presetBrowser->setBounds (getLocalBounds());
+}
+
+void NocturnePanel::openPresetBrowser()
+{
+    if (presets == nullptr)
+        return;
+    if (presetBrowser == nullptr)
+    {
+        presetBrowser = std::make_unique<PresetBrowser> (*presets, lnf);
+        presetBrowser->onPresetChanged = [this] { presetBar->refresh(); };
+        presetBrowser->onClose = [this] {
+            presetBar->refresh();
+            if (presetBar->isShowing())
+                presetBar->getNameButton().grabKeyboardFocus();
+        };
+        addChildComponent (*presetBrowser);
+        presetBrowser->setBounds (getLocalBounds());
+    }
+    presetBrowser->open();
+}
+
+void NocturnePanel::refreshPresets()
+{
+    presetBar->timerTick();
+    if (presetBrowser != nullptr)
+        presetBrowser->refreshIfChanged();
 }
 } // namespace nocturne::gui
