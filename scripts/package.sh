@@ -11,6 +11,8 @@
 #   BUILD_REPORT.md   toolchain, commit, per-binary arch / signature / checksums
 #   SBOM.spdx.json    SPDX 2.3 bill of materials (Nocturne, JUCE, VST3 SDK)
 #   LICENSE, THIRD_PARTY_NOTICES.md
+#   licenses/fonts/<Family>/OFL.txt   one per embedded font family (assets/fonts/<Family>/),
+#                     also inside every zip; a family with font files but no OFL.txt is refused
 #   SHA256SUMS        checksums of every file above
 # Every bundle must be an arm64-only binary whose signature verifies (the build signs
 # ad-hoc). A bundle that does not verify is refused, since it may have changed after
@@ -28,7 +30,7 @@ while [ $# -gt 0 ]; do
     --out)     [ $# -ge 2 ] || die "--out needs a directory"; out="$2"; shift 2 ;;
     --version) [ $# -ge 2 ] || die "--version needs a value"; version="$2"; shift 2 ;;
     --resign-adhoc) resign=1; shift ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) die "unknown option '$1' (see --help)" ;;
   esac
 done
@@ -36,6 +38,22 @@ min_macos="$(sed -n 's/.*CMAKE_OSX_DEPLOYMENT_TARGET "\([0-9][0-9.]*\)".*/\1/p' 
 [ -n "$min_macos" ] || die "cannot read CMAKE_OSX_DEPLOYMENT_TARGET from CMakeLists.txt"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]] || die "bad version '$version'"
 for t in ditto lipo file codesign shasum plutil; do need "$t" "It ships with macOS / the Xcode command line tools."; done
+
+# Embedded fonts (OFL): every family folder must carry its licence, which ships with
+# the release. NOCTURNE_FONTS_DIR overrides the folder (tests only).
+fonts_dir="${NOCTURNE_FONTS_DIR:-assets/fonts}"
+font_lics=()   # paths relative to the package root: licenses/fonts/<Family>/OFL.txt
+if [ -d "$fonts_dir" ]; then
+  for fam in "$fonts_dir"/*/; do
+    [ -d "$fam" ] || continue
+    fam="$(basename "$fam")"
+    if [ -f "$fonts_dir/$fam/OFL.txt" ]; then
+      font_lics+=("licenses/fonts/$fam/OFL.txt")
+    elif compgen -G "$fonts_dir/$fam/*.[ot]tf" >/dev/null; then
+      die "font family $fam has font files but no OFL.txt in $fonts_dir/$fam"
+    fi
+  done
+fi
 
 if [ -z "$src" ]; then
   "$NOCTURNE_ROOT/scripts/build.sh" release
@@ -63,6 +81,7 @@ trap 'rm -rf "$work"' EXIT
 names=(); for f in "${formats[@]}"; do names+=("Nocturne-macOS-arm64-$f.zip"); done
 docs=(BUILD_REPORT.md SBOM.spdx.json LICENSE THIRD_PARTY_NOTICES.md)
 for n in "${names[@]}" "${docs[@]}" SHA256SUMS; do rm -f "$out/$n"; done
+rm -rf "${out:?}/licenses/fonts"
 
 readme() { # format bundle
   local dest   # literal ~ on purpose: these lines are shown to the user in README.txt
@@ -72,10 +91,13 @@ readme() { # format bundle
     AU)         dest='~/Library/Audio/Plug-Ins/Components' ;;
     Standalone) dest='~/Applications' ;;
   esac
+  local fontnote=""
+  [ ${#font_lics[@]} -eq 0 ] || fontnote="
+Embedded fonts are under the SIL Open Font License 1.1: licenses/fonts/."
   cat <<EOF
 Nocturne $version — $1 for macOS on Apple silicon (arm64)
 
-Contents: $2, this README, LICENSE (GNU AGPL v3) and THIRD_PARTY_NOTICES.md.
+Contents: $2, this README, LICENSE (GNU AGPL v3) and THIRD_PARTY_NOTICES.md.$fontnote
 Source code: https://github.com/RYUTAONO-lab0929/Nocturne
 
 SIGNING: this build is ad-hoc signed only. It is NOT signed with an Apple
@@ -126,11 +148,19 @@ for i in 0 1 2; do
   readme "$f" "$b" > "$top/README.txt"
   cp LICENSE "$top/LICENSE"
   cp THIRD_PARTY_NOTICES.md "$top/THIRD_PARTY_NOTICES.md"
+  for l in ${font_lics[@]+"${font_lics[@]}"}; do
+    fam="${l#licenses/fonts/}"; fam="${fam%/OFL.txt}"
+    mkdir -p "$top/${l%/OFL.txt}"; cp "$fonts_dir/$fam/OFL.txt" "$top/$l"
+  done
   # --norsrc: no AppleDouble (._*) files; bundle signatures live in the bundle itself.
   ditto -c -k --norsrc --keepParent "$top" "$out/${names[$i]}" || die "zip of $f failed"
   info "Packaged ${names[$i]}"
 done
 cp LICENSE THIRD_PARTY_NOTICES.md "$out/"
+for l in ${font_lics[@]+"${font_lics[@]}"}; do
+  fam="${l#licenses/fonts/}"; fam="${fam%/OFL.txt}"
+  mkdir -p "$out/${l%/OFL.txt}"; cp "$fonts_dir/$fam/OFL.txt" "$out/$l"
+done
 
 # 3. Provenance.
 commit="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
@@ -246,6 +276,6 @@ EOF
 plutil -convert xml1 -o /dev/null "$out/SBOM.spdx.json" || die "generated SBOM is not valid JSON"
 
 # 4. Checksums, then check the whole result.
-(cd "$out" && shasum -a 256 "${names[@]}" "${docs[@]}" > SHA256SUMS)
+(cd "$out" && shasum -a 256 "${names[@]}" "${docs[@]}" ${font_lics[@]+"${font_lics[@]}"} > SHA256SUMS)
 "$NOCTURNE_ROOT/scripts/verify_package.sh" "$out" || die "the package failed verification"
 info "Release files in $out (ad-hoc signed, not notarized)"

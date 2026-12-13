@@ -15,7 +15,7 @@ source "$ROOT/tests/scripts/fake_bundles.sh"   # make_bundle, make_artefacts
 pkg()    { "$ROOT/scripts/package.sh" --from "$1" --out "$2" >"$WORK/out" 2>&1; }
 verify() { "$ROOT/scripts/verify_package.sh" "$@" >"$WORK/out" 2>&1; }
 says()   { grep -q "$1" "$WORK/out"; }
-resum()  { (cd "$1" && shasum -a 256 Nocturne-macOS-arm64-{VST3,AU,Standalone}.zip BUILD_REPORT.md SBOM.spdx.json LICENSE THIRD_PARTY_NOTICES.md > SHA256SUMS); }
+resum()  { (cd "$1" && shasum -a 256 Nocturne-macOS-arm64-{VST3,AU,Standalone}.zip BUILD_REPORT.md SBOM.spdx.json LICENSE THIRD_PARTY_NOTICES.md $(find licenses -name OFL.txt 2>/dev/null | sort) > SHA256SUMS); }
 VER="$(sed -n 's/^project(Nocturne VERSION \([0-9][0-9.]*\).*/\1/p' "$ROOT/CMakeLists.txt")"
 # Rebuild one zip from a folder that is laid out like the real one: tamper with $T, then call rezip.
 unpack() { # dist format -> sets T to the extracted top folder
@@ -141,6 +141,33 @@ fresh "$V"; unpack "$V" Standalone; plutil -remove CFBundleIdentifier "$T/Noctur
 ok '! PATH="$PSHIM:$PATH" verify "$V" && says "FAIL: Standalone: has a bundle identifier"' "macOS 15 plutil behaviour: missing identifier still detected"
 fresh "$V"; unpack "$V" AU; plutil -remove CFBundleShortVersionString "$T/Nocturne.component/Contents/Info.plist"; codesign --force --sign - "$T/Nocturne.component" >/dev/null 2>&1; rezip "$V" AU
 ok '! PATH="$PSHIM:$PATH" verify "$V" && says "FAIL: AU: Info.plist has CFBundleShortVersionString"' "macOS 15 plutil behaviour: missing version still detected"
+
+# 8. Embedded OFL fonts (GUI, #50): each family's OFL.txt ships in the folder and in
+#    every zip. NOCTURNE_FONTS_DIR points both scripts at a fake fonts folder.
+FD="$WORK/fonts"; mkdir -p "$FD/Alpha" "$FD/Beta"
+for fam in Alpha Beta; do printf 'SIL Open Font License 1.1 (test copy for %s)\n' "$fam" > "$FD/$fam/OFL.txt"; echo ttf > "$FD/$fam/$fam-Regular.ttf"; done
+echo 'fonts readme' > "$FD/README.md"
+F="$WORK/d-fonts"
+ok 'NOCTURNE_FONTS_DIR="$FD" pkg "$FAKE" "$F"' "package with fonts succeeds (and verifies itself)"
+ok 'cmp -s "$F/licenses/fonts/Alpha/OFL.txt" "$FD/Alpha/OFL.txt" && cmp -s "$F/licenses/fonts/Beta/OFL.txt" "$FD/Beta/OFL.txt"' "dist carries both OFL.txt files"
+ok '[ "$(wc -l < "$F/SHA256SUMS" | tr -d " ")" = 9 ] && (cd "$F" && shasum -a 256 -c SHA256SUMS >/dev/null)' "SHA256SUMS also covers the 2 font licences"
+for fmt in VST3 AU Standalone; do
+  unpack "$F" "$fmt"
+  ok 'cmp -s "$T/licenses/fonts/Alpha/OFL.txt" "$FD/Alpha/OFL.txt" && cmp -s "$T/licenses/fonts/Beta/OFL.txt" "$FD/Beta/OFL.txt"' "$fmt zip carries both OFL.txt files"
+  ok 'grep -q "SIL Open Font License" "$T/README.txt"' "$fmt README names the font licence"
+done
+ok '! NOCTURNE_FONTS_DIR="$FD" verify "$GOOD" && says "FAIL: licenses/fonts/Alpha/OFL.txt present"' "package without the font licences fails once fonts exist"
+GOODF="$WORK/goodf"; cp -R "$F" "$GOODF"
+rm -rf "$V"; cp -R "$GOODF" "$V"; unpack "$V" AU; rm "$T/licenses/fonts/Beta/OFL.txt"; rezip "$V" AU
+ok '! NOCTURNE_FONTS_DIR="$FD" verify "$V" && says "FAIL: AU: licenses/fonts/Beta/OFL.txt included"' "zip without a font licence detected"
+rm -rf "$V"; cp -R "$GOODF" "$V"; echo changed > "$V/licenses/fonts/Alpha/OFL.txt"; resum "$V"
+ok '! NOCTURNE_FONTS_DIR="$FD" verify "$V" && says "FAIL: licenses/fonts/Alpha/OFL.txt present and equal"' "altered font licence detected"
+rm -rf "$V"; cp -R "$GOODF" "$V"; grep -v "Beta/OFL" "$GOODF/SHA256SUMS" > "$V/SHA256SUMS"
+ok '! NOCTURNE_FONTS_DIR="$FD" verify "$V" && says "FAIL: SHA256SUMS lists licenses/fonts/Beta/OFL.txt"' "font licence missing from SHA256SUMS detected"
+ok 'NOCTURNE_FONTS_DIR="$FD" verify "$GOODF"' "untampered font package still verifies"
+mkdir -p "$FD/Gamma"; echo ttf > "$FD/Gamma/Gamma-Regular.otf"
+ok '! NOCTURNE_FONTS_DIR="$FD" pkg "$FAKE" "$WORK/d-nolic" && says "font family Gamma has font files but no OFL.txt"' "font family without OFL.txt refused"
+ok '[ ! -e "$WORK/d-nolic/Nocturne-macOS-arm64-VST3.zip" ]' "refused font family writes no zip"
 
 echo "$checks checks, $fails failed"
 [ "$fails" -eq 0 ]

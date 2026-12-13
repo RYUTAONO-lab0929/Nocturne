@@ -11,7 +11,9 @@
 #   - each bundle has a valid Info.plist (executable name, package type BNDL/APPL,
 #     AudioComponents for the AU), its executable is arm64-only (lipo and file);
 #   - each bundle passes `codesign --verify --deep --strict`, its signature is ad-hoc
-#     with no team, and the README says so (ad-hoc, not notarized).
+#     with no team, and the README says so (ad-hoc, not notarized);
+#   - every embedded font family's OFL.txt (assets/fonts/<Family>/ in this checkout)
+#     ships unchanged as licenses/fonts/<Family>/OFL.txt in the folder and in each zip.
 # --extract-to lays the bundles out as <dir>/{VST3,AU,Standalone}/..., the layout
 # scripts/install.sh --from and tests/scripts/test_install.sh take.
 source "$(dirname "$0")/lib.sh"
@@ -20,7 +22,7 @@ dist=""; extract=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --extract-to) [ $# -ge 2 ] || die "--extract-to needs a directory"; extract="$2"; shift 2 ;;
-    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
     -*) die "unknown option '$1' (see --help)" ;;
     *) [ -z "$dist" ] || die "only one dist dir"; dist="$1"; shift ;;
   esac
@@ -42,13 +44,25 @@ bundles=(Nocturne.vst3 Nocturne.component Nocturne.app)
 types=(BNDL BNDL APPL)
 names=(); for f in "${formats[@]}"; do names+=("Nocturne-macOS-arm64-$f.zip"); done
 docs=(BUILD_REPORT.md SBOM.spdx.json LICENSE THIRD_PARTY_NOTICES.md)
+# Font licences the release must carry: one per family in this checkout's assets/fonts
+# (NOCTURNE_FONTS_DIR overrides it, tests only).
+fonts_dir="${NOCTURNE_FONTS_DIR:-$NOCTURNE_ROOT/assets/fonts}"
+font_lics=()
+for l in "$fonts_dir"/*/OFL.txt; do
+  [ -f "$l" ] || continue
+  fam="$(basename "$(dirname "$l")")"; font_lics+=("licenses/fonts/$fam/OFL.txt")
+done
 
 # 1. Checksums.
 for n in "${names[@]}" "${docs[@]}" SHA256SUMS; do
   check '[ -f "$dist/$n" ]' "$n present"
 done
+for l in ${font_lics[@]+"${font_lics[@]}"}; do
+  fam="${l#licenses/fonts/}"; fam="${fam%/OFL.txt}"
+  check 'cmp -s "$dist/$l" "$fonts_dir/$fam/OFL.txt"' "$l present and equal to the font's OFL.txt"
+done
 if [ -f "$dist/SHA256SUMS" ]; then
-  for n in "${names[@]}" "${docs[@]}"; do
+  for n in "${names[@]}" "${docs[@]}" ${font_lics[@]+"${font_lics[@]}"}; do
     check 'awk "{print \$2}" "$dist/SHA256SUMS" | sed "s/^\*//" | grep -xF "$n" >/dev/null' "SHA256SUMS lists $n"
   done
   check '(cd "$dist" && shasum -a 256 -c SHA256SUMS >/dev/null 2>&1)' "all SHA256SUMS checksums match"
@@ -86,6 +100,10 @@ for i in 0 1 2; do
   for d in README.txt LICENSE THIRD_PARTY_NOTICES.md; do check '[ -f "$t/$d" ]' "$f: $d included"; done
   check 'grep -q "ad-hoc signed only" "$t/README.txt" && grep -q "NOT notarized" "$t/README.txt"' "$f: README says ad-hoc signed and not notarized"
   check 'cmp -s "$t/LICENSE" "$dist/LICENSE"' "$f: LICENSE matches the release LICENSE"
+  for l in ${font_lics[@]+"${font_lics[@]}"}; do
+    check 'cmp -s "$t/$l" "$dist/$l"' "$f: $l included"
+  done
+  [ ${#font_lics[@]} -eq 0 ] || check 'grep -q "SIL Open Font License" "$t/README.txt"' "$f: README names the font licence"
   pl="$bd/Contents/Info.plist"; exe="$bd/Contents/MacOS/Nocturne"
   check 'plutil -lint -s "$pl" 2>/dev/null' "$f: Info.plist is valid"
   check 'v="$(pval CFBundleExecutable "$pl")" && [ "$v" = Nocturne ] && [ -f "$exe" ] && [ -x "$exe" ]' "$f: executable Contents/MacOS/Nocturne"
