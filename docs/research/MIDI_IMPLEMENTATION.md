@@ -142,6 +142,8 @@ Manufacturer ID 0x01 (DSI), device 0x2D. Device inquiry reply family 0x2D/0x01. 
 - Enable: Global MIDI Channel → `mpe`. Six voices map to MIDI channels 2-7, Lower Zone. Receive only (keyboard does not send MPE).
 - Globals Page 3 (hold Bank + press Globals): button 0 master PB range 1-96 st (default 2; overrides program PB range while MPE on); button 1 per-voice PB range 1-96 st (default 48); button 2 Y-axis (CC74) destination: LPF cutoff / PW1 / PW2 / PW all; button 3 Y-axis mode uni (adds 0..127) or bi (±63 around 64); button 4 = Vintage mode (not MPE).
 - Per-note pressure (Z) routing: not described — UNVERIFIED (ADD p.2 mentions "volume swells" generally).
+- Voices 1-6 respond to the bend of channels 2-7 respectively (ADD p.3) — DOCUMENTED. Not described: the MPE Configuration Message (RPN 6), RPN 0 on member channels, notes on the master channel — UNVERIFIED.
+- Nocturne's implementation and its INFERRED choices (#58): `src/midi/Mpe.h`, the user manual's MPE section and FEATURE_PARITY.md.
 
 ## 10. Nocturne mapping guidance (INFERRED)
 

@@ -41,7 +41,10 @@ MATRIX = ROOT / "docs" / "specs" / "PARAMETER_MATRIX.csv"
 MAPPING = ROOT / "docs" / "specs" / "PARAMETER_MAPPING.md"
 PROCESSOR = ROOT / "src" / "plugin" / "PluginProcessor.cpp"
 # The text format of each state element's data, where its keys are defined.
-STATE_KEY_SOURCES = {"SEQUENCE": ROOT / "src" / "state" / "SequenceFormat.h"}
+STATE_KEY_SOURCES = {
+    "SEQUENCE": ROOT / "src" / "state" / "SequenceFormat.h",
+    "MPE": ROOT / "src" / "midi" / "Mpe.h",  # the MPE settings' attributes (#58)
+}
 STATE_DATA_SECTION = "## State data (not parameters)"
 # Matrix rows that are program data stored outside the APVTS: matrix ID ->
 # (state element, key in its data). Listed here and in PARAMETER_MAPPING.md;
@@ -50,6 +53,12 @@ STATE_DATA = {
     "seq_length": ("SEQUENCE", "seq_length"),
     "seq_step_notes": ("SEQUENCE", "seq_step"),
     "seq_step_vel": ("SEQUENCE", "seq_step"),
+    # MPE (#58): global settings saved with the session, not parameters.
+    "g_mpe_enable": ("MPE", "on"),
+    "g_mpe_master_pb": ("MPE", "master_bend_range"),
+    "g_mpe_voice_pb": ("MPE", "note_bend_range"),
+    "g_mpe_y_dest": ("MPE", "y_axis"),
+    "g_mpe_y_mode": ("MPE", "y_mode"),
 }
 
 COLUMNS = 23
@@ -254,6 +263,7 @@ def fields():
 
 def test_state_fields_read_the_real_files(fields):
     assert {("SEQUENCE", "seq_length"), ("SEQUENCE", "seq_step")} <= fields, fields
+    assert {("MPE", "on"), ("MPE", "note_bend_range"), ("MPE", "y_mode")} <= fields, fields
 
 
 def test_matrix_covers_every_plugin_parameter(ids, alias, state, fields):

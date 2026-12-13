@@ -99,6 +99,11 @@ Some matrix rows are program data stored in the plug-in state outside the APVTS 
 - `seq_length`⇒`SEQUENCE.seq_length` — the sequence length ([SEQUENCER.md](SEQUENCER.md), `src/state/SequenceFormat.h`)
 - `seq_step_notes`⇒`SEQUENCE.seq_step` — the step notes
 - `seq_step_vel`⇒`SEQUENCE.seq_step` — the step velocities
+- `g_mpe_enable`⇒`MPE.on` — MPE on/off, the hardware's MIDI Channel = mpe (ADD p.2; #58, `src/midi/Mpe.h`). The MPE settings are global on the hardware, so they live in the session state only, not in presets
+- `g_mpe_master_pb`⇒`MPE.master_bend_range` — master channel bend range 1–96, default 2 (ADD p.3)
+- `g_mpe_voice_pb`⇒`MPE.note_bend_range` — per-note bend range 1–96, default 48 (ADD p.3)
+- `g_mpe_y_dest`⇒`MPE.y_axis` — Y axis (CC 74) destination `lpf` / `pw1` / `pw2` / `pwa` (ADD p.4)
+- `g_mpe_y_mode`⇒`MPE.y_mode` — Y axis mode `uni` / `bi` (ADD p.4)
 
 ## Not yet mapped
-BPM / tap tempo, program volume, master tune / transpose, alternative tunings, MPE and pedal parameters — added with their features.
+BPM / tap tempo, program volume, master tune / transpose, alternative tunings and pedal parameters — added with their features.

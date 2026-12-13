@@ -140,6 +140,39 @@ juce::PopupMenu NocturneEditor::createBackgroundMenu() const
         sizes.addItem (firstScaleItem + k++, juce::String (juce::roundToInt (preset * 100.0f)) + " %", true,
                        std::abs (preset - scale) < 0.001f);
     menu.addSubMenu ("Size", sizes);
+
+    // MPE (#58): the hardware's MIDI Channel = mpe and Globals page 3 (ADD p.2-4).
+    const auto mpe = processor.getMpeConfig();
+    juce::PopupMenu mpeMenu;
+    mpeMenu.addItem (mpeOnItem, "MPE On (lower zone, channels 2-7)", true, mpe.on);
+    mpeMenu.addSeparator();
+    auto ranges = [] (int first, int current) {
+        juce::PopupMenu m;
+        bool listed = false;
+        for (int r : mpeMenuRanges)
+        {
+            if (! listed && current < r)
+            {
+                m.addItem (first + current, juce::String (current) + " semitones", true, true);
+                listed = true;
+            }
+            listed = listed || r == current;
+            m.addItem (first + r, juce::String (r) + (r == 1 ? " semitone" : " semitones"), true, r == current);
+        }
+        return m;
+    };
+    mpeMenu.addSubMenu ("Master Bend Range", ranges (firstMpeMasterRangeItem, mpe.masterBendRange));
+    mpeMenu.addSubMenu ("Per-Note Bend Range", ranges (firstMpeNoteRangeItem, mpe.noteBendRange));
+    juce::PopupMenu yDest;
+    const char* yNames[] = { "LPF Cutoff", "Pulse Width 1", "Pulse Width 2", "Pulse Width 1+2" };
+    for (int d = 0; d < 4; ++d)
+        yDest.addItem (firstMpeYDestItem + d, yNames[d], true, mpe.yDest == d);
+    mpeMenu.addSubMenu ("Y Axis (CC 74) Destination", yDest);
+    juce::PopupMenu yMode;
+    yMode.addItem (mpeYUniItem, "Unipolar (adds 0 to 127)", true, ! mpe.yBipolar);
+    yMode.addItem (mpeYBiItem, "Bipolar (64 = no change)", true, mpe.yBipolar);
+    mpeMenu.addSubMenu ("Y Axis Mode", yMode);
+    menu.addSubMenu ("MPE", mpeMenu);
     return menu;
 }
 
@@ -152,6 +185,24 @@ void NocturneEditor::handleBackgroundMenu (int result)
         processor.redoParameterChange();
     else if (result >= firstScaleItem && result < firstScaleItem + numPresets)
         setScale (metrics::editorScalePresets[result - firstScaleItem]);
+    else
+    {
+        auto mpe = processor.getMpeConfig();
+        using C = midi::MpeConfig;
+        if (result == mpeOnItem)
+            mpe.on = ! mpe.on;
+        else if (result >= firstMpeYDestItem && result <= (int) firstMpeYDestItem + (int) C::yPwAll)
+            mpe.yDest = result - firstMpeYDestItem;
+        else if (result == mpeYUniItem || result == mpeYBiItem)
+            mpe.yBipolar = result == mpeYBiItem;
+        else if (result > firstMpeMasterRangeItem && result <= firstMpeMasterRangeItem + C::kMaxRange)
+            mpe.masterBendRange = result - firstMpeMasterRangeItem;
+        else if (result > firstMpeNoteRangeItem && result <= firstMpeNoteRangeItem + C::kMaxRange)
+            mpe.noteBendRange = result - firstMpeNoteRangeItem;
+        else
+            return;
+        processor.setMpeConfig (mpe);
+    }
 }
 
 void NocturneEditor::refresh()
