@@ -141,7 +141,7 @@ TEST_CASE ("Preset library: nested banks, sorted, bad files reported and skipped
 
     CHECK (hasIssue (lib, ext ("corrupt"), "not a Nocturne preset"));
     CHECK (hasIssue (lib, ext ("future"), "newer Nocturne"));
-    CHECK (hasIssue (lib, ext ("huge"), "file too large"));
+    CHECK (hasIssue (lib, ext ("huge"), "the limit is 64 KiB")); // refused before it is read
     CHECK (hasIssue (lib, ext ("empty"), "empty file"));
     CHECK (hasIssue (lib, ext ("badvalue"), "bad value"));
     CHECK (hasIssue (lib, ext ("badname"), "bad name"));
