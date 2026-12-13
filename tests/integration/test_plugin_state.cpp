@@ -347,6 +347,49 @@ TEST_CASE ("Plug-in scales the pitch wheel by Pitch Wheel Range and routes chann
     CHECK (full / none == Catch::Approx (2.0).epsilon (0.02));
 }
 
+TEST_CASE ("Plug-in: Reset All Controllers and prepareToPlay clear the held pressure (#173)", "[plugin][state][aftertouch]")
+{
+    JuceSession session;
+    NocturneProcessor p;
+    p.prepareToPlay (48000.0, 256);
+    juce::AudioBuffer<float> buf (2, 256);
+    auto block = [&] (juce::MidiBuffer midi) {
+        buf.clear();
+        p.processBlock (buf, midi);
+    };
+    auto press = [&] {
+        juce::MidiBuffer m;
+        m.addEvent (juce::MidiMessage::controllerEvent (1, 1, 127), 0);
+        m.addEvent (juce::MidiMessage::channelPressureChange (1, 127), 1);
+        block (m);
+        REQUIRE (p.getEngine().getModWheel() == 1.0f);
+        REQUIRE (p.getEngine().getPressure() == 1.0f);
+    };
+
+    // CC 121 (INFERRED): pressure and mod wheel back to 0.
+    press();
+    juce::MidiBuffer reset;
+    reset.addEvent (juce::MidiMessage::controllerEvent (1, 121, 0), 0);
+    block (reset);
+    CHECK (p.getEngine().getModWheel() == 0.0f);
+    CHECK (p.getEngine().getPressure() == 0.0f);
+
+    // The host stops with pressure held and prepares again: the pressure is
+    // gone, the mod wheel stays where it was left.
+    press();
+    p.prepareToPlay (48000.0, 256);
+    CHECK (p.getEngine().getPressure() == 0.0f);
+    CHECK (p.getEngine().getModWheel() == 1.0f);
+
+    // All Sound Off (CC 120) clears it too.
+    press();
+    juce::MidiBuffer off;
+    off.addEvent (juce::MidiMessage::allSoundOff (1), 0);
+    block (off);
+    CHECK (p.getEngine().getPressure() == 0.0f);
+    CHECK (p.getEngine().getModWheel() == 1.0f);
+}
+
 TEST_CASE ("Plug-in passes glide on, rate and mode to the engine (default off)", "[plugin][state][glide]")
 {
     // NOC-VOICE-003: glide_on / glide_rate / glide_mode -> SynthParams::glide.

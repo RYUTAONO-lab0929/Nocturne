@@ -36,6 +36,10 @@ public:
         // Until a host position arrives, the synced LFO runs on its own 120 BPM clock.
         transportPpq = 0.0;
         transportRate = 120.0 / (60.0 * sr);
+        // A held pressure does not survive prepare (#173, INFERRED): the host may
+        // have stopped with a key pressed and the release never arrives, so the
+        // next session starts with none. The mod wheel stays where it was left.
+        clearPressure();
         lfoDepth.reset (sr, 0.005 / 4.6, lfoDepthTarget());
         atEffect.reset (sr, 0.005 / 4.6, atEffectTarget());
         panWidth.reset (sr, 0.005 / 4.6, panTarget());
@@ -208,6 +212,20 @@ public:
         atEffect.setTarget (atEffectTarget());
     }
 
+    /** Reset All Controllers (CC 121, received per OM p.74; what it resets is
+        INFERRED, #173): pressure and mod wheel to 0. Voices may be sounding, so
+        their effects glide out over ~5 ms like any pressure or wheel change. */
+    void resetControllers() noexcept
+    {
+        modWheel = 0.0f;
+        clearPressure();
+        lfoDepth.setTarget (lfoDepthTarget());
+        atEffect.setTarget (atEffectTarget());
+    }
+
+    float getModWheel() const noexcept { return modWheel; }
+    float getPressure() const noexcept { return pressureRaw; } // as received, before the curve
+
     void setSustain (bool down) noexcept
     {
         sustainDown = down;
@@ -237,6 +255,13 @@ public:
         sustained.fill (false);
         for (auto& v : voices)
             v.reset();
+        // No key is held after All Sound Off, so no pressure either (#173,
+        // INFERRED). The voices were just silenced, so the aftertouch effects
+        // snap to their new targets: nothing sounds to jump, and the next note
+        // starts exactly as without pressure. The mod wheel stays.
+        clearPressure();
+        lfoDepth.snap (lfoDepthTarget());
+        atEffect.snap (atEffectTarget());
     }
 
     /** Lowest note whose gate is on (key held, or kept by the sustain pedal),
@@ -545,6 +570,7 @@ private:
     Smoother atEffect;
     float pressureRaw = 0.0f;    // channel pressure as received, 0..1
     float pressureTarget = 0.0f; // through the aftertouch curve
+    void clearPressure() noexcept { pressureRaw = pressureTarget = 0.0f; }
     std::array<Voice, kNumVoices> voices;
     std::array<bool, kNumVoices> sustained {};
     SynthParams params;

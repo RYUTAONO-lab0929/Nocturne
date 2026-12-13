@@ -57,6 +57,8 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m) noexcept
         pitchWheel = static_cast<float> ((m.getPitchWheelValue() - 8192) / 8192.0);
         pitchBendSemis = pitchWheel * snapshot.pitchBendRange();
     }
+    else if (m.isResetAllControllers()) // CC 121 (OM p.74): pressure and mod wheel to 0 (INFERRED, #173)
+        engine.resetControllers();
     else if (m.isController() && m.getControllerNumber() == 1) // mod wheel -> LFO depth (OM p.58)
         engine.setModWheel (static_cast<float> (m.getControllerValue()) / 127.0f);
     else if (m.isChannelPressure()) // aftertouch (OM p.59-61)
