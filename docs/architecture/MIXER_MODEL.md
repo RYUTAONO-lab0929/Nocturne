@@ -96,7 +96,7 @@ Running it inside the 2x path is 24–30 dB cleaner. This is tested: inside < be
 
 Changed (`tests/unit/test_headroom.cpp`, Master 1, six voices):
 - reference chord: 1.06 → 0.92;
-- pulse low voicing: 1.71 (+4.6 dBFS) → 1.15 (+1.2);
+- pulse low voicing: 1.71 (+4.6 dBFS) → 1.15 (+1.2); since the in-phase pulse (#140) 1.27 (+2.1, HEADROOM.md, #145);
 - HPF-resonance cluster: 5.12 (+14.2) → 4.28 (+12.6).
 
 The resonant cases are mostly made by the filters after the mixer, so the mixer cannot bound them. They stay open in `HEADROOM.md`.

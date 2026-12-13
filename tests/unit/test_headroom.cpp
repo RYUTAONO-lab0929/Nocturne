@@ -98,8 +98,13 @@ TEST_CASE ("Headroom: known engine-output cases above full scale stay as documen
     CAPTURE (pulse, hpf);
     // The mixer's summing stage (NOC-DSP-MIX-001 part 2) lowered both: pulse
     // 1.71 -> 1.15, HPF 5.12 -> 4.28 (docs/architecture/MIXER_MODEL.md).
-    CHECK (pulse > 1.0); // simulated 1.15 (+1.2 dBFS)
-    CHECK (pulse < 1.3);
+    // The in-phase pulse of the Shape morph (#140, NOC-DSP-OSC-005) then
+    // raised the pulse voicing: 1.146 -> 1.270 in this 10 s window (bisected,
+    // #145); about +0.09 on average over twelve 10 s windows. The range is the
+    // record +-10 %. It is not a revert detector: the pre-#140 waveform also
+    // peaks above 1.15 in other windows (up to 1.19).
+    CHECK (pulse > 1.15); // simulated 1.270 (+2.1 dBFS)
+    CHECK (pulse < 1.40);
     CHECK (hpf > 3.8); // simulated 4.28 (+12.6 dBFS)
     CHECK (hpf < 4.8);
 }
