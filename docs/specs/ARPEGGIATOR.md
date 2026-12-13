@@ -27,6 +27,8 @@ Appended at the end of the schema; off by default, so every older session and pr
 
 Every rule below is a Nocturne decision (INFERRED) unless marked; the open questions are U-ARP-1 … U-ARP-3 in [UNKNOWN_PARAMETERS.md](../research/UNKNOWN_PARAMETERS.md).
 
+**Step sequencer.** Keys reach the arpeggiator after the step sequencer ([SEQUENCER.md](SEQUENCER.md)); while the sequencer plays or records the arpeggiator acts as off (they exclude each other, OM p.38, p.41; U-SEQ-4).
+
 **Note path.** Every key, sustain-pedal, All Notes Off, All Sound Off and Reset All Controllers message goes through the arpeggiator. Off, it passes keys straight on; on, it plays the notes. Its notes call the engine's own `noteOn` / `noteOff` — the path played notes take — so unison, chord memory, glide, velocity curve, key reset of the LFO and voice allocation all apply to them unchanged. The plug-in test checks that an arpeggio sounds sample for sample like the same notes played in.
 
 **Pattern.** One pass of the pattern lists the keys ascending (Up, Down, Up+Down, Random) or in played order (Assign), one octave after another (`n`, then `n + 12`, …); notes moved above 127 are left out.

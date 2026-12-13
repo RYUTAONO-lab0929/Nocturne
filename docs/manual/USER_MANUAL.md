@@ -629,6 +629,38 @@ A stereo distortion followed by two effect slots in series [OM p.28-33, p.48]. S
 - **B Param 2** (`fx_b_param2`) — "Effect B Param 2". As A Param 2, for slot B.
 - **B Sync** (`fx_b_sync`) — "Effect B Clock Sync". As A Sync, for slot B.
 
+### Sequencer
+
+A 64-step polyphonic step sequencer [OM p.42-46]: each step holds up to six notes
+with their velocities, a rest or a tie. The sequence is part of the program: it is
+saved with your session and with preset files. It plays at the arpeggiator's tempo
+and Value. Rules Nocturne uses where the hardware's documents are silent are INFERRED
+and listed in [SEQUENCER.md](../specs/SEQUENCER.md).
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| Play | `seq_on` | Off / On | Off | Yes | NRPN 168 |
+| Record | `seq_record` | Off / On | Off | No | — |
+| Rest/Tie | `seq_rest_tie` | Off / On | Off | No | — |
+| Back | `seq_step_back` | Off / On | Off | No | — |
+
+- **Play** (`seq_on`) — "Sequencer Play". Plays the sequence in a loop, one step per
+  Value (Quarter = one beat); each step sounds for half its length unless the next
+  step is a tie. When the host plays, the steps sit on its bar grid; when it is
+  stopped, the sequence starts with step 1 at once and keeps running at the last
+  tempo. While Play or Record is on, the arpeggiator is off and keys play normally.
+- **Record** (`seq_record`) — "Sequencer Record". With Play off, step entry: hold one
+  or more keys (up to six) and let go of all of them to enter them as the next step.
+  The first entry replaces the old sequence; the sequence ends at the last step
+  entered. With Play on, a key transposes the playing sequence relative to middle C
+  (C4) from its next step, and is not itself played [OM p.44]. With **Unison** on,
+  keys transpose a playing sequence without Record. Details INFERRED (U-SEQ-2, U-SEQ-3).
+- **Rest/Tie** (`seq_rest_tie`) — "Sequencer Rest/Tie". Each click is one press:
+  with no key held it enters a rest; with keys held it enters them and then a tie,
+  which holds them over one more step [OM p.43]. Not saved: it always loads off.
+- **Back** (`seq_step_back`) — "Sequencer Step Back". Each click erases the last step
+  entered; the sequence then ends there [OM p.43]. Not saved: it always loads off.
+
 ### Globals
 
 Settings that are global on the hardware [OM p.13-17, p.59; ADD p.5]. In Nocturne
@@ -781,7 +813,7 @@ preset:
 
 Not implemented yet (planned, no issue yet; see [FEATURE_PARITY.md](../specs/FEATURE_PARITY.md)):
 master tune and transpose, the 16 alternative tunings, program volume, and an
-internal BPM with tap tempo (the arpeggiator follows the host tempo; planned with the sequencer, #49).
+internal BPM with tap tempo (the arpeggiator and the sequencer follow the host tempo).
 MIDI channel, local control, pot modes, pedal settings, calibration and other
 hardware-only globals are out of scope for a plug-in; the host handles MIDI routing.
 
@@ -796,14 +828,14 @@ hardware-only globals are out of scope for a plug-in; the host handles MIDI rout
 | CC 1 (mod wheel) | adds LFO depth on top of Initial Amt [OM p.58] |
 | Channel pressure | aftertouch, through the AT Curve and the Aftertouch section |
 | CC 64 (sustain) | holds released notes while down (≥ 64); with the arpeggiator on, keeps released keys in the pattern |
-| CC 120 (All Sound Off) | silences every voice at once, clears held pressure and stops the arpeggiator (held and latched keys are cleared) |
-| CC 123 (All Notes Off) | releases every note (release stages play out) and stops the arpeggiator (held and latched keys are cleared) |
+| CC 120 (All Sound Off) | silences every voice at once, clears held pressure and stops the arpeggiator (held and latched keys are cleared); the sequencer's notes end, playback goes on |
+| CC 123 (All Notes Off) | releases every note (release stages play out) and stops the arpeggiator (held and latched keys are cleared); the sequencer's notes end, playback goes on |
 | CC 121 (Reset All Controllers) | mod wheel and pressure to 0 (5 ms glide), pitch bend centred, sustain released, and the channel's NRPN selection cleared (what it resets is INFERRED) |
 | Parameter CCs (37 numbers between CC 5 and CC 109) | move the control listed with that CC in the "HW CC / NRPN" column |
 | NRPN (CC 99 / 98 number, CC 6 / 38 value) | move the control listed with that NRPN number |
 | CC 96 / 97 (data increment / decrement) | step the selected NRPN's control by one |
 
-Tempo and bar position come from the host transport (the hardware uses MIDI clock); the arpeggiator follows them.
+Tempo and bar position come from the host transport (the hardware uses MIDI clock); the arpeggiator and the sequencer follow them.
 
 **Parameter CCs and NRPNs** ([#57](https://github.com/RYUTAONO-lab0929/Nocturne/issues/57);
 the full table is in `src/midi/MidiParamMap.h`):
@@ -822,7 +854,7 @@ the full table is in `src/midi/MidiParamMap.h`):
   control, clamped to its range: Bend Range takes 0–24 but stops at 12, the effect
   types take the full lists (0–9 and 0–13), Vel / AT Curve take 0–7, Unison Mode 0–6
   (6 = Chord). NRPN 127/127, an RPN, or CC 121 clears the selection. NRPNs for
-  features Nocturne does not have (BPM, sequencer, MIDI clock and port
+  features Nocturne does not have (BPM, sequence length and step data, Seq Mode / Play Mode, MIDI clock and port
   settings, tunings) are ignored. Some value orders are not documented by the
   hardware (LFO shape, effect type, Stereo/Mono: UNVERIFIED).
 - **Timing.** The sound follows a received value at once, at the MIDI event's sample
@@ -861,10 +893,12 @@ The hardware's complete MIDI implementation is summarised in
   the globals, the chord and Master Volume. Sessions carry a format version and are
   migrated when the format changes; a damaged or unexpected value falls back to its
   default or is clamped, so a project always opens
-  ([STATE_FORMAT.md](../specs/STATE_FORMAT.md)). Chord Learn is always loaded off.
+  ([STATE_FORMAT.md](../specs/STATE_FORMAT.md)). Chord Learn and the sequencer's Record,
+  Rest/Tie and Back are always loaded off. The step sequence is saved too; projects saved
+  before it existed open with the sequencer off and empty.
 - **Host programs.** The host's program list shows a single program, "Init".
 - **Preset files.** Nocturne has a strict, versioned text preset format
-  (`NOCTURNE-PRESET 2`, one `id value` line per parameter), validated before anything
+  (`NOCTURNE-PRESET 3`, one `id value` line per parameter, then the step sequence), validated before anything
   is applied. There is no way to browse, load or save preset files from the editor
   yet: the **preset browser** is planned in
   [#55](https://github.com/RYUTAONO-lab0929/Nocturne/issues/55), and the library of
@@ -882,10 +916,11 @@ The hardware's complete MIDI implementation is summarised in
   [UNKNOWN_PARAMETERS.md](../research/UNKNOWN_PARAMETERS.md).
 - **Filter order.** Nocturne puts the HP filter before the LP filter (hypothesis H1);
   the hardware order is UNVERIFIED (U-FLT-5).
-- **Arpeggiator.** It follows the host's tempo and transport; there is no internal
-  BPM, tap tempo or Arp Beat Sync yet, and its notes are not sent to MIDI out.
-- **Not implemented yet:** step sequencer ([#49](https://github.com/RYUTAONO-lab0929/Nocturne/issues/49)),
-  preset browser ([#55](https://github.com/RYUTAONO-lab0929/Nocturne/issues/55)),
+- **Arpeggiator and sequencer.** They follow the host's tempo and transport; there is
+  no internal BPM, tap tempo or Arp Beat Sync yet, and their notes are not sent to MIDI
+  out. The sequencer has no per-step gate, swing amount or Seq Mode / Play Mode
+  settings (U-SEQ-1, U-SEQ-5); sequence step NRPNs are not received yet.
+- **Not implemented yet:** preset browser ([#55](https://github.com/RYUTAONO-lab0929/Nocturne/issues/55)),
   factory presets (#60), MIDI learn ([#56](https://github.com/RYUTAONO-lab0929/Nocturne/issues/56)),
   CC/NRPN transmit (receive is done, [#57](https://github.com/RYUTAONO-lab0929/Nocturne/issues/57)),
   MPE ([#58](https://github.com/RYUTAONO-lab0929/Nocturne/issues/58)), program volume,
