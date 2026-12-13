@@ -106,6 +106,8 @@ inline constexpr const char* atLfoAmt = "at_dest_lfo_amt";
 inline constexpr const char* glideOn = "glide_on";
 inline constexpr const char* glideRate = "glide_rate";
 inline constexpr const char* glideMode = "glide_mode";
+// NOC-STEREO-001 (#35): Pan Spread (OM p.59), appended
+inline constexpr const char* panSpread = "pan_spread";
 } // namespace pid
 
 namespace state
@@ -233,6 +235,7 @@ inline constexpr ParamSpec kParams[] = {
     { pid::glideOn, "Glide", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (glideOn) },
     { pid::glideRate, "Glide Rate", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (glideRate) },
     { pid::glideMode, "Glide Mode", 0, 3, Kind::choice, detail::kGlideModes, NOCTURNE_FIELD (glideMode) },
+    { pid::panSpread, "Pan Spread", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (panSpread) },
 };
 #undef NOCTURNE_FIELD
 

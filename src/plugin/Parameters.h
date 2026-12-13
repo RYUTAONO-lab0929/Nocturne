@@ -46,6 +46,6 @@ private:
     std::atomic<float> *hpfEnvAmt, *hpfKey, *hpfVel;
     std::atomic<float>* dist;
     std::atomic<float> *pbRange, *atAmt, *atF1, *atF2, *atLp, *atHp, *atAmpD, *atLfo;
-    std::atomic<float> *glOn, *glRate, *glMode;
+    std::atomic<float> *glOn, *glRate, *glMode, *pan;
 };
 } // namespace nocturne

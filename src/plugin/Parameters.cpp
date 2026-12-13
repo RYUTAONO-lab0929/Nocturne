@@ -86,7 +86,8 @@ ParameterSnapshot::ParameterSnapshot (juce::AudioProcessorValueTreeState& s)
       pbRange (raw (s, pid::pbendRange)), atAmt (raw (s, pid::atAmount)), atF1 (raw (s, pid::atFreq1)),
       atF2 (raw (s, pid::atFreq2)), atLp (raw (s, pid::atLpf)), atHp (raw (s, pid::atHpf)), atAmpD (raw (s, pid::atAmp)),
       atLfo (raw (s, pid::atLfoAmt)),
-      glOn (raw (s, pid::glideOn)), glRate (raw (s, pid::glideRate)), glMode (raw (s, pid::glideMode))
+      glOn (raw (s, pid::glideOn)), glRate (raw (s, pid::glideRate)), glMode (raw (s, pid::glideMode)),
+      pan (raw (s, pid::panSpread))
 {
 }
 
@@ -149,6 +150,7 @@ dsp::SynthParams ParameterSnapshot::read (float pitchBendSemis) const noexcept
     h.glideOn = on (glOn);
     h.glideRate = glRate->load();
     h.glideMode = glMode->load();
+    h.panSpread = pan->load();
     return hw::toSynthParams (h, pitchBendSemis);
 }
 

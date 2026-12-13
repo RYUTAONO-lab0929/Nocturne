@@ -1,5 +1,6 @@
 // Integration tests: the plug-in's output stage is its last block, after the
 // effects, on stereo and mono buses (NOC-DSP-VCA-001 part 2, HEADROOM.md).
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -152,4 +153,35 @@ TEST_CASE ("Plug-in output stage runs after the effects, stereo and mono", "[plu
             CHECK (same);
         }
     }
+}
+
+TEST_CASE ("Plug-in Pan Spread places voices in the stereo output; one channel stays mono", "[plugin][output][pan]")
+{
+    // NOC-STEREO-001: one note (voice 0) at full spread is left only; distortion
+    // and effects off, Master Volume low (under the output stage's knee).
+    JuceSession session;
+    NocturneProcessor p;
+    setParam (p, pid::masterVolume, 0.3f);
+    setParam (p, pid::panSpread, 127.0f);
+    const auto out = renderHeld (p, 2, { 57 }, 1);
+    const float leftPeak = peakAfterOnset (out, 0), rightPeak = peakAfterOnset (out, 1);
+    CAPTURE (leftPeak, rightPeak);
+    CHECK (leftPeak > 0.01f);
+    CHECK (rightPeak == 0.0f);
+
+    // Spread 0: both channels carry the same mono sum.
+    NocturneProcessor centred;
+    setParam (centred, pid::masterVolume, 0.3f);
+    const auto c = renderHeld (centred, 2, { 57 }, 1);
+    for (int i = 0; i < c.getNumSamples(); ++i)
+        REQUIRE (c.getSample (0, i) == c.getSample (1, i));
+    CHECK (peakAfterOnset (c, 0) == Catch::Approx (leftPeak).epsilon (1e-5)); // near side stays at unity
+
+    // One output channel: spread is ignored, the mono sum is unchanged.
+    NocturneProcessor mono;
+    setParam (mono, pid::masterVolume, 0.3f);
+    setParam (mono, pid::panSpread, 127.0f);
+    const auto m = renderHeld (mono, 1, { 57 }, 1);
+    for (int i = 0; i < m.getNumSamples(); ++i)
+        REQUIRE (m.getSample (0, i) == c.getSample (0, i));
 }

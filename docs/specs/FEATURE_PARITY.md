@@ -40,7 +40,7 @@ Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFER
 | Key assign modes (6) | D (OM p.52, p.59) | P1 | NOT_STARTED | Unison only |
 | Slop (osc drift) | D (OM p.20) | P0 | NOT_STARTED | Model M1/M2 (I) |
 | Vintage mode (per-voice variation) | D (ADD p.5) | P1 | NOT_STARTED | Model M3/M4 (I) |
-| Pan spread per voice | D (OM p.59) | P1 | NOT_STARTED | |
+| Pan spread per voice | D (OM p.59) | P1 | DONE_BASELINE | notes alternate left/right (each note that starts an idle voice takes the next side; a sounding voice keeps its side); balance law (near side unity, far side 1 − spread), so a channel's worst-case peak is no higher than the mono sum's; linear knob, 5 ms glide; 0 or a one-channel output keeps the mono sum bit-exact; law, width and side order INFERRED (U-OUT-1) (#35) |
 | Program volume | D (OM p.47) | P0 | NOT_STARTED | |
 | Stereo analog distortion | D (OM p.48) | P1 | DONE_BASELINE | Baseline design in `docs/architecture/DISTORTION.md`: tanh curve at 4x with ADAA, bit-exact at 0. Curve, drive range and tone INFERRED (U-DIST-1) |
 | FX A/B series, 13 types, mix, 2 params | D (OM p.28-33) | P1 | PARTIAL | Framework and plug-in parameters done (docs/specs/EFFECTS.md); algorithms: 13 of 13 (BBD, digital delay, chorus, phasers 1/2/3, ring mod with low-note tracking, flangers 1/2; hall, room, plate and spring reverbs) — behaviour and ranges INFERRED (U-FX-1..5); FL1/FL2 params U |

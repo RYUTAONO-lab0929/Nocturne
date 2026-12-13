@@ -37,10 +37,13 @@ public:
         transportRate = 120.0 / (60.0 * sr);
         lfoDepth.reset (sr, 0.005 / 4.6, lfoDepthTarget());
         atEffect.reset (sr, 0.005 / 4.6, atEffectTarget());
+        panWidth.reset (sr, 0.005 / 4.6, clamp (params.panSpread, 0.0f, 1.0f));
         depthPrimed = false;
         clock = 0;
         sustainDown = false;
         sustained.fill (false);
+        panSide.fill (false);
+        nextPanSide = false;
     }
 
     void setParams (const SynthParams& p) noexcept
@@ -55,6 +58,7 @@ public:
         {
             lfoDepth.snap (lfoDepthTarget());
             atEffect.snap (atEffectTarget());
+            panWidth.snap (clamp (params.panSpread, 0.0f, 1.0f));
         }
         depthPrimed = true;
     }
@@ -77,6 +81,14 @@ public:
             lfo.reset();
         const int v = pickVoice (note);
         sustained[(size_t) v] = false;
+        // Pan Spread side: each note that starts an idle voice takes the next
+        // side in turn (left, right, ...), so a single-note line alternates too.
+        // A voice already sounding (retrigger, steal) keeps its side: no jump.
+        if (! voices[(size_t) v].isActive())
+        {
+            panSide[(size_t) v] = nextPanSide;
+            nextPanSide = ! nextPanSide;
+        }
         // Glide (OM p.49-50): the auto modes glide only when a key is already
         // held; as for the key reset above, a note kept by the sustain pedal
         // counts as held (INFERRED, U-GLD-2).
@@ -182,11 +194,23 @@ public:
         }
     }
 
-    /** Renders mono-summed voices into L and R (overwrites). n <= maxBlockSize is not required. */
+    /** Renders the voices into L and R (overwrites). n <= maxBlockSize is not
+        required. With Pan Spread 0, or when right is null or aliases left (one
+        output channel), the voices are summed to mono and copied to both. */
     void render (float* left, float* right, int n) noexcept
     {
         for (int i = 0; i < n; ++i)
             left[i] = 0.0f;
+        // Pan Spread (OM p.59): smoothed width; off (the common case) keeps the
+        // mono path below exactly. Gated like the depths, below kDepthOff.
+        if (right == nullptr) // one channel: same as right aliasing left
+            right = left;
+        const bool stereo = right != left;
+        panWidth.setTarget (stereo ? clamp (params.panSpread, 0.0f, 1.0f) : 0.0f);
+        const bool panLive = stereo && (panWidth.getTarget() > kDepthOff || panWidth.value() > kDepthOff);
+        if (panLive)
+            for (int i = 0; i < n; ++i)
+                right[i] = 0.0f;
         // The LFO always runs, so its phase is continuous. While the depth is
         // exactly 0 for the whole block (the common case), voices render the
         // block in one call, exactly as without an LFO; otherwise they render in
@@ -211,13 +235,14 @@ public:
         // there is at most 1e-5 of full scale).
         atEffect.setTarget (atEffectTarget());
         const bool atLive = std::abs (atEffect.getTarget()) > kDepthOff || std::abs (atEffect.value()) > kDepthOff;
-        if (std::abs (lfoDepth.getTarget()) <= kDepthOff && std::abs (lfoDepth.value()) <= kDepthOff && ! atLive)
+        if (std::abs (lfoDepth.getTarget()) <= kDepthOff && std::abs (lfoDepth.value()) <= kDepthOff && ! atLive && ! panLive)
         {
             for (int i = 0; i < n; ++i)
             {
                 nextLfo();
                 lfoDepth.next();
                 atEffect.next();
+                panWidth.next();
             }
             for (auto& v : voices)
                 v.render (params, left, n);
@@ -240,13 +265,53 @@ public:
                     // inverted wave: unipolar 1 - uni in place of uni.
                     lfoAmp[(size_t) i] = d >= 0.0f ? 1.0f - d * (1.0f - uni) : 1.0f + d * uni;
                     pressureValue[(size_t) i] = atEffect.next();
+                    panValue[(size_t) i] = panWidth.next();
                 }
                 LfoBlock block = active ? LfoBlock { lfoValue.data(), lfoAmp.data() } : LfoBlock {};
                 if (atLive)
                     block.pressure = pressureValue.data();
-                for (auto& v : voices)
-                    v.render (params, left + start, len, block);
+                if (! panLive)
+                {
+                    for (auto& v : voices)
+                        v.render (params, left + start, len, block);
+                    continue;
+                }
+                // Each voice into its own chunk, then placed on its side (set at
+                // note-on, alternating) by width w. Balance law (INFERRED,
+                // U-OUT-1): the far channel is scaled by 1 - w, the near one
+                // stays at unity, so a channel's worst-case peak (the sum of
+                // the voices' magnitudes) is no higher than the mono sum's.
+                for (int v = 0; v < kNumVoices; ++v)
+                {
+                    auto& voice = voices[(size_t) v];
+                    if (! voice.isActive())
+                    {
+                        voice.render (params, voiceOut.data(), len, block); // keeps an idle voice's state as in mono
+                        continue;
+                    }
+                    std::fill (voiceOut.begin(), voiceOut.begin() + len, 0.0f);
+                    voice.render (params, voiceOut.data(), len, block);
+                    const bool toRight = panSide[(size_t) v];
+                    float* nearCh = (toRight ? right : left) + start;
+                    float* farCh = (toRight ? left : right) + start;
+                    for (int i = 0; i < len; ++i)
+                    {
+                        const float s = voiceOut[(size_t) i];
+                        nearCh[i] += s;
+                        farCh[i] += (1.0f - panValue[(size_t) i]) * s;
+                    }
+                }
             }
+        }
+        if (panLive)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                const float g = kVoiceBusGain * volume.next();
+                left[i] = sanitize (left[i] * g);
+                right[i] = sanitize (right[i] * g);
+            }
+            return;
         }
         for (int i = 0; i < n; ++i)
         {
@@ -313,7 +378,10 @@ private:
         return at.anyVoiceDest() ? clamp (at.amount, -1.0f, 1.0f) * pressureTarget : 0.0f;
     }
 
-    std::array<float, kLfoChunk> lfoValue {}, lfoAmp {}, pressureValue {};
+    std::array<float, kLfoChunk> lfoValue {}, lfoAmp {}, pressureValue {}, panValue {}, voiceOut {};
+    Smoother panWidth;
+    std::array<bool, kNumVoices> panSide {}; // false = left
+    bool nextPanSide = false;
     Smoother atEffect;
     float pressureTarget = 0.0f;
     std::array<Voice, kNumVoices> voices;

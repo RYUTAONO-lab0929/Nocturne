@@ -28,6 +28,7 @@ Plug-in parameters use the **Prophet-6 program value ranges** (DOCUMENTED, OM p.
 | glide_on | glide_on | 0/1 | 0 | on/off | off keeps old states' sound; NOC-VOICE-003 |
 | glide_rate | glide_rate | 0–127 | 64 | seconds = 0.001 · 5000^(v/127), 0 = instant | FR: seconds per octave; FT: seconds per glide; read at note-on (a change reaches the next note; 0 ends a glide in progress); range and curve INFERRED (U-GLD-1) |
 | glide_mode | glide_mode | 0–3 | 0 | FR, FRA, FT, FTA | modes DOCUMENTED (OM p.49-50); "auto" = glide only while another key is held (a sustained note counts, INFERRED); index order INFERRED |
+| pan_spread | pan_spread | 0–127 | 0 | width w = v/127 | notes alternate left/right; far channel × (1 − w), near × 1; 0 = centred mono sum (bit-exact); law and linearity INFERRED (U-OUT-1); NOC-STEREO-001 |
 | distortion | distortion | 0–127 | 0 | amount = v/127; drive g = 5 · amount | curve tanh(g x)/tanh(g); 0 = bit-exact bypass; range and curve INFERRED (U-DIST-1); NOC-DSP-DIST-001, `docs/architecture/DISTORTION.md` |
 | hpf_velocity | hpf_velocity | 0/1 | 0 (off) | HPF env amount × velocity when on | as LPF Velocity (curve INFERRED), docs/architecture/VCA.md |
 | fenv_* / aenv_* attack, decay, release | same IDs | 0–127 | A 17, D 80, R 77 | s = 0.0005 × 40000^(v/127) | exponential 0.5 ms … 20 s; range UNVERIFIED |

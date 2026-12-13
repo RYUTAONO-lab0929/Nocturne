@@ -66,6 +66,8 @@ struct SynthParams
         bool fixedTime() const noexcept { return mode >= 2; }
         bool legatoOnly() const noexcept { return mode == 1 || mode == 3; }
     } glide;
+    // Pan Spread, NOC-STEREO-001 (OM p.59): 0..1, voices alternate left and right.
+    float panSpread = 0.0f;
     float slop = 0.0f;       // 0..1, Slop knob (OM p.20); 0 = perfectly stable
     bool vintage = false;    // Vintage mode (ADD p.5): global, Slop sets the voice spread
     float subLevel = 0.0f;   // sub-oscillator (triangle, 1 octave below osc1), 0..1
