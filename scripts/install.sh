@@ -23,6 +23,7 @@
 # --from-backup takes the bundles from a backup set's slots 0/1/2 (used by
 # scripts/update.sh --rollback); a slot that is a symlink is refused. The set is only
 # copied, never moved, and such a run prunes no backup sets.
+# backups/.latest records the set a run made last (see step 5), for update.sh --rollback.
 source "$(dirname "$0")/lib.sh"
 
 src="$NOCTURNE_ROOT/build/release/Nocturne_artefacts/Release"
@@ -33,7 +34,7 @@ while [ $# -gt 0 ]; do
     --from) [ $# -ge 2 ] || die "--from needs a directory"; src="$2"; shift 2 ;;
     --from-backup) [ $# -ge 2 ] || die "--from-backup needs a backup set"; from_backup="$2"; shift 2 ;;
     --no-resign) resign_ok=0; shift ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
     *) die "unknown option '$1' (see --help)" ;;
   esac
 done
@@ -140,6 +141,21 @@ if [ -z "$from_backup" ] && [ -d "$support/backups" ]; then
   find "$support/backups" -mindepth 1 -maxdepth 1 -type d ! -name "$stamp" -exec basename {} \; \
     | { grep -E '^[0-9]{8}T[0-9]{6}Z-[0-9]{10}$' || true; } \
     | sort -r | tail -n +3 | while IFS= read -r old; do rm -rf "${support:?}/backups/$old"; done
+fi
+
+# 5. Record the set this run made in backups/.latest: line 1 is its name, the other
+#    lines are all install set names now present (sorted). update.sh --rollback trusts
+#    line 1 only while that list still matches, so the rollback source never depends
+#    on names sorting in time order (same second and a wrapped pid, clock moved back).
+#    Written last, only after a completed swap that made a set.
+if [ -d "$backup" ]; then
+  m="$support/backups/.latest"
+  { { printf '%s\n' "$stamp"
+      find "$support/backups" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; \
+        | { grep -E '^[0-9]{8}T[0-9]{6}Z-[0-9]{10}$' || true; } | sort
+    } > "$m.tmp.$$" && mv -f "$m.tmp.$$" "$m"; } 2>/dev/null \
+    || { rm -f "$m.tmp.$$" "$m" 2>/dev/null || true
+         info "note: could not write $m; update.sh --rollback will pick the newest set by name"; }
 fi
 
 for d in "${dests[@]}"; do info "Installed $d"; done

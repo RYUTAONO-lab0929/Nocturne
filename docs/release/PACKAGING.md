@@ -166,8 +166,16 @@ item).
 `2` = Standalone app; an install or update keeps its own set plus the 2 newest older
 install sets; folders not named like a set are never pruned) and prints the folder. `./scripts/update.sh --rollback` puts that version back:
 
-- It takes the **newest install backup set** by name (`<UTC time>-<pid>`, so ordered to
-  the second; sets from `uninstall.sh`, named `…-uninstall`, are never used). With no
+- It takes the **install backup set made last**. install.sh records it in
+  `backups/.latest` after every run that made a set (line 1: that set; then the names
+  of all install sets present). Names (`<UTC time>-<pid>`) alone do not order sets made
+  in the same second once the pid has wrapped, nor sets made after the clock moved
+  back; the record does, so a second `--rollback` always undoes the first. The record
+  is used only while its list matches the install sets present; if a set was made or
+  removed without it (an older install.sh, e.g. one checked out by `--from-source
+  --version <old>`, or by hand), or there is no record (backups from before this
+  change), update.sh says so where relevant and takes the **newest set by name**
+  instead. Sets from `uninstall.sh`, named `…-uninstall`, are never used. With no
   such set it stops with "no backup to roll back to" and changes nothing. A set that
   lacks one of the three slots is refused (restore its slots by hand, below). So is a
   slot that is a symbolic link (install.sh backs up a symlinked install as the link,
@@ -184,7 +192,8 @@ install sets; folders not named like a set are never pruned) and prints the fold
   re-signed, then each is swapped in; a failure or Ctrl-C/TERM/HUP part-way puts the
   previous bundles back.
 - The bundles it replaces go into a new backup set (found by comparing the folder
-  before and after, not by name order), so a second `--rollback` undoes the first.
+  before and after, not by name order, and recorded in `backups/.latest`), so a second
+  `--rollback` undoes the first.
   **Rollback alternates between the last two states**: repeated `--rollback` switches
   back and forth, it does not walk further back in history. After `uninstall.sh`
   nothing is replaced, so no new set is made.
@@ -273,7 +282,8 @@ no change in inode/mtime/ctime or backup sets; mixed or missing bundles and
 (byte-identical restore, the source set left intact, rollback after rollback, no backup
 set, uninstall sets ignored, an incomplete, symlinked, mixed or altered set refused,
 Ctrl-C while staging, right after a move-aside and right after the last bundle was
-placed, a future-named source set, pruning only by set names and never on rollback, the
+placed, a future-named source set and a second rollback past it, a set made in the
+same second with a wrapped pid (date shimmed), a stale `backups/.latest`, pruning only by set names and never on rollback, the
 installed version refused without `--force`, after `uninstall.sh`),
 `--from-source` (in a scratch
 clone with a stub `build.sh` and a submodule whose pin moves: tag, main, dirty tree,

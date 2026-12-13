@@ -318,7 +318,8 @@ is_state() { # saved dir: installed bundles byte-identical to it (signatures inc
   [ -d "$VST" ] && [ -d "$AU" ] && [ -d "$APP" ] \
     && diff -r "$1/0" "$VST" >/dev/null 2>&1 && diff -r "$1/1" "$AU" >/dev/null 2>&1 && diff -r "$1/2" "$APP" >/dev/null 2>&1; }
 same_set() { diff -r "$1" "$2" >/dev/null 2>&1; }
-newest_set() { ls -1 "$BK" | grep -E '^[0-9]{8}T[0-9]{6}Z-[0-9]{10}$' | sort | tail -1; }
+set_names() { find "$BK" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; 2>/dev/null | grep -E '^[0-9]{8}T[0-9]{6}Z-[0-9]{10}$' | sort; }
+newest_set() { set_names | tail -1; }
 
 # Rollback with no backup: clear error, nothing created or changed.
 ok '! upd "$REL" --rollback && says "no backup to roll back to"' "--rollback with no backup set fails"
@@ -430,22 +431,39 @@ ok 'upd "$REL" --rollback && is_state "$WORK/srccopy" && installed r020' "after 
 FUT="$BK/20991231T000000Z-0000000002"; ditto "$WORK/s010" "$FUT"; save "$WORK/before2"
 tick
 ok 'upd "$REL" --rollback && is_state "$WORK/s010" && says "run --rollback again"' "rollback from a set that sorts after the new one"
+# shellcheck disable=SC2034  # NEW is read inside ok's eval string
 NEW="$(grep -o "replaced is in .*; run" "$WORK/out" | sed "s/replaced is in //; s/; run$//")"
 ok '[ -n "$NEW" ] && [ "$NEW" != "$FUT" ] && same_set "$WORK/before2" "$NEW"' "the reported new set is the one just made, holding the replaced bundles"
+# The source is the set install.sh recorded as made last (backups/.latest), not the
+# newest name: a second rollback undoes the first although the future-named set sorts last.
+ok '[ "$(head -n 1 "$BK/.latest")" = "$(basename "$NEW")" ] && [ "$(tail -n +2 "$BK/.latest")" = "$(set_names)" ]' "install.sh recorded the new set and the set list in backups/.latest"
+tick
+ok 'upd "$REL" --rollback && is_state "$WORK/before2" && installed r020' "second rollback undoes the first, past a future-named set"
+# A set made without updating the record (an older install.sh, or by hand) voids it:
+# the newest set by name is used again. Here that set holds the installed version, so
+# the rollback is refused, where the stale record would have restored 0.1.0.
+STALE="$BK/20991231T000000Z-0000000003"; ditto "$WORK/before2" "$STALE"; S0="$(snap)"
+ok '! upd "$REL" --rollback && says "does not match the backup sets there" && says "holds Nocturne 0.2.0, the version already installed" && [ "$(snap)" = "$S0" ] && clean' "stale backups/.latest ignored: newest set by name used"
+rm -rf "$STALE"
+tick
+ok 'upd "$REL" --rollback && is_state "$WORK/s010" && ! says "does not match"' "record valid again once the set list matches"
 rm -rf "$FUT"
 
 # Pruning (normal installs): only folders named like a set count; others are never
 # deleted and never take one of the kept places. Rollback runs never prune.
 mkdir -p "$BK/zzz-1" "$BK/zzz-2" "$BK/zzz-3"
-stamps() { ls -1 "$BK" | grep -cE '^[0-9]{8}T[0-9]{6}Z-[0-9]{10}$'; }
+stamps() { set_names | grep -c .; }
 ok '[ "$(stamps)" -ge 4 ]' "test setup: at least 4 install sets"
 tick
 ok 'upd "$REL" --version 0.10.0 && installed r0100 && [ "$(stamps)" = 3 ] && [ -d "$BK/zzz-1" ] && [ -d "$BK/zzz-2" ] && [ -d "$BK/zzz-3" ]' "install prunes to 3 install sets and leaves other folders alone"
+ok '[ "$(head -n 1 "$BK/.latest")" = "$(newest_set)" ] && [ "$(tail -n +2 "$BK/.latest")" = "$(set_names)" ]' "a normal install records its set and the list after pruning"
 rm -rf "$BK"/zzz-*
 
 # After uninstall.sh (docs/validation/ABLETON.md): --rollback puts back the newest
 # install set; with nothing installed no new set is made.
-SRC="$(newest_set)"; ditto "$BK/$SRC" "$WORK/srccopy3"; N0="$(sets)"
+SRC="$(newest_set)"; ditto "$BK/$SRC" "$WORK/srccopy3"
+# shellcheck disable=SC2034  # N0 is read inside ok's eval string
+N0="$(sets)"
 ok 'HOME="$H" "$ROOT/scripts/uninstall.sh" >"$WORK/out" 2>&1 && [ ! -e "$VST" ]' "uninstall before rollback"
 tick
 ok 'upd "$REL" --rollback && is_state "$WORK/srccopy3" && says "no new backup set was made" && [ "$(sets)" = "$((N0 + 1))" ] && [ "$(newest_set)" = "$SRC" ]' "--rollback after uninstall restores the newest install set (only the uninstall set is new)"
@@ -455,7 +473,7 @@ ok '! arg --rollback --version 0.1.0 && says "takes no --version"' "--rollback w
 ok '! arg --rollback --from-source && says "only one of --from-source / --rollback"' "--rollback with --from-source rejected"
 ok '! arg --from-source --force && says "release mode or --rollback only"' "--from-source with --force rejected"
 ok '! arg --install-hook --force && says "take no other options"' "hook option with --force rejected"
-ok 'arg --help && grep -q -- "--rollback" "$WORK/out" && grep -q -- "--force" "$WORK/out"' "--help documents --rollback and --force"
+ok 'arg --help && grep -q -- "--rollback \[--force\]" "$WORK/out" && grep -q -- "--force" "$WORK/out"' "--help documents --rollback [--force]"
 # Retention: after a same-version reinstall the newest set holds the installed version;
 # --rollback refuses it (no churn) and, with --force, prunes nothing, so the older
 # version's set survives any number of rollbacks.
@@ -463,12 +481,26 @@ rm -rf "$BK"
 tick; ok 'upd "$REL" --version 0.1.0 && tick && upd "$REL" --version 0.2.0 && installed r020' "retention setup: 0.1.0 then 0.2.0"
 OLD="$(newest_set)"; ditto "$BK/$OLD" "$WORK/oldcopy"
 tick; ok 'upd "$REL" --force && installed r020' "retention setup: 0.2.0 reinstalled (--force)"
+# shellcheck disable=SC2034  # S0 is read inside ok's eval string
 S0="$(snap)"
 ok '! upd "$REL" --rollback && says "holds Nocturne 0.2.0, the version already installed" && [ "$(snap)" = "$S0" ] && clean' "--rollback to the installed version refused, nothing changed"
 tick
 ok 'upd "$REL" --rollback --force && says "restoring it anyway (--force)" && installed r020' "--rollback --force restores it anyway"
 tick; ok 'upd "$REL" --rollback --force && installed r020' "and again"
 ok '[ "$(sets)" = 4 ] && same_set "$WORK/oldcopy" "$BK/$OLD"' "no set pruned: the 0.1.0 set is still there, intact"
+
+# Same second, wrapped pid: the source set is named <t>-9999999999 and the rollback runs
+# in that same second (date shimmed), so the set it makes sorts before its source. A
+# second rollback must still undo the first (the record, not name order, decides).
+rm -rf "$BK"; WRAP="$BK/20300101T000000Z-9999999999"; mkdir -p "$BK"; ditto "$WORK/s010" "$WRAP"
+DSHIM="$WORK/dshim"; mkdir -p "$DSHIM"
+printf '#!/bin/bash\n[ "$*" = "-u +%%Y%%m%%dT%%H%%M%%SZ" ] && { echo 20300101T000000Z; exit 0; }; exec /bin/date "$@"\n' > "$DSHIM/date"; chmod +x "$DSHIM/date"
+srb() { PATH="$DSHIM:$PATH" upd "$REL" --rollback; }
+ok 'is_state "$WORK/s020"' "same-second setup: 0.2.0 installed"
+ok 'srb && is_state "$WORK/s010" && installed r010' "same second: rollback from the pid-9999999999 set"
+ok '[ "$(set_names | head -n 1)" != "${WRAP##*/}" ] && [ "$(newest_set)" = "${WRAP##*/}" ] && [ "$(set_names | head -n 1 | cut -c1-16)" = 20300101T000000Z ]' "same-second setup: the new set sorts before its source"
+ok 'srb && is_state "$WORK/s020" && installed r020' "second rollback in the same second (pid wrapped) undoes the first"
+ok 'srb && is_state "$WORK/s010" && installed r010' "and a third one returns again"
 ok 'userdata' "presets untouched by the rollback tests"
 
 echo "$checks checks, $fails failed"

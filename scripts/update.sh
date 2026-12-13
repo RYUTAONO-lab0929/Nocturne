@@ -3,7 +3,7 @@
 #
 #   scripts/update.sh [--version X.Y.Z] [--force]        verified GitHub release (default: latest)
 #   scripts/update.sh --from-source [--version X.Y.Z]    build from git (tag vX.Y.Z, or main)
-#   scripts/update.sh --rollback                         restore the newest install backup set
+#   scripts/update.sh --rollback [--force]               restore the last install backup set
 #   scripts/update.sh --install-hook | --remove-hook     opt-in git post-merge notice
 #                     [--force-shared-hooks]             (allow a hooks folder outside this repo)
 #
@@ -23,8 +23,10 @@
 # SHA256SUMS comes from the same release as the zips, so it detects damaged downloads,
 # not a release whose assets were replaced: authenticity rests on HTTPS and GitHub.
 #
-# --rollback puts back the bundles that the last install/update replaced: the newest
-# install backup set (by name, i.e. UTC time; uninstall sets are skipped) must hold all
+# --rollback puts back the bundles that the last install/update replaced: the install
+# backup set made last, as recorded in backups/.latest by install.sh (used only while
+# the list of install sets recorded there still matches; else, or with no record, the
+# newest set by name, i.e. UTC time; uninstall sets are skipped). It must hold all
 # three slots as real folders (a symlink is refused). It runs scripts/install.sh
 # --no-resign --from-backup <set>: copied to staging, signatures verified (never
 # re-signed), swapped in as one transaction, and the bundles it replaces go to a new
@@ -56,7 +58,7 @@ FORMATS=(VST3 AU Standalone)
 BUNDLES=(Nocturne.vst3 Nocturne.component Nocturne.app)
 HOOK_MARK="nocturne-update-hook"
 
-usage() { sed -n '2,51p' "$0"; }
+usage() { sed -n '2,53p' "$0"; }
 
 # --- git hook -------------------------------------------------------------------
 canon() { # path (may not exist yet): absolute, symlinks of the existing part resolved
@@ -189,17 +191,37 @@ install_sets() { # backups dir: install set names, sorted (oldest first)
   find "$1" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | grep -E "$SET_RE" | sort || true
 }
 
+recorded_set() { # backups dir: the set install.sh recorded as made last, if still valid
+  # backups/.latest: line 1 = that set, then all install set names when it was written.
+  # Names alone cannot order sets made in the same second (the pid may have wrapped) or
+  # after the clock moved back; the record can. It is trusted only while the recorded
+  # list matches the sets now present: a set made or removed without updating it (an
+  # older install.sh, e.g. from an old tag via --from-source, or by hand) voids it.
+  local m="$1/.latest" s
+  [ -f "$m" ] && [ ! -L "$m" ] || return 0
+  s="$(head -n 1 "$m" 2>/dev/null)" || return 0
+  [[ "$s" =~ $SET_RE ]] && [ -d "$1/$s" ] && [ ! -L "$1/$s" ] || return 0
+  [ "$(tail -n +2 "$m" 2>/dev/null)" = "$(install_sets "$1")" ] || return 0
+  printf '%s\n' "$s"
+}
+
 rollback() {
   need plutil "It ships with macOS."
   local bk="$HOME/Library/Application Support/Nocturne/backups" set before after i v vs="" first="" same=1 cur missing="" links=""
-  set="$(install_sets "$bk" | tail -n 1)"
+  set="$(recorded_set "$bk")"
+  if [ -z "$set" ]; then
+    if [ -e "$bk/.latest" ] || [ -L "$bk/.latest" ]; then
+      info "$bk/.latest does not match the backup sets there (a set was made or removed without it); using the newest set by name"
+    fi
+    set="$(install_sets "$bk" | tail -n 1)"
+  fi
   [ -n "$set" ] || die "no backup to roll back to: there is no install backup set in $bk (install.sh and update.sh make one when they replace an installed version; uninstall sets are not used). Nothing was changed"
   for i in 0 1 2; do
     if [ -L "$bk/$set/$i" ]; then links="$links $i (${FORMATS[$i]})"
     elif [ ! -d "$bk/$set/$i" ]; then missing="$missing $i (${FORMATS[$i]})"; fi
   done
-  [ -z "$links" ] || die "the newest backup set $bk/$set holds a symbolic link instead of a bundle in slot$links (a symlinked install was backed up as the link); it would restore whatever the link points to now, so it is refused. Nothing was changed; restore by hand (see 'Updating' in docs/release/PACKAGING.md)"
-  [ -z "$missing" ] || die "the newest backup set $bk/$set is incomplete (missing slot$missing), so it cannot be restored as a whole. Nothing was changed; move the slots it has back by hand (see 'Updating' in docs/release/PACKAGING.md)"
+  [ -z "$links" ] || die "the last backup set $bk/$set holds a symbolic link instead of a bundle in slot$links (a symlinked install was backed up as the link); it would restore whatever the link points to now, so it is refused. Nothing was changed; restore by hand (see 'Updating' in docs/release/PACKAGING.md)"
+  [ -z "$missing" ] || die "the last backup set $bk/$set is incomplete (missing slot$missing), so it cannot be restored as a whole. Nothing was changed; move the slots it has back by hand (see 'Updating' in docs/release/PACKAGING.md)"
   cur="$(installed_version)"
   for i in 0 1 2; do
     v="$(plutil -extract CFBundleShortVersionString raw -o - "$bk/$set/$i/Contents/Info.plist" 2>/dev/null)" || v="unknown"
@@ -209,8 +231,8 @@ rollback() {
   done
   [ "$same" = 1 ] && v="$first" || v="mixed ($vs)"
   if [ "$same" = 1 ] && [ -n "$cur" ] && [ "$v" = "$cur" ]; then
-    [ "$FORCE" = 1 ] || die "the newest backup set $bk/$set holds Nocturne $v, the version already installed (e.g. after a reinstall or --force), so --rollback would not change the version. Nothing was changed. To go to an older version use --version <old>, or restore an older set by hand (see 'Updating' in docs/release/PACKAGING.md); --rollback --force restores this set anyway"
-    info "The newest backup set holds the installed version $v; restoring it anyway (--force)"
+    [ "$FORCE" = 1 ] || die "the last backup set $bk/$set holds Nocturne $v, the version already installed (e.g. after a reinstall or --force), so --rollback would not change the version. Nothing was changed. To go to an older version use --version <old>, or restore an older set by hand (see 'Updating' in docs/release/PACKAGING.md); --rollback --force restores this set anyway"
+    info "The last backup set holds the installed version $v; restoring it anyway (--force)"
   fi
   info "Rolling back to Nocturne $v from $bk/$set (installed now: ${cur:-none, or not one version})"
   before="$(install_sets "$bk")"
@@ -354,7 +376,7 @@ main() {
   fi
   [ "$FORCE_SHARED" = 0 ] || die "--force-shared-hooks goes with --install-hook / --remove-hook only"
   [ "$FORCE" = 0 ] || [ "$mode" != source ] || die "--force goes with release mode or --rollback only (not --from-source)"
-  [ "$mode" != rollback ] || [ -z "$version" ] || die "--rollback takes no --version: it restores the newest backup set"
+  [ "$mode" != rollback ] || [ -z "$version" ] || die "--rollback takes no --version: it restores the last backup set"
   [ "$(id -u)" -ne 0 ] || die "do not run as root: Nocturne installs into your own Library only"
   [ -n "${HOME:-}" ] && [ -d "$HOME" ] || die "HOME is not set to an existing directory"
   case "$mode" in
