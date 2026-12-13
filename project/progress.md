@@ -340,3 +340,21 @@ Resume: open the repo in Claude Code and run
 - Not done: listening and DAW check of unison; chord memory.
 - Orca: both workers still blocked by macOS privacy (waiting on the owner).
 - Next: #34 key modes and steal fade, then #150 and #145.
+
+## Iteration 40 — 2026-12-13
+- Status PR #160 merged (iteration 39).
+- Picked #34 (NOC-VOICE-004, P1, M4). Part 1 is the six key modes on the unison stack from #159.
+- PR #161 merged (#34 part 1; the issue stays open for the steal fade).
+  - Priority: low, high or last held key.
+  - The r modes retrigger when the sounding note changes or the sounding key is pressed again. The others play legato and keep the envelopes and the first note's velocity.
+  - A full stack drops its oldest key that is not sounding.
+  - `key_mode` appended (83 parameters). The default LAr keeps the unison sound from #159.
+  - The index order and the timing rules are INFERRED (U-MIDI-1, U-UNI-1).
+- Review:
+  - Round 1, APPROVE with 4 should-fixes, all fixed: the retrigger test threshold margin, the repeated note-on retrigger, the full stack dropping the sounding key, and the untested legato velocity.
+  - Round 2: APPROVE, plus 2 doc nits fixed.
+  - Mutants: 15 tried, 12 killed, 3 equivalent.
+- CI on ec811cc: both checks SUCCESS, verified via the statusCheckRollup JSON before merge.
+- Not done: listening and DAW check of legato vs retrigger; the steal fade.
+- Orca: both workers still blocked by macOS privacy (waiting on the owner).
+- Next: #34 part 2 (steal fade), then #150 and #145.
