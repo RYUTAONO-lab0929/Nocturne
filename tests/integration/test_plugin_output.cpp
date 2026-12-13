@@ -185,3 +185,34 @@ TEST_CASE ("Plug-in Pan Spread places voices in the stereo output; one channel s
     for (int i = 0; i < m.getNumSamples(); ++i)
         REQUIRE (m.getSample (0, i) == c.getSample (0, i));
 }
+
+TEST_CASE ("Plug-in Unison: a 1-voice unison plays only the newest key of a chord", "[plugin][output][unison]")
+{
+    // NOC-VOICE-002: the processor's MIDI reaches the engine's unison stack.
+    // Notes 57 (220 Hz) then 64 (~329.6 Hz) in the same block: only 64 sounds.
+    JuceSession session;
+    NocturneProcessor p;
+    setParam (p, pid::masterVolume, 0.3f);
+    setParam (p, pid::unisonOn, 1.0f);
+    setParam (p, pid::unisonMode, 0.0f); // 1 voice
+    const auto out = renderHeld (p, 1, { 57, 64 }, 1);
+    double first = -1.0, last = -1.0;
+    int count = 0;
+    for (int i = 9601; i < out.getNumSamples(); ++i)
+    {
+        const float a = out.getSample (0, i - 1), b = out.getSample (0, i);
+        if (a < 0.0f && b >= 0.0f)
+        {
+            const double t = (double) (i - 1) + a / (double) (a - b);
+            if (first < 0.0)
+                first = t;
+            else
+                ++count;
+            last = t;
+        }
+    }
+    REQUIRE (count > 10);
+    const double hz = 48000.0 * count / (last - first);
+    CAPTURE (hz);
+    CHECK (std::abs (hz - 329.63) < 1.0);
+}

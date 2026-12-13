@@ -137,6 +137,10 @@ struct HardwareValues
     float glideMode = 0.0f;  // 0 FR, 1 FRA, 2 FT, 3 FTA
     // NOC-STEREO-001 (OM p.59): Pan Spread 0-127; 0 = all voices centred (old sound).
     float panSpread = 0.0f;
+    // NOC-VOICE-002 (OM p.50-53): Unison on/off and mode. Mode 0-5 = 1-6 voices,
+    // 6 = Chord (index meaning INFERRED, U-MIDI-1); default all six voices.
+    bool unisonOn = false;
+    float unisonMode = 5.0f;
 };
 
 /** Glide Rate 0-127 -> seconds (INFERRED, U-GLD-1): 0 = instant, otherwise
@@ -242,6 +246,12 @@ inline SynthParams toSynthParams (const HardwareValues& h, float pitchBendSemis 
     p.glide.mode = std::isfinite (h.glideMode) ? static_cast<int> (std::round (clamp (h.glideMode, 0.0f, 3.0f))) : 0;
     p.glide.seconds = glideSeconds (h.glideRate);
     p.panSpread = std::isfinite (h.panSpread) ? unit (h.panSpread, 127.0f) : 0.0f; // linear (INFERRED, U-OUT-1)
+    p.unison.on = h.unisonOn;
+    {
+        const int m = std::isfinite (h.unisonMode) ? static_cast<int> (std::round (clamp (h.unisonMode, 0.0f, 6.0f))) : 5;
+        p.unison.chord = m == 6;
+        p.unison.voices = m == 6 ? 6 : m + 1;
+    }
     p.pitchBendSemis = pitchBendSemis;
     return p;
 }
