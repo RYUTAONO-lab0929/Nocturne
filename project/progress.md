@@ -425,3 +425,18 @@ Resume: open the repo in Claude Code and run
 - Orca: both workers still blocked by macOS privacy (waiting on the owner).
 - Next: #32 chord memory, then #29 curves.
 
+## Iteration 45 — 2026-12-13
+- PR #172 merged (NOC-MOD-EXP-001 part 2, closes #29): global velocity curves (OM p.16) and aftertouch curves (ADD p.5).
+  - New parameters `vel_curve` and `at_curve`, appended (86 parameters). Both default to Curve 4, linear, so old states are unchanged.
+  - Shapes INFERRED (U-VEL-1, U-AT-1): power curves x^g, g = 2^((k-3)/2).
+  - The velocity curve is applied once at note-on. The aftertouch curve shapes the pressure before amount x pressure, and a curve change re-shapes a held pressure.
+- Review:
+  - Round 1: APPROVE, with nits. Fixed: the exact plug-in aftertouch ratio; a positive input never curves to 0; the choice name no longer asserts linear.
+  - The pressure reset became follow-up #173.
+  - Round 2: APPROVE.
+  - Mutants: 13, all killed.
+- CI on d0a037c: both checks SUCCESS, verified via the statusCheckRollup JSON before merge.
+- Not done: listening and DAW check.
+- Orca: both workers still blocked by macOS privacy (waiting on the owner).
+- Next: #173 pressure reset (small), then #32 chord memory.
+

@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-13",
   "level": "pre-A",
-  "iteration": 44,
+  "iteration": 45,
   "toolchain": {
     "os": "macOS 26.6 arm64",
     "clang": "Apple clang 21.0.0",
@@ -16,14 +16,13 @@
     "standalone": "ok (local + CI build)"
   },
   "tests": {
-    "dsp_unit": "380/380 pass",
-    "asan_ubsan": "CI ASan/UBSan green on PR #169 (22ba373); merges gated on gh pr view --json statusCheckRollup (all COMPLETED/SUCCESS)",
-    "plugin_integration": "35 cases pass locally (PR #169); CI green",
+    "dsp_unit": "385/385 pass",
+    "asan_ubsan": "CI ASan/UBSan green on PR #172 (d0a037c); merges gated on gh pr view --json statusCheckRollup (all COMPLETED/SUCCESS)",
+    "plugin_integration": "36 cases pass locally (PR #172); CI green",
     "pluginval_vst3_strict10": "SUCCESS (local + CI); local 44.1–192 kHz run SUCCESS",
     "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI"
   },
   "in_progress": [
-    "NOC-MOD-EXP-001 (#29): part 1 done (aftertouch amount + 6 destinations, Pitch Wheel Range; #153); aftertouch/velocity response curves open",
     "NOC-VOICE-002 (#32): part 1 done (Unison 1-6 voices, #159); chord memory open",
     "NOC-PERF-001 (partial: engine benchmark on M2)",
     "NOC-DSP-MIX-001 (#19): parts 1-2 done (bus gain; summing stage with THD vs level); per-voice mixer spread open",
@@ -34,7 +33,8 @@
   "next": [
     "NOC-VOICE-002 part 2 (#32): unison chord memory",
     "NOC-DSP-MIX-001 part 3 (#19): per-voice mixer spread (held until there is data, MIXER_MODEL.md)",
-    "NOC-STEREO-002 (#170): does global Mono also fold the effects/distortion? (U-OUT-4; needs a decision or hardware data)"
+    "NOC-STEREO-002 (#170): does global Mono also fold the effects/distortion? (U-OUT-4; needs a decision or hardware data)",
+    "NOC-MOD-EXP-002 (#173): reset held channel pressure on prepare / All Sound Off"
   ],
   "ableton_verified": false,
   "ci": "GitHub Actions macos-15-arm64 green on main",
@@ -79,7 +79,8 @@
     "NOC-VOICE-004",
     "NOC-DSP-VOL-001",
     "NOC-DSP-MIX-002",
-    "NOC-STEREO-001"
+    "NOC-STEREO-001",
+    "NOC-MOD-EXP-001"
   ],
   "licence": "AGPL-3.0-only",
   "done": [
@@ -97,6 +98,7 @@
     "NOC-VOICE-004 part 2 (#34): click-free steal fade; a sounding voice taken by a different note fades the old note over 3 ms (raised cosine, pre-delay VCA gain), then starts the new note from zero; velocity-steal click -41 dB -> -82 dB on a 6 kHz HP detector (simulated); fade INFERRED (U-ENV-4) (#163)",
     "NOC-DSP-VOL-001 (#150): Master Volume at the outputs (dsp::MasterVolume after the distortion and effects, before the output stage); bit for bit unchanged with distortion 0 and effects off; intended sound change: distortion and the BBD delay now see the full-volume bus (+3.1 dB at the default 0.7) (#165)",
     "NOC-DSP-MIX-002 (#145): headroom pulse voicing record 1.15 -> 1.27 (+2.1 dBFS; up to 1.31 over twelve 10 s windows), bisected to the in-phase pulse of #140; test range re-centred (1.15, 1.40); simulated (#167)",
-    "NOC-STEREO-001 part 2 (#35): global Stereo/Mono; stereo_mono appended, 84 total; Mono centres the voices regardless of Pan Spread (OM p.17), bit for bit the mono sum, 5 ms width glide; effects stay stereo (INFERRED, U-OUT-4, follow-up #170) (#169)"
+    "NOC-STEREO-001 part 2 (#35): global Stereo/Mono; stereo_mono appended, 84 total; Mono centres the voices regardless of Pan Spread (OM p.17), bit for bit the mono sum, 5 ms width glide; effects stay stereo (INFERRED, U-OUT-4, follow-up #170) (#169)",
+    "NOC-MOD-EXP-001 part 2 (#29): global velocity and aftertouch curves; vel_curve, at_curve appended, 86 total; 8 power curves x^g (INFERRED, U-VEL-1/U-AT-1), Curve 4 linear and default (#172)"
   ]
 }
