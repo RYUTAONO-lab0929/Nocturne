@@ -39,7 +39,7 @@ Engine output before this change (Master Volume 1, no bus gain):
 
 The last two rows record a known problem; they are not acceptance criteria. A fix must update this table and the test together. The mixer's summing stage (NOC-DSP-MIX-001 part 2, `MIXER_MODEL.md`) changed the three rows above; the other figures in this document were simulated before it and are not re-measured.
 
-**Pulse voicing record (NOC-DSP-MIX-002, #145).** The recorded 1.15 went stale. Bisecting the DSP commits with the same patch and notes gives (simulated; the peak of the test's window, the first 10 s after the onset):
+**Pulse voicing record (NOC-DSP-MIX-002, #145).** The recorded 1.15 went stale. Bisecting the DSP commits with the same patch and notes gives (simulated; the peak of the test's window, 0.2–10 s after note-on):
 
 | Commit | Peak |
 |---|---|
@@ -53,14 +53,14 @@ The last two rows record a known problem; they are not acceptance criteria. A fi
 
 #140 alone moved it. It changed the pulse so that the high part falls at the end of the cycle, its rising edge where the saw resets (`OSC_MORPH.md`). That changes where the pulse's edges fall against the sub oscillator and the other voices. That this is why the low voicing's peaks add higher is INFERRED: the mechanism was not isolated further.
 
-The single 1.146 → 1.270 step is one phase realisation. The free-running oscillators realign, so the peak depends on the window. Over twelve consecutive 10 s windows (review of #167):
+The single 1.146 → 1.270 step is one phase realisation. The free-running oscillators realign, so the peak depends on the window. Over twelve consecutive windows (review of #167; the first is the test window, the others are 10 s each):
 
 | Build | Peak per 10 s window | Range |
 |---|---|---|
-| before #140 | 1.146, 1.192, 1.084, 1.180, 1.142, 1.160, 1.189, 1.149, 1.158, 1.061, 1.151, 1.160 | 1.06–1.19 |
-| #140 and later | 1.270, 1.140, 1.286, 1.269, 1.206, 1.311, 1.189, 1.235, 1.206, 1.293, 1.194, 1.276 | 1.14–1.31 |
+| before #140 (698266f) | 1.146, 1.192, 1.084, 1.180, 1.142, 1.160, 1.189, 1.149, 1.158, 1.061, 1.151, 1.160 | 1.06–1.19 |
+| from #140 (29a9e0e; main agrees to 0.001) | 1.270, 1.140, 1.286, 1.269, 1.206, 1.311, 1.189, 1.235, 1.206, 1.293, 1.194, 1.276 | 1.14–1.31 |
 
-So #140 raises the level by about +0.08 on average, and the highest window reaches 1.31 (+2.35 dBFS). 1.27 is the test window's peak, not the maximum. The test range was re-centred on the record, ±10 %: it went from (1.0, 1.3) to (1.15, 1.40). The pre-#140 value in the test window (1.146) is just below the new lower bound, but other windows of that waveform pass it, so the range is not a reliable revert detector. A real guard would need a statistic over several windows, which is out of scope here.
+So #140 raises the level by about +0.09 on average (window means 1.148 → 1.240), and the highest window reaches 1.31 (+2.35 dBFS). 1.27 is the test window's peak, not the maximum. The test range was re-centred on the record, ±10 %: it went from (1.0, 1.3) to (1.15, 1.40). The pre-#140 value in the test window (1.146) is just below the new lower bound, but other windows of that waveform pass it, so the range is not a reliable revert detector. A real guard would need a statistic over several windows, which is out of scope here.
 
 **Also above full scale.** These are simulated in the PR #124 review and are not tests:
 - **LPF resonance 1 with Osc 2 → LPF Poly Mod** (pulse, amount −1, fc 1 kHz, cluster 40–45): 1.89 (+5.5 dBFS). The Poly Mod grid in `LPF_MODELS.md` (6.3–6.7 before the bus gain) agrees.
@@ -148,5 +148,5 @@ Pan Spread uses a balance law: a voice stays at unity on its own side and is sca
 
 ## Still open
 
-- **Levels that the stage now clips hard.** The HPF-resonance cluster (+12.6 dBFS into the stage), LPF resonance with Poly Mod (+5.5 dBFS, simulated before the mixer model) and effects with feedback (up to +9 dB) are audibly saturated at Master 1. The pulse voicings dropped from +4.6 to +1.2 dBFS with the mixer model (NOC-DSP-MIX-001 part 2, `MIXER_MODEL.md`) and rose to +2.1 dBFS with the in-phase pulse (#140). Whether the resonant levels are right is a question for the filter models and for calibration (NOC-CAL-*), not for the output stage.
+- **Levels that the stage now clips hard.** The HPF-resonance cluster (+12.6 dBFS into the stage), LPF resonance with Poly Mod (+5.5 dBFS, simulated before the mixer model) and effects with feedback (up to +9 dB) are audibly saturated at Master 1. The pulse voicings dropped from +4.6 to +1.2 dBFS with the mixer model (NOC-DSP-MIX-001 part 2, `MIXER_MODEL.md`) and rose to +2.1 dBFS (about +2.35 at worst) with the in-phase pulse (#140). Whether the resonant levels are right is a question for the filter models and for calibration (NOC-CAL-*), not for the output stage.
 - **Mixer model** (NOC-DSP-MIX-001 part 2): done for the summing stage and its THD-vs-level curve (`MIXER_MODEL.md`). Still open: a per-voice spread of the mixer gain, and the levels of the resonant cases above, which belong to the filter models.
