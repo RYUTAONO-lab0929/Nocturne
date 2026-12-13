@@ -14,6 +14,8 @@
 // whose press action steps to the next choice.
 #pragma once
 
+#include <functional>
+
 #include <memory>
 #include <vector>
 
@@ -64,6 +66,9 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
+
+    /** Called for a context-menu click (right-click, Ctrl-click; #56), which selects nothing. */
+    std::function<void()> onPopupMenu;
     bool keyPressed (const juce::KeyPress&) override;
     void focusGained (FocusChangeType) override;
     void focusLost (FocusChangeType) override;

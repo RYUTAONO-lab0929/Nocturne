@@ -18,6 +18,7 @@
 #include "gui/GoldKnob.h"
 #include "gui/LedSelector.h"
 #include "gui/NocturneEditor.h"
+#include "gui/NocturnePanel.h"
 #include "gui/PanelRenderer.h"
 #include "gui/PanelSections.h"
 #include "plugin/PluginProcessor.h"
@@ -74,7 +75,7 @@ juce::Rectangle<int> inEditor (juce::Component& editor, juce::Component& c)
 juce::Label* captionOf (juce::Component& control)
 {
     return dynamic_cast<juce::Label*> (control.getParentComponent()->findChildWithID (
-        control.getComponentID() + gui::NocturneEditor::captionIdSuffix));
+        control.getComponentID() + gui::NocturnePanel::captionIdSuffix));
 }
 
 juce::MouseEvent mouseAt (juce::Component& c, juce::Point<int> pos)
@@ -140,7 +141,8 @@ TEST_CASE ("Every parameter has exactly one bound control in its designed place"
 {
     JuceSession s;
     NocturneProcessor p;
-    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    std::unique_ptr<juce::AudioProcessorEditor> editorOwner (p.createEditor());
+    auto* editor = &dynamic_cast<gui::NocturneEditor&> (*editorOwner).getPanel(); // the scaled content (#56)
     REQUIRE (editor != nullptr);
 
     std::map<juce::String, int> count;
@@ -162,14 +164,15 @@ TEST_CASE ("Every parameter has exactly one bound control in its designed place"
     // With the full table every parameter has its designed place: nothing falls
     // through to a "More" section.
     for (auto* g : groupsOf (*editor))
-        CHECK (g->getText() != gui::NocturneEditor::unlistedSectionTitle);
+        CHECK (g->getText() != gui::NocturnePanel::unlistedSectionTitle);
 }
 
 TEST_CASE ("Moving each control changes its parameter, and changing the parameter moves the control", "[gui][layout]")
 {
     JuceSession s;
     NocturneProcessor p;
-    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    std::unique_ptr<juce::AudioProcessorEditor> editorOwner (p.createEditor());
+    auto* editor = &dynamic_cast<gui::NocturneEditor&> (*editorOwner).getPanel(); // the scaled content (#56)
     auto& apvts = p.getState();
 
     std::map<juce::String, juce::Component*> byId;
@@ -211,7 +214,7 @@ TEST_CASE ("Sections follow the approved concept's rows, with Glide and Voice in
 {
     JuceSession s;
     NocturneProcessor p;
-    gui::NocturneEditor editor (p, p.getState(), gui::kPanelSections, false);
+    gui::NocturnePanel editor (p, p.getState(), gui::kPanelSections, false);
     CHECK (editor.getWidth() == 1360);
     CHECK (editor.getHeight() == 1016);
     // Fits a 1920 x 1080 display with a host window's title bar (40 px) on it.
@@ -277,7 +280,7 @@ TEST_CASE ("No two controls or captions overlap, and everything sits on the face
         // The full editor, and one built from a partial table that sends most
         // parameters to the "More" fallback (which must not overlap either).
         const std::vector<gui::PanelSection> partial = { { "Mixer", { { pid::osc1Level, "Osc 1" } } } };
-        gui::NocturneEditor editor (p, p.getState(), full ? gui::kPanelSections : partial, true);
+        gui::NocturnePanel editor (p, p.getState(), full ? gui::kPanelSections : partial, true);
         INFO ((full ? "full table" : "partial table"));
         const auto face = gui::PanelRenderer::faceArea (editor.getLocalBounds());
         // Clear of the frame: at least 4 px of face between the wood and anything.
@@ -331,7 +334,7 @@ TEST_CASE ("No two controls or captions overlap, and everything sits on the face
             }
             INFO ("caption '" << text << "' in " << captionWidth << " x " << bandHeight << " px");
             CHECK (text.isNotEmpty());
-            const auto lines = gui::NocturneEditor::captionLines (font, text, captionWidth);
+            const auto lines = gui::NocturnePanel::captionLines (font, text, captionWidth);
             CHECK (lines <= 2);
             CHECK ((float) bandHeight >= 2.0f * font.getHeight()); // room for the second line
             captionLines[group->getText()][text.toUpperCase()] = lines;
@@ -384,11 +387,11 @@ TEST_CASE ("Caption line counting wraps words and refuses a word wider than the 
     gui::NocturneLookAndFeel lnf;
     const auto font = lnf.labelFont (gui::type::controlLabelHeight, gui::type::controlLabelTracking);
     const auto width = [&] (const char* t) { return (int) std::ceil (juce::GlyphArrangement::getStringWidth (font, t)); };
-    CHECK (gui::NocturneEditor::captionLines (font, "Cutoff", width ("CUTOFF")) == 1);
-    CHECK (gui::NocturneEditor::captionLines (font, "Pulse Width", width ("PULSE WIDTH")) == 1);
-    CHECK (gui::NocturneEditor::captionLines (font, "Pulse Width", width ("PULSE WIDTH") - 10) == 2);
-    CHECK (gui::NocturneEditor::captionLines (font, "Keyboard", width ("KEYBOARD") - 2) == std::numeric_limits<int>::max());
-    CHECK (gui::NocturneEditor::captionLines (font, "A B C", width ("A")) == 3);
+    CHECK (gui::NocturnePanel::captionLines (font, "Cutoff", width ("CUTOFF")) == 1);
+    CHECK (gui::NocturnePanel::captionLines (font, "Pulse Width", width ("PULSE WIDTH")) == 1);
+    CHECK (gui::NocturnePanel::captionLines (font, "Pulse Width", width ("PULSE WIDTH") - 10) == 2);
+    CHECK (gui::NocturnePanel::captionLines (font, "Keyboard", width ("KEYBOARD") - 2) == std::numeric_limits<int>::max());
+    CHECK (gui::NocturnePanel::captionLines (font, "A B C", width ("A")) == 3);
 }
 
 TEST_CASE ("The walnut frame is about 20 px wide, as in the concept", "[gui][layout][panel]")
@@ -399,7 +402,7 @@ TEST_CASE ("The walnut frame is about 20 px wide, as in the concept", "[gui][lay
 
     JuceSession s;
     NocturneProcessor p;
-    gui::NocturneEditor editor (p, p.getState(), gui::kPanelSections, false);
+    gui::NocturnePanel editor (p, p.getState(), gui::kPanelSections, false);
     const auto img = renderOffscreen (editor);
     const int w = img.getWidth(), h = img.getHeight();
     for (int d : { 2, 10, 18 }) // wood across the whole 20 px on all four sides…
@@ -424,7 +427,7 @@ TEST_CASE ("Section plates stand out from the face, without washing out", "[gui]
 {
     JuceSession s;
     NocturneProcessor p;
-    gui::NocturneEditor editor (p, p.getState(), gui::kPanelSections, false);
+    gui::NocturnePanel editor (p, p.getState(), gui::kPanelSections, false);
     const auto img = renderOffscreen (editor);
     const auto brightness = [&] (int x, int y)
     {
@@ -453,7 +456,7 @@ TEST_CASE ("Every control is announced by its parameter's name and its place on 
 {
     JuceSession s;
     NocturneProcessor p;
-    gui::NocturneEditor editor (p, p.getState());
+    gui::NocturnePanel editor (p, p.getState());
     auto& apvts = p.getState();
     // On the desktop (a native peer, not shown) so that getAccessibilityHandler()
     // works as it does in a host; without a window server that part is skipped.

@@ -16,6 +16,7 @@
 
 #include "gui/DesignSystem.h"
 #include "gui/NocturneEditor.h"
+#include "gui/NocturnePanel.h"
 #include "gui/PanelRenderer.h"
 #include "gui/PanelSections.h"
 #include "plugin/PluginProcessor.h"
@@ -232,7 +233,7 @@ TEST_CASE ("Editor renders the panel once per size and scale and reuses it on re
 {
     JuceSession s;
     NocturneProcessor p;
-    gui::NocturneEditor editor (p, p.getState(), gui::kPanelSections, false);
+    gui::NocturnePanel editor (p, p.getState(), gui::kPanelSections, false);
     auto& panel = editor.getPanelRenderer();
     CHECK (editor.getWidth() == 1360);
     CHECK (editor.getHeight() == 1016);
@@ -299,7 +300,7 @@ TEST_CASE ("At fractional scales the cache is the exact physical size and is bli
     // hair off 1:1 (e.g. one stretched to the bounds: 1813 px into 1812.88).
     JuceSession s;
     NocturneProcessor p;
-    gui::NocturneEditor editor (p, p.getState(), gui::kPanelSections, false);
+    gui::NocturnePanel editor (p, p.getState(), gui::kPanelSections, false);
     auto& panel = editor.getPanelRenderer();
     for (bool native : { false, true })
     for (float scale : { 1.1f, 1.25f, 1.333f, 1.5f, 1.75f })
@@ -373,7 +374,7 @@ TEST_CASE ("A scale change that moves the physical width by one pixel re-renders
 
     // The same through the editor's paint(): one device pixel wider re-renders.
     NocturneProcessor p;
-    gui::NocturneEditor editor (p, p.getState(), gui::kPanelSections, false);
+    gui::NocturnePanel editor (p, p.getState(), gui::kPanelSections, false);
     auto& panel = editor.getPanelRenderer();
     renderOffscreen (editor, 1.0f);
     const auto before = panel.getRenderCount();
@@ -405,7 +406,7 @@ TEST_CASE ("Editor paint() neither renders nor allocates once the panel is cache
 {
     JuceSession s;
     NocturneProcessor p;
-    gui::NocturneEditor editor (p, p.getState(), gui::kPanelSections, false);
+    gui::NocturnePanel editor (p, p.getState(), gui::kPanelSections, false);
     for (float scale : { 1.0f, 2.0f })
     {
         INFO ("scale " << scale);
@@ -449,7 +450,7 @@ TEST_CASE ("Sections and the footer read-out sit on the face, clear of the walnu
     NocturneProcessor p;
     for (bool showUnlisted : { false, true })
     {
-        gui::NocturneEditor editor (p, p.getState(), gui::kPanelSections, showUnlisted);
+        gui::NocturnePanel editor (p, p.getState(), gui::kPanelSections, showUnlisted);
         const auto face = gui::PanelRenderer::faceArea (editor.getLocalBounds());
         std::vector<juce::Component*> parts;
         collectControls (editor, parts);

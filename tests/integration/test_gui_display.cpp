@@ -17,6 +17,7 @@
 #include "gui/Led.h"
 #include "gui/LedSelector.h"
 #include "gui/NocturneEditor.h"
+#include "gui/NocturnePanel.h"
 #include "gui/ParameterReadout.h"
 #include "gui/SevenSegmentDisplay.h"
 #include "plugin/PluginProcessor.h"
@@ -325,7 +326,7 @@ TEST_CASE ("Every editor switch has an LED that follows its parameter", "[gui][l
     JuceSession s;
     NocturneProcessor p;
     std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
-    auto* editor = dynamic_cast<gui::NocturneEditor*> (ed.get());
+    auto* editor = &dynamic_cast<gui::NocturneEditor&> (*ed).getPanel(); // the scaled content (#56)
     REQUIRE (editor != nullptr);
 
     std::vector<juce::ToggleButton*> buttons;
@@ -362,7 +363,7 @@ TEST_CASE ("Every editor switch has an LED that follows its parameter", "[gui][l
         const auto id = b->getComponentID();
         INFO ("switch " << id);
         auto& param = paramOf (p, id.toRawUTF8());
-        auto* led = dynamic_cast<Led*> (b->findChildWithID (id + gui::NocturneEditor::ledIdSuffix));
+        auto* led = dynamic_cast<Led*> (b->findChildWithID (id + gui::NocturnePanel::ledIdSuffix));
         REQUIRE (led != nullptr);
         CHECK (led->getBoundParameter() == &param);
         CHECK (b->getProperties()[gui::NocturneLookAndFeel::externalLedProperty]); // not drawn twice
@@ -422,7 +423,7 @@ TEST_CASE ("Editor read-out shows the parameter that changed last and follows au
     JuceSession s;
     NocturneProcessor p;
     std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
-    auto* editor = dynamic_cast<gui::NocturneEditor*> (ed.get());
+    auto* editor = &dynamic_cast<gui::NocturneEditor&> (*ed).getPanel(); // the scaled content (#56)
     REQUIRE (editor != nullptr);
     auto& readout = editor->getReadout();
     auto& display = readout.getDisplay();

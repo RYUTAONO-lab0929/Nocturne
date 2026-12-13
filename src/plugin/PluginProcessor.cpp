@@ -3,6 +3,9 @@
 #include "gui/NocturneEditor.h"
 #include "state/StateFormat.h"
 
+#include <cmath>
+#include <cstdlib>
+
 namespace nocturne
 {
 NocturneProcessor::NocturneProcessor()
@@ -10,6 +13,7 @@ NocturneProcessor::NocturneProcessor()
       apvts (*this, nullptr, "NocturneState", createParameterLayout()),
       snapshot (bindLiveParams())
 {
+    reportedMappingRevision = midiLearn.getMappingRevision();
     // Before prepareToPlay the rate is unknown: report the 2x latency (47),
     // which is right below 176.4 kHz; prepareToPlay sets the real one.
     setLatencySamples (dsp::NewtonLowpass::latencySamples());
@@ -121,7 +125,15 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m, int sampleOffset
     {
         auto current = [this] (int i) { return live.value ((std::size_t) i); }; // for CC 96 / 97
         midi::ParamChange change;
-        if (midiParams.controller (m.getChannel(), m.getControllerNumber(), m.getControllerValue(), current, change))
+        // A learned CC (#56) first: while learning, this CC is assigned; a
+        // learned CC overrides the fixed map for that CC. Reserved CCs (data
+        // entry, (N)RPN select) never reach a learned mapping, so the NRPN
+        // parser always sees them. Learned CCs bypass ParamReceiver's Mode
+        // (Param Rcv) and receiveChannel: they are the user's explicit
+        // assignment and work on every channel (both are fixed at All today).
+        const int cc = m.getControllerNumber(), ccValue = m.getControllerValue();
+        if (midiLearn.controller (cc, ccValue, change)
+            || midiParams.controller (m.getChannel(), cc, ccValue, current, change))
         {
             // The sound takes the value now, at this event (the caller re-reads
             // the snapshot after every event); the host parameter follows on
@@ -329,9 +341,47 @@ int NocturneProcessor::applyMidiParameterChanges()
 
 juce::AudioProcessorEditor* NocturneProcessor::createEditor()
 {
-    // Every parameter on the Nocturne LookAndFeel (NOC-GUI-001); the concept
-    // panel layout follows in NOC-GUI-005.
-    return new gui::NocturneEditor (*this, apvts);
+    // The panel (every parameter, NOC-GUI-001/005) inside the scaling editor
+    // with MIDI learn and undo (NOC-GUI-007).
+    return new gui::NocturneEditor (*this);
+}
+
+bool NocturneProcessor::undoParameterChange()
+{
+    applyPendingUndoClear();
+    return parameterUndo.undo();
+}
+
+bool NocturneProcessor::redoParameterChange()
+{
+    applyPendingUndoClear();
+    return parameterUndo.redo();
+}
+
+void NocturneProcessor::applyPendingUndoClear()
+{
+    if (undoClearPending.exchange (false))
+        parameterUndo.clear();
+}
+
+void NocturneProcessor::setEditorScale (float scale) noexcept
+{
+    if (std::isfinite (scale))
+        editorScale.store (juce::jlimit (gui::metrics::minEditorScale, gui::metrics::maxEditorScale, scale),
+                           std::memory_order_relaxed);
+}
+
+void NocturneProcessor::reportMidiLearnChanges()
+{
+    // A learned or forgotten CC changes the saved state but no parameter:
+    // tell the host, so the project counts as modified.
+    if (mappingRestorePending.exchange (false, std::memory_order_acquire))
+        reportedMappingRevision = restoredMappingRevision.load (std::memory_order_relaxed);
+    const auto rev = midiLearn.getMappingRevision();
+    if (rev == reportedMappingRevision)
+        return;
+    reportedMappingRevision = rev;
+    updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
 }
 
 void NocturneProcessor::collectRecordedSequence()
@@ -374,6 +424,21 @@ void NocturneProcessor::getStateInformation (juce::MemoryBlock& destData)
     juce::ValueTree sequence ("SEQUENCE");
     sequence.setProperty ("data", juce::String (state::writeSequenceLines (getSequence())), nullptr);
     state.appendChild (sequence, nullptr);
+    // MIDI learn (#56): one MAP per learned CC, by parameter ID (IDs are permanent).
+    juce::ValueTree learn ("MIDI_LEARN");
+    for (int cc = 0; cc < midi::MidiLearn::numCcs; ++cc)
+        if (const int param = midiLearn.paramFor (cc); param >= 0)
+        {
+            juce::ValueTree map ("MAP");
+            map.setProperty ("cc", cc, nullptr);
+            map.setProperty ("param", juce::String (state::kParams[(std::size_t) param].id), nullptr);
+            learn.appendChild (map, nullptr);
+        }
+    state.appendChild (learn, nullptr);
+    // The editor's size (#56).
+    juce::ValueTree editor ("EDITOR");
+    editor.setProperty ("scale", (double) getEditorScale(), nullptr);
+    state.appendChild (editor, nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -426,6 +491,41 @@ void NocturneProcessor::setStateInformation (const void* data, int sizeInBytes)
         if (auto* s = xml->getChildByName ("SEQUENCE"))
             sequence = state::readSequenceLenient (s->getStringAttribute ("data").toStdString());
     setSequence (sequence);
+
+    // MIDI learn (#56): the saved mappings replace the current ones; a state
+    // without MIDI_LEARN (older sessions) has none. Rows that do not name a
+    // learnable CC and parameter are skipped (lenient, like the parameters).
+    midiLearn.clear();
+    if (auto* learn = xml->getChildByName ("MIDI_LEARN"))
+        for (auto* map : learn->getChildWithTagNameIterator ("MAP"))
+        {
+            const auto ccText = map->getStringAttribute ("cc").trim();
+            const auto index = state::indexOf (map->getStringAttribute ("param").toStdString());
+            if (ccText.isNotEmpty() && ccText.length() <= 3 && ccText.containsOnly ("0123456789") && index.has_value())
+                midiLearn.assign (ccText.getIntValue(), (int) *index);
+        }
+    // The editor's size (#56); a state without it keeps the current size.
+    if (auto* editor = xml->getChildByName ("EDITOR"))
+    {
+        // Only a complete number counts ("-", "+", "1.2x" are ignored, not 0).
+        const auto text = editor->getStringAttribute ("scale").trim().toStdString();
+        char* end = nullptr;
+        const double value = std::strtod (text.c_str(), &end);
+        if (! text.empty() && end == text.c_str() + text.size() && std::isfinite (value))
+            setEditorScale ((float) value);
+    }
+    // The restored mappings are the saved state, not a change to it: the timer
+    // adopts this revision instead of telling the host (which would mark a
+    // freshly loaded project as modified). Any thread: published atomically.
+    restoredMappingRevision.store (midiLearn.getMappingRevision(), std::memory_order_relaxed);
+    mappingRestorePending.store (true, std::memory_order_release);
+    // Undo steps refer to the values this restore replaces. The history is
+    // message-thread only: cleared here on the message thread, else by the
+    // timer or the next undo.
+    if (juce::MessageManager::existsAndIsCurrentThread())
+        parameterUndo.clear();
+    else
+        undoClearPending.store (true);
 
     chordCapture.discard();
     midiMailbox.clear(); // values received before the restore must not overwrite it

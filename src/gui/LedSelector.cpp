@@ -193,6 +193,12 @@ void LedSelector::focusLost (FocusChangeType)
 
 void LedSelector::mouseDown (const juce::MouseEvent& e)
 {
+    if (e.mods.isPopupMenu()) // the context menu (#56), not a selection
+    {
+        if (onPopupMenu)
+            onPopupMenu();
+        return;
+    }
     if (! isEnabled())
         return;
     for (int k = 0; k < getNumChoices(); ++k)

@@ -200,9 +200,15 @@ void GoldKnob::updateReadout()
         return;
     }
 
-    // The read-out lives in the editor (or the top-level component), not in the
-    // knob's section, so it can overlap the caption and is never clipped.
-    auto* host = static_cast<juce::Component*> (findParentComponentOfClass<juce::AudioProcessorEditor>());
+    // The read-out lives in the panel (the first parent marked readoutHostProperty,
+    // #56: it scales with the panel), else the editor or the top-level component,
+    // not in the knob's section, so it can overlap the caption and is never clipped.
+    juce::Component* host = nullptr;
+    for (auto* p = getParentComponent(); p != nullptr && host == nullptr; p = p->getParentComponent())
+        if (p->getProperties().contains (readoutHostProperty))
+            host = p;
+    if (host == nullptr)
+        host = findParentComponentOfClass<juce::AudioProcessorEditor>();
     if (host == nullptr)
         host = getTopLevelComponent();
     if (host == nullptr || host == this)
@@ -248,6 +254,12 @@ void GoldKnob::mouseExit (const juce::MouseEvent&)
 
 void GoldKnob::mouseDown (const juce::MouseEvent& e)
 {
+    if (e.mods.isPopupMenu()) // the context menu (#56): no drag follows (mouseIsDown stays false)
+    {
+        if (onPopupMenu)
+            onPopupMenu();
+        return;
+    }
     if (! isEnabled())
         return;
     if (keyboardFocusShown)
@@ -313,7 +325,7 @@ void GoldKnob::mouseUp (const juce::MouseEvent&)
 
 void GoldKnob::mouseDoubleClick (const juce::MouseEvent& e)
 {
-    if (! isEnabled())
+    if (! isEnabled() || e.mods.isPopupMenu())
         return;
     // JUCE 9 sends this after the second mouse-up. Should it come while the button
     // is still down, the reset closes any drag and the rest of that press is ignored.
