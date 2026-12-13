@@ -6,7 +6,7 @@ Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFER
 
 | Feature | Evidence | Priority | Impl. status | Notes |
 |---|---|---|---|---|
-| 6-voice polyphony, voice allocation | D (OM p.1) | P0 | NOT_STARTED | Allocation/steal policy U |
+| 6-voice polyphony, voice allocation | D (OM p.1) | P0 | NOT_STARTED | Allocation/steal policy U. Click-free steal: a sounding voice taken by a different note fades out over 3 ms first (steal transient under −60 dB, #34, VCA.md) |
 | Osc 1 & 2 continuous shape tri→saw→pulse | D (OM p.17-18) | P0 | DONE_BASELINE | Morph curve U; model: skewed triangle → saw → in-phase pulse (I, docs/architecture/OSC_MORPH.md) |
 | Pulse width (bidirectional from square) | D (OM p.18) | P0 | NOT_STARTED | Moving-edge PolyBLEP for LFO/audio-rate PWM (NOC-DSP-OSC-006); aliasing vs oversampling in docs/validation/OSC_ALIASING.md |
 | Osc coarse freq (semitones, 0-60) | D (OM p.18, p.79) | P0 | NOT_STARTED | |

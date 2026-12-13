@@ -123,7 +123,9 @@ public:
         // counts as held (INFERRED, U-GLD-2).
         const auto& g = params.glide;
         const bool glide = g.on && (! g.legatoOnly() || anyHeld);
-        voices[(size_t) v].start (note, velocity, ++clock, glide, g);
+        // A sounding voice taken by a different note fades its old note out
+        // first (steal fade, NOC-VOICE-004); a same-note retrigger does not.
+        voices[(size_t) v].start (note, velocity, ++clock, glide, g, true, true);
     }
 
     void noteOff (int note) noexcept

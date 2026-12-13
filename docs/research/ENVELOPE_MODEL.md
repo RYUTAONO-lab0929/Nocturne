@@ -41,7 +41,7 @@ The manual has a section on changing the Filter Envelope's response curve [OM p.
 - Time ranges (ms) for A/D/R at 0 and 127 — UNVERIFIED.
 - Time-curve mapping (knob→time; exponential likely) — INFERRED.
 - Segment shapes (linear attack vs RC-style exponential attack; exponential decay/release) — UNVERIFIED. INFERRED: analog-style RC curves with attack targeting an overshoot level, as in many analog polys.
-- Retrigger behaviour in polyphonic voice stealing (restart from current level vs zero) — UNVERIFIED (INFERRED: from current level to avoid clicks).
+- Retrigger behaviour in polyphonic voice stealing (restart from current level vs zero) — UNVERIFIED. Baseline (NOC-VOICE-004): a steal by a different note fades the old note out over 3 ms and restarts the amp envelope from zero (VCA.md, Steal fade); a same-note retrigger and unison moves restart from the current level (INFERRED).
 - Velocity depth on VCA — UNVERIFIED.
 - Envelope variation per voice in Vintage mode — documented to exist [ADD p.5], magnitudes UNVERIFIED.
 - Sustain pedal effect on release — CC64 ≥ 64 holds envelopes in sustain [OM p.74].
