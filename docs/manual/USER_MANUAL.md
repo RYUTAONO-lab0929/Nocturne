@@ -631,7 +631,7 @@ A stereo distortion followed by two effect slots in series [OM p.28-33, p.48]. S
 
 ### Sequencer
 
-A 64-step polyphonic step sequencer [OM p.42-46]: each step holds up to six notes
+A 64-step polyphonic step sequencer [OM p.41-46]: each step holds up to six notes
 with their velocities, a rest or a tie. The sequence is part of the program: it is
 saved with your session and with preset files. It plays at the arpeggiator's tempo
 and Value. Rules Nocturne uses where the hardware's documents are silent are INFERRED
@@ -648,18 +648,21 @@ and listed in [SEQUENCER.md](../specs/SEQUENCER.md).
   Value (Quarter = one beat); each step sounds for half its length unless the next
   step is a tie. When the host plays, the steps sit on its bar grid; when it is
   stopped, the sequence starts with step 1 at once and keeps running at the last
-  tempo. While Play or Record is on, the arpeggiator is off and keys play normally.
+  tempo. While Play or Record is on, the arpeggiator and Hold are off and keys play
+  normally (a latched arpeggio stops); the sustain pedal still holds the sequence's notes.
 - **Record** (`seq_record`) — "Sequencer Record". With Play off, step entry: hold one
   or more keys (up to six) and let go of all of them to enter them as the next step.
   The first entry replaces the old sequence; the sequence ends at the last step
   entered. With Play on, a key transposes the playing sequence relative to middle C
-  (C4) from its next step, and is not itself played [OM p.44]. With **Unison** on,
+  (C4) from its next step, and is not itself played [OM p.43]. With **Unison** on,
   keys transpose a playing sequence without Record. Details INFERRED (U-SEQ-2, U-SEQ-3).
 - **Rest/Tie** (`seq_rest_tie`) — "Sequencer Rest/Tie". Each click is one press:
   with no key held it enters a rest; with keys held it enters them and then a tie,
-  which holds them over one more step [OM p.43]. Not saved: it always loads off.
+  which holds them over one more step [OM p.42]. Every click counts, on or off, so its
+  light only shows whether the number of presses is odd. Not saved: it always loads off.
 - **Back** (`seq_step_back`) — "Sequencer Step Back". Each click erases the last step
-  entered; the sequence then ends there [OM p.43]. Not saved: it always loads off.
+  entered; the sequence then ends there [OM p.44]. As Rest/Tie, every click counts.
+  Not saved: it always loads off.
 
 ### Globals
 

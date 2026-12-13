@@ -85,10 +85,10 @@ No tagged release exists, so ranges under version hint 1 may still change (CLAUD
 
 | Matrix ID | Plug-in ID | Hardware range | Default | Engine value | Notes |
 |---|---|---|---|---|---|
-| seq_on | seq_on | 0/1 | 0 | Play on/off | NRPN 168 Seq On/Off DOCUMENTED (OM p.80); read as the Play switch INFERRED (U-SEQ-5) |
-| seq_record | seq_record | 0/1 | 0 | Record on/off | switch DOCUMENTED (OM p.42); not automatable, saved as 0 |
-| seq_rest_tie | seq_rest_tie | 0/1 | 0 | each change = one press | button DOCUMENTED (OM p.42-43); not automatable, saved as 0 |
-| seq_step_back | seq_step_back | 0/1 | 0 | each change = one press | button DOCUMENTED (OM p.43-44); not automatable, saved as 0 |
+| seq_on | seq_on | 0/1 | 0 | Play on/off | Play switch DOCUMENTED (OM p.43, p.46); NRPN 168 Seq On/Off DOCUMENTED (OM p.80), read as the Play switch INFERRED (U-SEQ-5) |
+| seq_record | seq_record | 0/1 | 0 | Record on/off | switch DOCUMENTED (OM p.42, p.46); not automatable, saved as 0 |
+| seq_rest_tie | seq_rest_tie | 0/1 | 0 | each change = one press | tens/increment button DOCUMENTED (OM p.42); not automatable, saved as 0 |
+| seq_step_back | seq_step_back | 0/1 | 0 | each change = one press | bank/decrement button DOCUMENTED (OM p.44); not automatable, saved as 0 |
 
 `hw::toSeqSettings` takes Clock Value from `toArpSettings` (shared, OM p.46) and Unison from `unison_on`. The sequence length and steps (NRPN 169, 256-1023) are sequence data saved with the program, not parameters; Seq Mode / Play Mode (170 / 171) are not implemented (U-SEQ-5). Behaviour: [SEQUENCER.md](SEQUENCER.md).
 
