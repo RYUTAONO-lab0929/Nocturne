@@ -12,7 +12,7 @@ gives a manual check (M1 … M22) for the part that only Live can show. Fill in 
 Evidence tags (as in the rest of the project): **DOCUMENTED** (Ableton's documentation
 says so), **INFERRED** (our expectation, reasoned from the code or the documentation;
 Live may differ), **UNVERIFIED** (unknown until someone tries), **UNSUPPORTED** (Live or
-Nocturne does not offer it). Nothing here is measured.
+Nocturne does not offer it). No measurements were taken for this file.
 
 Contents: [Scope and safety](#1-scope-and-safety) ·
 [AU and VST3](#au-and-vst3-in-live) · [Coverage table](#2-coverage-table) ·
@@ -42,8 +42,18 @@ Contents: [Scope and safety](#1-scope-and-safety) ·
   `2` = app). Note the folder it prints. It never touches other plug-ins, presets or
   settings ([PACKAGING.md](../release/PACKAGING.md)). Local builds are ad-hoc signed,
   not notarized: they run on the Mac that built them. Never turn Gatekeeper off.
+- **Back up an older Nocturne first.** If a Nocturne was installed before, its earlier
+  backup sets are in `~/Library/Application Support/Nocturne/backups/`. `install.sh`
+  keeps only the set it makes plus the 2 newest older install sets and deletes the
+  rest, so repeated reinstalls during testing can remove the backup of your original
+  version. Copy the folder somewhere safe before the first install:
+  `ditto "$HOME/Library/Application Support/Nocturne/backups" "$HOME/Music/Nocturne-QA/backups-copy"`.
+- **Write down Live's settings before you change them**: Settings → Plug-Ins (the Audio
+  Units and VST3 switches), Settings → Audio (sample rate, buffer size) and Options →
+  Delay Compensation. Put them back when you are done.
 - **Rescan in Live.** Quit and restart Live after installing (Live loads a plug-in
-  binary once per session). In Settings → Plug-Ins, check that "Use Audio Units v2"
+  binary only once while it runs, so a new build needs a restart: INFERRED). In
+  Settings → Plug-Ins, check that "Use Audio Units v2"
   (or "Use Audio Units") and "Use VST3 Plug-In System Folders" are on, then press
   Rescan (Live 12.1: hold Alt/Option and press Rescan for a full rescan). See
   Ableton's articles *Rescanning plug-ins in Live 12.1* and *VST/AU plug-in doesn't
@@ -51,12 +61,24 @@ Contents: [Scope and safety](#1-scope-and-safety) ·
 - **Afterwards: uninstall.** Close the scratch Set, quit Live, then
   `./scripts/uninstall.sh`. It moves the bundles into a backup set
   (`…/backups/<time>-uninstall/`) rather than deleting them. If you had an older
-  Nocturne installed before, it is in the backup folder `install.sh` printed: move its
-  three bundles back by hand. Rescan in Live again so it forgets the plug-in. Delete the
+  Nocturne installed before, it is in the backup folder `install.sh` printed (or in your
+  copy). The slots are numbered, not named: `0` is the VST3, `1` the AU, `2` the app.
+  After `uninstall.sh`, put them back with (replace `<time>` with the printed folder;
+  skip a line whose slot does not exist):
+
+  ```bash
+  B="$HOME/Library/Application Support/Nocturne/backups/<time>"
+  mv "$B/0" "$HOME/Library/Audio/Plug-Ins/VST3/Nocturne.vst3"
+  mv "$B/1" "$HOME/Library/Audio/Plug-Ins/Components/Nocturne.component"
+  mv "$B/2" "$HOME/Applications/Nocturne.app"
+  ```
+
+  Rescan in Live again so it forgets the plug-in. Delete the
   scratch folder when you are done reporting.
-- **Live's own files.** Live keeps its plug-in database and `Log.txt` in
-  `~/Library/Preferences/Ableton/Live 12.x.x/`. Read them for a report; do not edit
-  or delete them.
+- **Live's own files.** Live writes `Log.txt` to
+  `~/Library/Preferences/Ableton/Live 12.x.x/`; read it for a report, do not edit it.
+  Do not reset or delete Live's plug-in database; if it ever needs it, follow Ableton's
+  article *Resetting Live's Database* on help.ableton.com.
 
 ### AU and VST3 in Live
 
@@ -66,7 +88,7 @@ Contents: [Scope and safety](#1-scope-and-safety) ·
 | Identity | category Instrument / Synth, manufacturer "Nocturne Audio" | type `aumu` (music device), subtype `Nct6`, manufacturer `Nctn` |
 | Checked by CI | pluginval strictness 10, headless (GUI tests skipped in CI) | **not checked by CI**: run `auval` (M1) |
 | Found by Live | scans the VST3 system folders | asks macOS for registered Audio Units; a component that fails Apple's validation may be hidden (INFERRED) |
-| Received CC / NRPN | the host turns CCs into parameter streams, so the four messages of an NRPN sent at the same instant can arrive out of order (INFERRED, see the manual's MIDI section) | CCs arrive as MIDI, in order |
+| Received CC / NRPN | the host turns CCs into parameter streams, so the four messages of an NRPN sent at the same instant can arrive out of order (INFERRED, see the manual's MIDI section) | CCs arrive as MIDI, in order (INFERRED) |
 | Sets | a Set saved with the VST3 reopens with the VST3; Live does not swap one format for the other (INFERRED) | the same for AU |
 
 Test both formats, on separate tracks or in separate Sets. The plug-in's saved state is
@@ -78,12 +100,12 @@ Status: **VERIFIED** = proved automatically by the named tests or CI steps, noth
 Live needed for the claim made in the row; **PARTIAL** = the named tests prove
 Nocturne's side, the Live side is the manual check; **MANUAL** = only Live can show it.
 "§17 item" is the wording of MASTER_PLAN §17 (each one appears once); "—" marks an extra
-check asked for in #65. No row says that anything was verified in Live.
+check asked for in #65. No row claims a result from Live.
 
 <!-- checklist:begin -->
 | Check | §17 item | Status | Automated evidence (outside Live) | Manual |
 |---|---|---|---|---|
-| Plug-in conforms to the VST3 API | — | VERIFIED | `scripts/validate.sh` and `.github/workflows/ci.yml` step "pluginval (strictness 10, headless)"; release builds also in `.github/workflows/release.yml` | — |
+| Passes pluginval strictness 10 (headless, VST3 only) | — | VERIFIED | `scripts/validate.sh` and `.github/workflows/ci.yml` step "pluginval (strictness 10, headless)"; release builds also in `.github/workflows/release.yml` | — |
 | Bundles are arm64-only and correctly signed | — | VERIFIED | `.github/workflows/ci.yml` steps "Verify arm64 binaries" and "Bundle signatures (ad-hoc, strict verify)" | — |
 | Install, update, uninstall with backup and rollback | — | VERIFIED | `tests/scripts/test_install.sh`, `tests/scripts/test_update.sh`, run by `.github/workflows/ci.yml` step "Install/uninstall scripts (temporary HOME)" | — |
 | Live lists the VST3 as an instrument; AU passes auval | VST3 recognised as instrument | PARTIAL | VST3 category and synth flags are what pluginval loads: `.github/workflows/ci.yml` "pluginval (strictness 10, headless)". The AU is not validated anywhere | M1 |
@@ -97,7 +119,7 @@ check asked for in #65. No row says that anything was verified in Live.
 | Device preset save / load; host program list | presets | PARTIAL | `tests/unit/test_state_format.cpp` "Preset text round-trips exactly at 6 decimals" and "Malformed preset files are rejected" (Nocturne's own preset files; no browser yet, #55) | M19 |
 | Save and reopen the Set, compare | save/reload | PARTIAL | `tests/integration/test_plugin_state.cpp` "Plug-in state round-trips and is written as the current version" and "Plug-in ignores malformed session data without crashing" | M10 |
 | Duplicate track | — | PARTIAL | `tests/integration/test_plugin_state.cpp` "Plug-in state round-trips and is written as the current version" (Live duplicates through the same state) | M11 |
-| Freeze, Flatten, Export equal real-time playback | offline render | PARTIAL | `tests/integration/test_plugin_midi_params.cpp` "Plug-in: the same MIDI clip renders the same at any block size"; `tests/regression/test_audio_regression.cpp` "determinism: seeded random sources render identically, at any block size" | M12 |
+| Freeze, Flatten, Export sound like real-time playback | offline render | PARTIAL | Within one instance and session, rendering does not depend on the block size: `tests/integration/test_plugin_midi_params.cpp` "Plug-in: the same MIDI clip renders the same at any block size"; `tests/regression/test_audio_regression.cpp` "determinism: seeded random sources render identically, at any block size". Not proved: that two renders at different times are sample-identical (oscillators run free) | M12 |
 | LFO and delay sync to tempo; loop; seek | tempo follow | PARTIAL | `tests/integration/test_plugin_clock.cpp` "Processor clock follows the host play head" and "LFO Sync locks the LFO phase to the host position"; `tests/unit/test_host_clock.cpp` "Tempo changes and loop jumps: no step lost or duplicated"; `tests/unit/test_lfo_sync.cpp` "Synced LFO ignores the free rate and key reset; follows host jumps"; `tests/unit/test_effects_chain.cpp` "Delay sync: manual divisions, 1 s maximum by halving" | M9 |
 | Several instances at once | multi-instance | PARTIAL | `tests/regression/test_audio_regression.cpp` "determinism: two engines alive at once render identically"; pluginval (`.github/workflows/ci.yml` "pluginval (strictness 10, headless)") | M17 |
 | Sample rate 44.1 … 192 kHz | — | PARTIAL | `tests/regression/test_audio_regression.cpp` "pitch and envelope timing do not depend on the sample rate"; `tests/integration/test_plugin_latency.cpp` "The processor reports the new latency when the host changes the sample rate"; `CMakeLists.txt` soak tests "stress.soak_short_seed" (re-prepare scene, 44.1–192 kHz) | M13 |
@@ -110,8 +132,8 @@ check asked for in #65. No row says that anything was verified in Live.
 | No hanging notes on stop (All Notes Off) | — | PARTIAL | `tests/unit/test_unison.cpp` "All Notes Off and All Sound Off clear the unison key stack"; `tests/unit/test_dsp_core.cpp` "All Sound Off silences immediately"; `CMakeLists.txt` "stress.soak_detects_" (stuck-voice check after All Notes Off) | M22 |
 <!-- checklist:end -->
 
-Summary: 12 of 12 §17 items are PARTIAL (Nocturne's side tested, Live side manual); none
-is VERIFIED in Live. Of the 13 extra rows, 3 are VERIFIED without Live (pluginval,
+Summary: 12 of 12 §17 items are PARTIAL (Nocturne's side tested, Live side manual); no
+item has been run in Live yet. Of the 13 extra rows, 3 are VERIFIED without Live (pluginval,
 binaries and signatures, install scripts), 9 PARTIAL and 1 MANUAL.
 
 ## Before you open Live
@@ -141,7 +163,9 @@ says otherwise. Default Live settings: 48 kHz, buffer 256, Delay Compensation on
    `auval -v aumu Nct6 Nctn`
 
 Expected: Nocturne appears once per format, with Live's instrument icon (not as an
-audio effect). `auval` ends with "AU VALIDATION SUCCEEDED". If the AU is missing in Live
+audio effect). `auval` ends with "AU VALIDATION SUCCEEDED". If `auval` says it cannot find a
+freshly installed component, list the registered units with `auval -a`, or log out and
+in again so macOS registers it (UNVERIFIED), then retry. If the AU is missing in Live
 while the VST3 is there, attach the `auval` output.
 
 ### M2 · Loads on a MIDI track
@@ -150,9 +174,10 @@ while the VST3 is there, attach the `auval` output.
 2. Try dragging it onto an audio track.
 
 Expected: on the MIDI track the device appears and the track meter stays at silence
-until a note plays. On an audio track Live places it on a new MIDI track instead
-(instruments need MIDI, DOCUMENTED Live behaviour) or refuses. No error dialog; nothing
-new in `Log.txt` about Nocturne.
+until a note plays. On an audio track Nocturne does not end up as a working instrument
+on that audio track; write down what Live does instead (for example, it creates a new
+MIDI track for it: UNVERIFIED). No error dialog; nothing new in `Log.txt` about
+Nocturne.
 
 ### M3 · Editor: open, close, Retina, size
 
@@ -179,11 +204,15 @@ no clicks between notes, silence once the clip stops (after the release).
 ### M5 · 6-note chords, voice stealing, unison
 
 1. Clip: a 6-note chord (C3 E3 G3 B3 D4 F4) held for one bar, then a 7-note chord.
-2. Turn Voice > Unison on; play the 6-note chord again; then set Unison voices 1 … 6.
+2. Turn Voice > Unison on; play the 6-note chord again; then step Voice > Unison Mode
+   through 1 Voice, 2 Voices … 6 Voices, playing a single held note each time.
 
 Expected: all 6 notes of the first chord sound; in the 7-note chord the oldest note is
-taken over (a short 3 ms fade, no click). With Unison on, one note at a time sounds on a
-stack of voices; the newest key wins with the default key mode.
+taken over (a short 3 ms fade, no click). With Unison on, one pitch sounds at a time:
+from the 6-note chord, only one note (which one depends on Key Mode). Each step of
+Unison Mode makes the single note thicker (more detuned voices with Slop up, louder);
+changing the mode releases the notes sounding, which is intended. The last choice,
+Chord, plays a stored chord (Chord Learn is used in M18).
 
 ### M6 · Knobs
 
@@ -222,19 +251,26 @@ The CC and NRPN numbers are in the manual's control tables ("HW CC / NRPN").
 
 1. In a MIDI clip draw a CC 102 envelope (LPF cutoff) from 0 to 127 over one bar
    (clip Envelopes → MIDI Ctrl). Play it.
-2. Send a 14-bit NRPN to LPF cutoff (NRPN 45): CC 99 = 0, CC 98 = 45, CC 6 = 0,
-   CC 38 = 80, spaced at least one tick apart. Then the same four at the same instant.
+2. A 14-bit NRPN to LPF cutoff (NRPN 45). In a new 1-bar MIDI clip, open Envelopes →
+   MIDI Ctrl and draw four lanes, each a single step from its start value: CC 99 = 0
+   from beat 1, CC 98 = 45 from beat 2, CC 6 = 0 from beat 3, CC 38 = 80 from beat 4
+   (so each lane changes once, one beat after the previous one). Play it once and look
+   at Filter > Cutoff. Whether Live sends a lane value that does not change is
+   UNVERIFIED: if nothing moves, draw each lane starting one value off (e.g. CC 98 at
+   44, then 45) and retry.
+   *Optional, needs a MIDI tool* (a MIDI sender app or Max for Live device that can send
+   the four CCs in one burst): send the same four messages at the same instant.
 3. **#57 caveat.** In the Arrangement, arm Automation Arm and Arrangement Record while
    the clip from step 1 plays.
 
 Expected: (1) the cutoff knob and the sound follow the CC (the knob may lag by about
-1/30 s). (2) Spaced: the cutoff goes to 80 in both formats. At the same instant: the AU
-gets it right; the VST3 may apply it to the wrong control or not at all, because Live
+1/30 s). (2) Spaced: the Filter > Cutoff knob reads "156 Hz" (value 80) in both
+formats. Optional burst: the AU gets it right; the VST3 may apply it to the wrong control or not at all, because Live
 delivers CCs to a VST3 as separate parameter streams (INFERRED; record what happens).
 (3) Received values are written to the host without a touch gesture. Live may still
 record them as automation of Cutoff (UNVERIFIED): note whether a Cutoff envelope
-appears. Either result is acceptable; it must not break the clip or the Set. Undo
-removes it.
+appears. Either result is acceptable; it must not break the clip or the Set. Cmd-Z
+should remove a recorded envelope (UNVERIFIED).
 
 ### M9 · Tempo follow: LFO sync, delay sync, loop, seek
 
@@ -243,7 +279,7 @@ removes it.
 2. Change the tempo to 90, then 140, while playing.
 3. Loop bars 1–2 in the Arrangement; let it loop 4 times. Then click (seek) to bar 9
    and back to bar 1 while playing.
-4. Effects On, Effect A = Digital Delay with Sync on; play staccato notes.
+4. Effects > FX On = On, Effect A = Digital Delay with Sync on; play staccato notes.
 
 Expected: the tremolo stays on the beat grid at every tempo; after each loop jump and
 seek the LFO phase restarts in line with the bar, not where it was (it follows the host
@@ -257,9 +293,13 @@ Stopped transport: the LFO keeps running at the last tempo (free-running, CLOCK.
 2. Save the Set, close it, reopen it. Export the same 4 bars again (B).
 3. Compare: put A and B on two audio tracks, one with Utility phase-inverted, and play.
 
-Expected: every parameter shows the same value after reopening; Chord Learn is off; A
-and B cancel to silence (or below about −90 dBFS) when Slop is 0. With Slop or noise on,
-renders differ only by the random drift (INFERRED: seeded per instance).
+Expected: every parameter shows the same value after reopening, Chord Learn is off,
+and A and B sound the same by ear. They will usually **not** cancel to silence in the
+phase-invert test, and that is not a failure: the oscillators run free (their phase is
+set when the plug-in is prepared, not at each note) and voices are reused in
+release order, so two renders start their notes at different oscillator phases. Expect
+a residual from that, and more with Slop or noise on (INFERRED). A difference in level,
+tone or timing you can hear is a failure.
 
 ### M11 · Duplicate track
 
@@ -271,14 +311,17 @@ the original; both play at once without dropouts.
 
 ### M12 · Freeze, Flatten, Export: offline equals real time
 
-1. Patch with Effect B = Hall, a 4-bar clip. Resample the track's output in real time
+1. Patch with Effects > FX On = On and Effect B = Hall, a 4-bar clip. Resample the track's output in real time
    into an audio track (input from the Nocturne track) (R).
 2. Freeze the track; play it. Flatten a copy of the Set's track (scratch Set only).
 3. Export Audio of the same range (E).
 4. Phase-invert compare R, the flattened clip and E as in M10.
 
-Expected: frozen, flattened, exported and real-time audio cancel when Slop and noise are
-0 (the rendering does not depend on block size). The hall tail continues past the clip
+Expected: frozen, flattened, exported and real-time audio sound the same by ear, with
+the same parameter values. As in M10, a phase-invert test may leave a residual from the
+free-running oscillator phase (INFERRED); that alone is not a failure. Block-size
+independence (tested in CI) holds within one rendering, not across separate renders.
+The hall tail continues past the clip
 end in the frozen and flattened audio (8 s tail reported, M21).
 
 ### M13 · Sample rates 44.1 … 192 kHz
@@ -305,12 +348,14 @@ Dropouts at 32 samples are a CPU limit, note the CPU meter value.
 3. Options → Delay Compensation off, repeat; turn it back on.
 
 Expected: with compensation on, each note starts on the beat line (within the attack, a
-few samples). With it off, it starts 47 samples (about 1 ms) late. At 176.4 kHz or 192 kHz
+few samples). With it off, it starts 47 samples (about 1 ms) late (INFERRED: Live may
+also shift monitoring). At 176.4 kHz or 192 kHz
 the offset is 0 either way (manual, *Latency*).
 
 ### M16 · CPU meter
 
-1. 48 kHz, buffer 128. Play the 6-note chord with the hall and chorus on, Osc Quality
+1. 48 kHz, buffer 128. Effects > FX On = On, Effect A = Chorus, Effect B = Hall. Play
+   the 6-note chord, Osc Quality
    Normal. Read the CPU meter in the Control Bar (and the track's Performance Impact
    meter, if your Live version shows it).
 2. Repeat with 4 instances (M17).
@@ -336,7 +381,8 @@ one does not stop the others; no crash.
 
 Expected: the knob returns and comes back, one undo step per gesture. Storing a chord
 may take up to 7 undo steps (one per changed chord parameter, written by the message
-thread; see the manual, *Chord memory*). Nocturne has no undo of its own yet (#56); Live's
+thread; see the manual, *Chord memory*), and switching Chord > Learn on and off may add
+its own steps (UNVERIFIED). Nocturne has no undo of its own yet (#56); Live's
 undo is the one tested.
 
 ### M19 · Presets
@@ -357,14 +403,18 @@ one program, "Init". Nocturne's own preset browser and factory presets do not ex
 2. Add Live's Utility after Nocturne with Width 0 (mono) and compare with Output =
    Stereo.
 
-Expected: Output = Mono centres every voice. Folded to mono by Utility, the stereo patch
-keeps its level (Pan Spread is mono compatible). Live gives an instrument track a
+Expected: Output = Mono centres every voice. Compare two things at full Pan Spread:
+(a) Output = Mono, and (b) Output = Stereo folded by Utility Width 0. Pan Spread keeps
+each voice at full level on its own side and lowers the other side (to 0 at full
+spread). If Utility folds by averaging left and right (UNVERIFIED), (b) is up to about
+6 dB quieter than (a); at Pan Spread 0 they match. Nothing should cancel or sound
+hollow (no phase problem). Live gives an instrument track a
 stereo output, so Nocturne's mono bus layout (tested in CI) is not reachable from Live
 (INFERRED).
 
 ### M21 · Tail at stop and in renders
 
-1. Effect B = Hall, Param 1 at maximum (8 s). Play one short note, then stop the
+1. Effects > FX On = On, Effect B = Hall, Param 1 at maximum (8 s). Play one short note, then stop the
    transport.
 2. Export a range that ends right after the note, then one that ends 8 s later.
 
@@ -378,8 +428,14 @@ Live does.
 1. Hold a long chord in a clip, stop the transport in the middle of it (Stop once, then
    twice).
 2. With the sustain pedal (CC 64) down in the clip, stop.
+3. After each stop, start the transport again from a place with no pedal in the clip
+   and play short notes.
 
-Expected: all notes release (release stages play out, no drone). Nocturne itself does
+Expected: all notes release (release stages play out, no drone), and in step 3 the
+short notes end when their keys are released. If they keep ringing, Live sent All
+Notes Off without a pedal-up (CC 64 = 0): Nocturne's All Notes Off releases the notes
+but leaves the pedal state down (INFERRED from the code), so it would hold new notes
+until a pedal-up arrives. Report that. Nocturne itself does
 not watch the transport for this: it relies on the note-offs, CC 123 (All Notes Off)
 or CC 120 (All Sound Off) that Live sends on stop (UNVERIFIED which ones Live sends).
 A note that keeps sounding is a failure.
@@ -414,8 +470,10 @@ Then record the issue number in the Results table.
 list from [MASTER_PLAN.md](../MASTER_PLAN.md) and the table between the `checklist`
 markers above. It fails if a §17 item has no row, appears twice or is misspelled; if a
 status is not VERIFIED, PARTIAL or MANUAL; if a VERIFIED or PARTIAL row names no test
-(a backticked file that exists plus a quoted test or CI step name found in that file);
-if a quoted name is not in the files its row cites; if a PARTIAL or MANUAL row has no
+(at least one cited file under `tests/`, `.github/workflows/`, `scripts/`,
+`tools/stress/` or `CMakeLists.txt`, and a quoted name that is a `TEST_CASE`, a workflow
+step `name:` or a ctest `add_test` name in one of the cited files); if a cited file does
+not exist or a quoted name is too short or not found; if a PARTIAL or MANUAL row has no
 manual check, or names one that has no `### M<n>` section; if a manual section is not
-used by any row; or if the table claims a MEASURED result. It does not check that the
+used by any row; or if anything in the file claims a measurement or a pass in Live. It does not check that the
 manual steps are right: that is what running them in Live is for.

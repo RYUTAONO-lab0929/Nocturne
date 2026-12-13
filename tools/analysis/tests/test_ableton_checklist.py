@@ -11,14 +11,18 @@ between its checklist markers, one table row per check
 
 The checks fail when a §17 item has no row, appears twice or is misspelled;
 when a status is not VERIFIED, PARTIAL or MANUAL; when a VERIFIED or PARTIAL
-row names no test (a backticked file that exists plus a quoted test or CI step
-name found in one of the files the row cites); when a quoted name is not in
-those files or a cited file does not exist; when a PARTIAL or MANUAL row has no
-manual check or names one without a "### M<n>" section; when a manual section
-is used by no row; and when the table claims a MEASURED result.
+row names no test: it must cite (in backticks) at least one existing file under
+tests/, .github/workflows/, scripts/, tools/stress/ or CMakeLists.txt, and quote
+a name that is a whole Catch2 TEST_CASE, a workflow step "name:" or a ctest
+add_test name (without its ${...} suffix) in one of the files it cites; when a
+cited file does not exist or a quoted name is shorter than 8 characters or not
+found; when a PARTIAL or MANUAL row has no manual check or names one without a
+"### M<n>" section; when a manual section is used by no row; and when anything
+in the file, in any case, says "measured" or "verified in Live" (nothing has
+been run in Live, and the project keeps MEASURED for hardware data).
 
 Not checked: whether the manual steps are right (only running them in Live can
-tell), and whether a quoted name is a whole TEST_CASE rather than part of one."""
+tell)."""
 import re
 from pathlib import Path
 
@@ -32,6 +36,10 @@ BEGIN = "<!-- checklist:begin -->"
 END = "<!-- checklist:end -->"
 STATUSES = {"VERIFIED", "PARTIAL", "MANUAL"}
 NONE = "—"
+TEST_ROOTS = ("tests/", ".github/workflows/", "scripts/", "tools/stress/", "CMakeLists.txt")
+MIN_NAME = 8
+FORBIDDEN = [(re.compile(r"\bmeasured\b", re.I), "says 'measured'"),
+             (re.compile(r"\bverified\s+in\s+live\b", re.I), "says 'verified in Live'")]
 LEAD = "Verify (without touching the user's projects):"
 
 
@@ -72,6 +80,17 @@ def is_path(token):
         and not token.startswith("-")
 
 
+def named_tests(text):
+    """Names a row may quote from a file: Catch2 TEST_CASEs, workflow step
+    names and ctest add_test names (a ${...} suffix cut off)."""
+    names = set(re.findall(r'TEST_CASE\s*\(\s*"((?:[^"\\]|\\.)*)"', text))
+    for n in re.findall(r"^\s*-?\s*name:\s*(.+?)\s*$", text, flags=re.M):
+        names.add(n.strip("\"'"))
+    for n in re.findall(r"add_test\s*\(\s*NAME\s+(\S+)", text):
+        names.add(n.split("${", 1)[0])
+    return names
+
+
 def problems(checklist_text, items, root=ROOT):
     """Every way the checklist fails §17 or its own rules, as messages."""
     out = []
@@ -92,23 +111,28 @@ def problems(checklist_text, items, root=ROOT):
                 covered[s17] = line
         if status not in STATUSES:
             out.append(f"{where}: status '{status}' is not one of {sorted(STATUSES)}")
-        if "MEASURED" in " ".join((check, status, evidence, manual)):
-            out.append(f"{where}: claims a MEASURED result")
 
         paths = [t for t in re.findall(r"`([^`]+)`", evidence) if is_path(t)]
         names = re.findall(r'"([^"]+)"', evidence)
-        texts = []
+        known, test_files = set(), 0
         for p in paths:
             f = root / p
             if not f.is_file():
                 out.append(f"{where}: cited file {p} does not exist")
-            else:
-                texts.append(f.read_text(encoding="utf-8"))
+                continue
+            if p.startswith(TEST_ROOTS):
+                test_files += 1
+                known |= named_tests(f.read_text(encoding="utf-8"))
+        good = 0
         for name in names:
-            if not any(name in t for t in texts):
-                out.append(f"{where}: \"{name}\" is not in the files the row cites")
-        if status in ("VERIFIED", "PARTIAL") and not (texts and names):
-            out.append(f"{where}: {status} without naming a test (a cited file and a quoted test or step name)")
+            if len(name) < MIN_NAME:
+                out.append(f"{where}: quoted name \"{name}\" is too short to name a test")
+            elif name not in known:
+                out.append(f"{where}: \"{name}\" is not a TEST_CASE, workflow step or add_test name in the test files the row cites")
+            else:
+                good += 1
+        if status in ("VERIFIED", "PARTIAL") and not (test_files and good):
+            out.append(f"{where}: {status} without naming a test (a cited test file and a quoted test or step name in it)")
 
         refs = re.findall(r"\bM\d+\b", manual)
         if status in ("PARTIAL", "MANUAL") and not refs:
@@ -122,6 +146,10 @@ def problems(checklist_text, items, root=ROOT):
             out.append(f"§17 item '{item}' has no row")
     for s in sorted(sections - used_manual):
         out.append(f"manual check {s} is used by no row")
+    for n, line in enumerate(checklist_text.splitlines(), 1):
+        for pattern, what in FORBIDDEN:
+            if pattern.search(line):
+                out.append(f"line {n}: {what}: {line.strip()}")
     return out
 
 
@@ -145,9 +173,9 @@ def test_checklist_covers_section_17(items):
 # The checks themselves can fail: small synthetic checklists with one fault each.
 TOY_ITEMS = ["sound", "knobs"]
 TOY_ROWS = [
-    '| Plays | sound | PARTIAL | `docs/MASTER_PLAN.md` "Ableton Live verification" | M1 |',
+    '| Plays | sound | PARTIAL | `tests/unit/test_dsp_core.cpp` "Engine plays 6 voices and steals the oldest for a 7th" | M1 |',
     "| Knobs | knobs | MANUAL | — | M2 |",
-    '| Extra | — | VERIFIED | `docs/MASTER_PLAN.md` "Install / update" | — |',
+    '| Extra | — | VERIFIED | `.github/workflows/ci.yml` step "Render smoke test" | — |',
 ]
 TOY_SECTIONS = ["### M1 · Sound", "### M2 · Knobs"]
 
@@ -176,14 +204,20 @@ def swap(i, old, new):
         ("misspelled item", swap(0, "| sound |", "| sounds |"), None, "not a §17 item"),
         ("item twice", TOY_ROWS + [TOY_ROWS[1]], None, "also on line"),
         ("bad status", swap(1, "MANUAL", "DONE"), None, "is not one of"),
-        ("verified without a test", swap(2, '`docs/MASTER_PLAN.md` "Install / update"', "by hand"), None, "without naming a test"),
-        ("verified with a path only", swap(2, ' "Install / update"', ""), None, "without naming a test"),
-        ("unknown test name", swap(0, "Ableton Live verification", "No such test"), None, "not in the files"),
-        ("missing file", swap(0, "docs/MASTER_PLAN.md", "docs/NOPE.md"), None, "does not exist"),
+        ("verified without a test", swap(2, '`.github/workflows/ci.yml` step "Render smoke test"', "by hand"), None, "without naming a test"),
+        ("verified with a path only", swap(2, ' step "Render smoke test"', ""), None, "without naming a test"),
+        ("verified from a non-test file", swap(2, '`.github/workflows/ci.yml` step "Render smoke test"', '`README.md` "Nocturne"'), None, "without naming a test"),
+        ("one-letter name", swap(2, '"Render smoke test"', '"R"'), None, "too short"),
+        ("part of a test name", swap(0, "steals the oldest for a 7th", "steals"), None, "not a TEST_CASE"),
+        ("unknown test name", swap(0, "Engine plays 6 voices and steals the oldest for a 7th", "No such test at all"), None, "not a TEST_CASE"),
+        ("missing file", swap(0, "tests/unit/test_dsp_core.cpp", "tests/unit/nope.cpp"), None, "does not exist"),
         ("partial without manual", swap(0, "| M1 |", "| — |"), None, "without a manual check"),
         ("manual without section", swap(1, "M2", "M9"), None, "has no '### M9 ·' section"),
         ("unused section", None, TOY_SECTIONS + ["### M3 · Spare"], "M3 is used by no row"),
-        ("measured claim", swap(1, "| — | M2 |", "| MEASURED in Live | M2 |"), None, "MEASURED"),
+        ("measured claim", swap(1, "| — | M2 |", "| MEASURED in Live | M2 |"), None, "'measured'"),
+        ("lowercase measured", swap(1, "| Knobs |", "| Knobs (measured) |"), None, "'measured'"),
+        ("verified in Live", swap(1, "| Knobs |", "| Knobs (verified in Live 12.1) |"), None, "'verified in Live'"),
+        ("verified in Live in prose", None, TOY_SECTIONS + ["All of this was Verified in  Live."], "'verified in Live'"),
     ],
 )
 def test_checker_catches(fault, rows, sections, expect):
