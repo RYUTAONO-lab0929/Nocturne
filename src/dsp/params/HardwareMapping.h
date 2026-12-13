@@ -135,6 +135,8 @@ struct HardwareValues
     bool glideOn = false;
     float glideRate = 64.0f; // 0-127
     float glideMode = 0.0f;  // 0 FR, 1 FRA, 2 FT, 3 FTA
+    // NOC-STEREO-001 (OM p.59): Pan Spread 0-127; 0 = all voices centred (old sound).
+    float panSpread = 0.0f;
 };
 
 /** Glide Rate 0-127 -> seconds (INFERRED, U-GLD-1): 0 = instant, otherwise
@@ -239,6 +241,7 @@ inline SynthParams toSynthParams (const HardwareValues& h, float pitchBendSemis 
     p.glide.on = h.glideOn;
     p.glide.mode = std::isfinite (h.glideMode) ? static_cast<int> (std::round (clamp (h.glideMode, 0.0f, 3.0f))) : 0;
     p.glide.seconds = glideSeconds (h.glideRate);
+    p.panSpread = std::isfinite (h.panSpread) ? unit (h.panSpread, 127.0f) : 0.0f; // linear (INFERRED, U-OUT-1)
     p.pitchBendSemis = pitchBendSemis;
     return p;
 }
