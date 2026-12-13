@@ -50,6 +50,22 @@ std::vector<juce::Component*> controlsOf (juce::Component& editor)
     return v;
 }
 
+/** Every control and its caption label lies fully inside the editor, so it can be reached. */
+void checkControlsInside (juce::Component& editor)
+{
+    const auto bounds = editor.getLocalBounds();
+    for (auto* c : controlsOf (editor))
+    {
+        INFO ("control '" << c->getComponentID() << "' at " << editor.getLocalArea (c->getParentComponent(), c->getBounds()).toString()
+                          << " in editor " << bounds.toString());
+        CHECK (! c->getBounds().isEmpty());
+        CHECK (bounds.contains (editor.getLocalArea (c->getParentComponent(), c->getBounds())));
+        if (auto* caption = c->getParentComponent()->findChildWithID (c->getComponentID()
+                                                                       + gui::NocturneEditor::captionIdSuffix))
+            CHECK (bounds.contains (editor.getLocalArea (caption->getParentComponent(), caption->getBounds())));
+    }
+}
+
 /** Moves the control to a different legal position, as a user would. */
 void moveControl (juce::Component& c)
 {
@@ -147,9 +163,12 @@ ImageDiff compare (const juce::Image& a, const juce::Image& b, int threshold, ju
 // changed colour, font, layout or knob angle (each moves far more pixels).
 // CI (macos-15) reproduces the local references with zero difference, so the
 // limits are tight; captions are additionally checked structurally below.
-constexpr int kPixelThreshold = 24;          // per channel, 0..255
-constexpr double kMaxFractionOver = 0.0001;  // 0.01 % of pixels
-constexpr double kMaxMeanAbs = 0.05;         // 0..255
+// No pixel may move by more than kPixelThreshold: a one-letter caption change
+// moves only ~20-200 pixels of a 1.4 Mpx image, so any fractional allowance
+// would let it through.
+constexpr int kPixelThreshold = 24;     // per channel, 0..255
+constexpr double kMaxFractionOver = 0;  // no pixel over the threshold
+constexpr double kMaxMeanAbs = 0.05;    // 0..255
 
 void checkSnapshot (const juce::Image& actual, const char* name)
 {
@@ -192,6 +211,7 @@ TEST_CASE ("Every editor control is attached to a real parameter, and every para
     auto& apvts = p.getState();
     const auto controls = controlsOf (*editor);
     REQUIRE_FALSE (controls.empty());
+    checkControlsInside (*editor);
 
     std::set<juce::String> seen;
     for (auto* c : controls)
@@ -263,13 +283,17 @@ TEST_CASE ("Parameters missing from the section table still get an attached cont
         ids.insert (c->getComponentID());
     CHECK (controls.size() == state::kParamCount);
     CHECK (ids.size() == state::kParamCount);
+    // ~85 unlisted controls cannot fit one row: they must wrap, not run off the editor.
+    checkControlsInside (editor);
 
     // The unlisted ones sit in the "More" section, captioned with the parameter name.
-    juce::GroupComponent* more = nullptr;
+    std::vector<juce::GroupComponent*> mores;
     for (auto* child : editor.getChildren())
         if (auto* g = dynamic_cast<juce::GroupComponent*> (child); g != nullptr && g->getText() == "More")
-            more = g;
-    REQUIRE (more != nullptr);
+            mores.push_back (g);
+    CHECK (mores.size() > 1); // split into several row-wide sections
+    REQUIRE_FALSE (mores.empty());
+    auto* more = mores.front();
     auto* knob = dynamic_cast<juce::Slider*> (more->findChildWithID (pid::osc2Level));
     REQUIRE (knob != nullptr);
     auto* caption = dynamic_cast<juce::Label*> (
@@ -366,6 +390,11 @@ TEST_CASE ("LookAndFeel specimen renders like the stored reference image", "[gui
     gui::NocturneLookAndFeel lnf;
     juce::Component sheet;
     sheet.setLookAndFeel (&lnf);
+    struct ResetLookAndFeel // runs even when a REQUIRE below throws
+    {
+        juce::Component& c;
+        ~ResetLookAndFeel() { c.setLookAndFeel (nullptr); }
+    } resetLookAndFeel { sheet };
     sheet.setSize (5 * 72 + 2 * 66 + 112, 92);
 
     std::vector<std::unique_ptr<juce::Component>> parts;
@@ -404,5 +433,4 @@ TEST_CASE ("LookAndFeel specimen renders like the stored reference image", "[gui
         sheet.paintEntireComponent (g, false);
     }
     checkSnapshot (img, "lookandfeel_specimen.png");
-    sheet.setLookAndFeel (nullptr);
 }

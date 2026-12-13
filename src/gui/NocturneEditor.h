@@ -18,7 +18,8 @@ class NocturneEditor final : public juce::AudioProcessorEditor
 public:
     /** Builds one control per parameter in `layout` order. With `showUnlisted`, every
         schema parameter that `layout` does not name is added to a trailing section
-        titled unlistedSectionTitle, so no parameter is ever left without a control.
+        titled unlistedSectionTitle (split into several such sections, each no wider
+        than a row), so no parameter is ever left without a reachable control.
         The snapshot test turns it off to pin the image to `layout` alone. */
     NocturneEditor (juce::AudioProcessor&,
                     juce::AudioProcessorValueTreeState&,

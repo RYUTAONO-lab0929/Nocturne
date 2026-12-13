@@ -16,6 +16,18 @@ std::unique_ptr<juce::Label> makeCaption (const char* text)
     l->setInterceptsMouseClicks (false, false);
     return l;
 }
+
+int cellWidthFor (state::Kind kind)
+{
+    switch (kind)
+    {
+        case state::Kind::toggle: return metrics::switchCellWidth;
+        case state::Kind::choice: return metrics::choiceCellWidth;
+        case state::Kind::continuous:
+        case state::Kind::stepped: break;
+    }
+    return metrics::knobCellWidth;
+}
 } // namespace
 
 int NocturneEditor::Section::contentWidth() const
@@ -46,7 +58,7 @@ void NocturneEditor::addControl (Section& section,
             b->setClickingTogglesState (true);
             buttonAttachments.push_back (std::make_unique<ButtonAttachment> (apvts, paramId, *b));
             cell.control = std::move (b);
-            cell.width = metrics::switchCellWidth;
+            cell.width = cellWidthFor (state::Kind::toggle);
             break;
         }
         case state::Kind::choice:
@@ -57,7 +69,7 @@ void NocturneEditor::addControl (Section& section,
             comboAttachments.push_back (std::make_unique<ComboAttachment> (apvts, paramId, *box));
             cell.control = std::move (box);
             cell.caption = makeCaption (caption);
-            cell.width = metrics::choiceCellWidth;
+            cell.width = cellWidthFor (state::Kind::choice);
             break;
         }
         case state::Kind::continuous:
@@ -69,7 +81,7 @@ void NocturneEditor::addControl (Section& section,
             sliderAttachments.push_back (std::make_unique<SliderAttachment> (apvts, paramId, *s));
             cell.control = std::move (s);
             cell.caption = makeCaption (caption);
-            cell.width = metrics::knobCellWidth;
+            cell.width = cellWidthFor (state::Kind::continuous);
             break;
         }
     }
@@ -116,11 +128,14 @@ NocturneEditor::NocturneEditor (juce::AudioProcessor& owner,
 
     if (showUnlisted)
     {
+        // As many "More" sections as needed, each no wider than one row, so
+        // every control stays inside the (fixed-size) editor.
         Section* more = nullptr;
         for (const auto& spec : state::kParams)
             if (placed.count (spec.id) == 0)
             {
-                if (more == nullptr)
+                const auto w = cellWidthFor (spec.kind);
+                if (more == nullptr || more->contentWidth() + w > metrics::maxRowWidth)
                     more = &makeSection (unlistedSectionTitle);
                 addControl (*more, apvts, spec.id, spec.name);
             }
