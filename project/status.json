@@ -25,7 +25,10 @@
     "update_script": "tests/scripts/test_update.sh 162 checks (PR #204)"
   },
   "in_progress": [
-    "NOC-GUI-006 (#55): preset browser (no PR yet)"
+    "NOC-GUI-006 (#55): preset browser (no PR yet)",
+    "NOC-PERF-001 (engine + full-chain benchmark on M2; M1 not measured)",
+    "NOC-DSP-MIX-001 (#19): per-voice mixer spread held until there is data",
+    "NOC-DSP-ENV-002 (#25): response-procedure mechanism blocked on hardware U-ENV-3"
   ],
   "next": [
     "#55 preset browser",
