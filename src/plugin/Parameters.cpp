@@ -102,7 +102,9 @@ ParameterSnapshot::ParameterSnapshot (const Source& src)
       velCurve (src (pid::velCurve)), atCurve (src (pid::atCurve)),
       chordSize (src (pid::chordSize)), learn (src (pid::chordLearn)),
       arpOn (src (pid::arpOn)), arpMode (src (pid::arpMode)), arpOctaves (src (pid::arpOctaves)),
-      clockValue (src (pid::clockValue)), hold (src (pid::hold))
+      clockValue (src (pid::clockValue)), hold (src (pid::hold)),
+      seqOn (src (pid::seqOn)), seqRecord (src (pid::seqRecord)), seqRestTie (src (pid::seqRestTie)),
+      seqStepBack (src (pid::seqStepBack))
 {
     for (std::size_t i = 0; i < chordNotes.size(); ++i)
         chordNotes[i] = src (pid::chordNotes[i]);
@@ -200,6 +202,18 @@ dsp::ArpSettings ParameterSnapshot::arpSettings() const noexcept
     h.clockValue = clockValue->load();
     h.hold = hold->load() >= 0.5f;
     return hw::toArpSettings (h);
+}
+
+dsp::SeqSettings ParameterSnapshot::seqSettings() const noexcept
+{
+    hw::HardwareValues h;
+    h.seqOn = seqOn->load() >= 0.5f;
+    h.seqRecord = seqRecord->load() >= 0.5f;
+    h.seqRestTie = seqRestTie->load() >= 0.5f;
+    h.seqStepBack = seqStepBack->load() >= 0.5f;
+    h.unisonOn = uniOn->load() >= 0.5f;
+    h.clockValue = clockValue->load();
+    return hw::toSeqSettings (h);
 }
 
 float ParameterSnapshot::pitchBendRange() const noexcept

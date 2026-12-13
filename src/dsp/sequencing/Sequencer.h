@@ -1,0 +1,564 @@
+// Nocturne — 64-step polyphonic step sequencer (NOC-SEQ-002, #49). JUCE-free,
+// allocation-free.
+//
+// DOCUMENTED (OM p.41-46, NRPN table p.80): one sequence of up to 64 steps,
+// up to 6 notes per step, rests and ties; recorded step by step from the keys
+// (a chord grows while at least one key stays down; the tens/increment button
+// enters a rest, or ties the held notes one more step per press; the
+// bank/decrement button steps back and erases the step); played with the
+// Play switch at the clock's BPM and Value (shared with the arpeggiator);
+// transposed from middle C while playing (hold Record and press a key, or any
+// key with Unison on); saved with the program; the arpeggiator and the
+// sequencer exclude each other. The NRPN table gives each step six notes
+// (12-108) and six velocities (0-127).
+//
+// Everything about *how* steps are timed, tied and entered beyond that is
+// INFERRED (U-SEQ-1 … U-SEQ-5 in docs/research/UNKNOWN_PARAMETERS.md); the
+// rules and the reasons are in docs/specs/SEQUENCER.md.
+//
+// Sink concept (the engine's own note path, as for the arpeggiator):
+//     void noteOn (int note, float velocity);
+//     void noteOff (int note);
+//
+// Per block: beginBlock(), then, between MIDI events, nextTickOffset() /
+// processTick(); key and settings events at a sample are handled before the
+// tick at that sample. Ticks come from HostClock::forEachStep exactly as the
+// arpeggiator's, so the sequence is sample-accurate and block-size independent.
+#pragma once
+
+#include <array>
+#include <climits>
+#include <cstdint>
+
+#include "Arpeggiator.h"
+#include "HostClock.h"
+
+namespace nocturne::dsp
+{
+inline constexpr int kSeqMaxSteps = 64; // OM p.41 (DOCUMENTED)
+inline constexpr int kSeqMaxNotes = 6;  // OM p.41 (DOCUMENTED)
+
+enum class SeqStepKind : std::uint8_t
+{
+    rest, // nothing plays; ends a tie
+    note, // 1-6 notes start on the step
+    tie   // the notes sounding from the previous step go on through this step
+};
+
+struct SeqStep
+{
+    SeqStepKind kind = SeqStepKind::rest;
+    std::uint8_t count = 0;                          // notes in use (note steps only)
+    std::array<std::uint8_t, kSeqMaxNotes> notes {}; // MIDI note numbers, in played order
+    std::array<std::uint8_t, kSeqMaxNotes> velocities {}; // 1-127
+
+    bool operator== (const SeqStep&) const = default;
+
+    static SeqStep makeRest() noexcept { return {}; }
+    static SeqStep makeTie() noexcept
+    {
+        SeqStep s;
+        s.kind = SeqStepKind::tie;
+        return s;
+    }
+    /** Adds a note (velocity 1-127) to a note step; false when full or already in it. */
+    bool addNote (int note, int velocity) noexcept
+    {
+        if (note < 0 || note > 127 || count >= kSeqMaxNotes)
+            return false;
+        for (int i = 0; i < count; ++i)
+            if (notes[(size_t) i] == note)
+                return false;
+        kind = SeqStepKind::note;
+        notes[(size_t) count] = static_cast<std::uint8_t> (note);
+        velocities[(size_t) count] = static_cast<std::uint8_t> (velocity < 1 ? 1 : (velocity > 127 ? 127 : velocity));
+        ++count;
+        return true;
+    }
+};
+
+/** One sequence: `length` steps (0 = empty, nothing plays). Canonical form
+    (sanitize()): every step past the length is a default rest, so two equal
+    sequences compare equal. */
+struct SeqPattern
+{
+    int length = 0;
+    std::array<SeqStep, kSeqMaxSteps> steps {};
+
+    bool operator== (const SeqPattern&) const = default;
+
+    /** Repairs anything a state file could carry: length into 0..64, unknown
+        kinds and note steps without notes become rests, counts into 0..6,
+        notes into 0..127, velocities into 1..127, a repeated note dropped,
+        unused note slots and every step past the length cleared. */
+    void sanitize() noexcept
+    {
+        length = length < 0 ? 0 : (length > kSeqMaxSteps ? kSeqMaxSteps : length);
+        for (int i = 0; i < kSeqMaxSteps; ++i)
+        {
+            const SeqStep in = steps[(size_t) i];
+            SeqStep out;
+            if (i < length)
+            {
+                if (in.kind == SeqStepKind::tie)
+                    out = SeqStep::makeTie();
+                else if (in.kind == SeqStepKind::note)
+                {
+                    const int n = in.count > kSeqMaxNotes ? kSeqMaxNotes : in.count;
+                    for (int k = 0; k < n; ++k)
+                        out.addNote (in.notes[(size_t) k] > 127 ? 127 : in.notes[(size_t) k], in.velocities[(size_t) k]);
+                }
+            }
+            steps[(size_t) i] = out;
+        }
+    }
+};
+
+struct SeqSettings
+{
+    bool play = false;     // Play switch (seq_on)
+    bool record = false;   // Record switch (seq_record)
+    bool restTie = false;  // each change = one press of the rest / tie button (seq_rest_tie)
+    bool stepBack = false; // each change = one press of step back (seq_step_back)
+    bool unison = false;   // Unison on: keys transpose a playing sequence without Record (OM p.43)
+    int clockValue = 6;    // index into kArpClockValues, shared with the arpeggiator (OM p.46)
+
+    bool operator== (const SeqSettings&) const = default;
+};
+
+/** The arpeggiator and the sequencer exclude each other (OM p.38, p.41). In
+    Nocturne the sequencer wins while it plays or records (INFERRED, U-SEQ-4):
+    the arpeggiator then acts as if it were off, so keys play along. Hold acts
+    as off too: with the arpeggiator off it would be the engine's sustain and
+    hold every sequencer note into a wash (the manual's Hold, OM p.49, says
+    nothing about the sequencer). The sustain pedal still sustains. */
+inline ArpSettings arpWithSequencer (ArpSettings a, const SeqSettings& s) noexcept
+{
+    if (s.play || s.record)
+    {
+        a.on = false;
+        a.hold = false;
+    }
+    return a;
+}
+
+class Sequencer
+{
+public:
+    /** Ticks reported per block, as the arpeggiator (any beyond are dropped, never overrun). */
+    static constexpr int kMaxTicks = 1024;
+    /** Transposition reference: "middle C" (OM p.43) taken as MIDI note 60 (INFERRED). */
+    static constexpr int kMiddleC = 60;
+
+    Sequencer() noexcept { reset(); }
+
+    /** Forgets sounding notes (sends nothing: the caller resets the engine),
+        keys, transposition, recording and the clock grid, and the settings,
+        so the next block sees every switch as newly set. Keeps the sequence. */
+    void reset() noexcept
+    {
+        settings = {};
+        soundingCount = 0;
+        currentPos = -1;
+        transposeBy = 0;
+        consumed.fill (false);
+        recordingActive = false;
+        endRecordingState();
+        recordedChange = false;
+        tracker = {};
+        origin = 0.0;
+        following = false;
+        clock = nullptr;
+        tickCount = tickIndex = 0;
+    }
+
+    const SeqPattern& pattern() const noexcept { return seq; }
+    const SeqSettings& getSettings() const noexcept { return settings; }
+    bool isPlaying() const noexcept { return settings.play; }
+    bool isRecording() const noexcept { return recordingActive; }
+    /** Next step recording will write (0-based). */
+    int recordCursor() const noexcept { return cursor; }
+    int transposition() const noexcept { return transposeBy; }
+    int soundingNoteCount() const noexcept { return soundingCount; }
+    int soundingNote (int i) const noexcept { return sounding[(size_t) i]; }
+    /** Step of the sequence playing now (0-based), -1 before the first step. */
+    int currentStep() const noexcept { return currentPos; }
+
+    /** Replaces the sequence (a state or preset load, handed over by the
+        message thread). The notes sounding end at once; a recording in
+        progress starts over on the loaded sequence; transposition returns to 0. */
+    template <typename Sink>
+    void setPattern (const SeqPattern& p, Sink& sink) noexcept
+    {
+        releaseSounding (sink);
+        seq = p;
+        seq.sanitize();
+        currentPos = -1;
+        transposeBy = 0;
+        recordedChange = false;
+        if (recordingActive)
+            beginRecordingState();
+    }
+
+    /** True once after recording changed the sequence (the caller publishes it). */
+    bool takeRecordedChange() noexcept
+    {
+        const bool c = recordedChange;
+        recordedChange = false;
+        return c;
+    }
+
+    /** Start of every block: the transport, then the settings as they stand.
+        A transport start, stop, seek or loop ends the sounding notes at once;
+        following the host the steps then sit on its bar grid, stopped the
+        sequence runs on free from its first step (CLOCK.md). */
+    template <typename Sink>
+    void beginBlock (const HostClock& c, const SeqSettings& s, Sink& sink) noexcept
+    {
+        clock = &c;
+        const bool nowFollowing = c.isFollowingHost();
+        const bool jump = nowFollowing != following || (nowFollowing && ! c.isContinuous());
+        following = nowFollowing;
+        if (jump)
+        {
+            releaseSounding (sink);
+            currentPos = -1;
+            origin = following ? 0.0 : c.ppqAt (0);
+        }
+        tickCount = tickIndex = 0;
+        applySettings (s, 0, sink, false);
+        regenerateTicks (0);
+    }
+
+    /** Settings changed inside a block (a CC / NRPN at `offset`). */
+    template <typename Sink>
+    void setSettings (const SeqSettings& s, int offset, Sink& sink) noexcept
+    {
+        applySettings (s, offset, sink, true);
+    }
+
+    /** A key. Returns true when the sequencer takes it (it transposes the
+        playing sequence and must not sound); otherwise the caller plays it on
+        (to the arpeggiator / engine) — while recording, too, so the key is heard. */
+    bool keyOn (int note, float velocity) noexcept
+    {
+        if (note < 0 || note > 127)
+            return false;
+        if (! (velocity > 0.0f))
+            return keyOff (note);
+        if (transposeMode())
+        {
+            transposeBy = note - kMiddleC; // from the next step on (INFERRED, U-SEQ-3)
+            consumed[(size_t) note] = true;
+            return true;
+        }
+        consumed[(size_t) note] = false;
+        if (recordingActive)
+            recordKey (note, velocity);
+        return false;
+    }
+
+    /** A key released. Returns true when its key-on was taken (do not pass it on). */
+    bool keyOff (int note) noexcept
+    {
+        if (note < 0 || note > 127)
+            return false;
+        if (consumed[(size_t) note])
+        {
+            consumed[(size_t) note] = false;
+            return true;
+        }
+        if (recordingActive && recDown[(size_t) note])
+        {
+            recDown[(size_t) note] = false;
+            if (--downCount == 0)
+                commitPending(); // all keys up: the chord is a step (INFERRED from OM p.42)
+        }
+        return false;
+    }
+
+    /** All Notes Off / All Sound Off: the sequencer's notes end at once; while
+        recording, the keys count as released. Playback goes on. */
+    template <typename Sink>
+    void allNotesOff (Sink& sink) noexcept
+    {
+        releaseSounding (sink);
+        if (recordingActive)
+        {
+            commitPending();
+            recDown.fill (false);
+            downCount = 0;
+        }
+    }
+
+    /** Sample offset of the next tick in this block, INT_MAX when none. */
+    int nextTickOffset() const noexcept { return tickIndex < tickCount ? ticks[(size_t) tickIndex].offset : INT_MAX; }
+
+    /** Plays the tick at nextTickOffset(): a step starts its notes (after
+        ending the previous ones), a tie lets them go on, a rest ends them; at
+        half the step the notes end unless the next step is a tie. */
+    template <typename Sink>
+    void processTick (Sink& sink) noexcept
+    {
+        if (tickIndex >= tickCount)
+            return;
+        const auto k = ticks[(size_t) tickIndex++].k;
+        if (! settings.play || seq.length == 0)
+        {
+            releaseSounding (sink);
+            return;
+        }
+        const bool swing = clockValue().swing;
+        const std::int64_t cycle = swing ? 6 : 2;
+        // As the arpeggiator: a tick is half a step (straight) or a third of
+        // one (swing, the pair long-short 2:1); gate 50 % (INFERRED, U-SEQ-1).
+        const auto phase = static_cast<int> (((k % cycle) + cycle) % cycle);
+        const bool step = swing ? (phase == 0 || phase == 4) : phase == 0;
+        const bool gateEnd = swing ? (phase == 2 || phase == 5) : phase == 1;
+        if (gateEnd)
+        {
+            if (! nextIsTie())
+                releaseSounding (sink);
+            return;
+        }
+        if (! step)
+            return;
+        const std::int64_t pair = floorDiv (k, cycle);
+        const std::int64_t stepIndex = swing ? 2 * pair + (phase == 4 ? 1 : 0) : pair;
+        const auto len = static_cast<std::int64_t> (seq.length);
+        currentPos = static_cast<int> (((stepIndex % len) + len) % len);
+        const SeqStep& st = seq.steps[(size_t) currentPos];
+        if (st.kind == SeqStepKind::tie && soundingCount > 0)
+            return; // the notes go on
+        releaseSounding (sink);
+        if (st.kind != SeqStepKind::note)
+            return;
+        for (int i = 0; i < st.count; ++i)
+        {
+            const int n = st.notes[(size_t) i] + transposeBy;
+            if (n < 0 || n > 127)
+                continue; // transposed off the MIDI range: left out (INFERRED)
+            sounding[(size_t) soundingCount++] = n;
+            // The same float the plug-in gets for a played MIDI velocity byte.
+            sink.noteOn (n, static_cast<float> (st.velocities[(size_t) i]) * (1.0f / 127.0f));
+        }
+    }
+
+private:
+    struct Tick
+    {
+        int offset;
+        std::int64_t k;
+    };
+
+    static std::int64_t floorDiv (std::int64_t a, std::int64_t b) noexcept
+    {
+        const std::int64_t q = a / b;
+        return (a % b != 0 && ((a < 0) != (b < 0))) ? q - 1 : q;
+    }
+
+    const ArpClockValue& clockValue() const noexcept { return kArpClockValues[(size_t) settings.clockValue]; }
+
+    bool transposeMode() const noexcept { return settings.play && (settings.record || settings.unison); }
+    static bool recordMode (const SeqSettings& s) noexcept { return s.record && ! s.play; }
+
+    bool nextIsTie() const noexcept
+    {
+        if (currentPos < 0 || seq.length == 0 || soundingCount == 0)
+            return false;
+        return seq.steps[(size_t) ((currentPos + 1) % seq.length)].kind == SeqStepKind::tie;
+    }
+
+    template <typename Sink>
+    void applySettings (SeqSettings s, int offset, Sink& sink, bool midBlock) noexcept
+    {
+        s.clockValue = s.clockValue < 0 ? 0 : (s.clockValue >= kArpClockValueCount ? kArpClockValueCount - 1 : s.clockValue);
+        const SeqSettings old = settings;
+        if (s == old)
+            return;
+        settings = s;
+        const bool wasRec = recordMode (old), nowRec = recordMode (s);
+        // A press counts only while recording before and after it, so a load
+        // or the first block (record switching too) never enters a step.
+        if (wasRec && nowRec)
+        {
+            if (s.stepBack != old.stepBack)
+                stepBack();
+            if (s.restTie != old.restTie)
+                restOrTie();
+        }
+        if (wasRec && ! nowRec)
+        {
+            commitPending(); // a chord still held when recording ends is kept (INFERRED)
+            recordingActive = false;
+            endRecordingState();
+        }
+        else if (! wasRec && nowRec)
+        {
+            recordingActive = true;
+            beginRecordingState();
+        }
+        if (! old.play && s.play)
+        {
+            transposeBy = 0; // a new run starts untransposed (INFERRED, U-SEQ-3)
+            currentPos = -1;
+            startPlayback (offset, midBlock);
+        }
+        else if (old.play && ! s.play)
+        {
+            releaseSounding (sink);
+            currentPos = -1;
+            if (midBlock)
+                tickCount = tickIndex = 0;
+        }
+        else if (midBlock && s.play && s.clockValue != old.clockValue)
+            regenerateTicks (offset); // the new rate starts on its own grid
+    }
+
+    /** Following the host, the steps sit on its bar grid (step = grid index
+        modulo the length); free-running, the grid starts here, so step 1
+        sounds at once. */
+    void startPlayback (int offset, bool regenerate) noexcept
+    {
+        if (clock == nullptr)
+            return;
+        if (! following)
+            origin = clock->ppqAt (offset);
+        if (regenerate)
+            regenerateTicks (offset);
+    }
+
+    void regenerateTicks (int from) noexcept
+    {
+        tickCount = tickIndex = 0;
+        if (clock == nullptr || ! settings.play || seq.length == 0)
+            return;
+        const auto& v = clockValue();
+        tracker.stepPpq = v.stepPpq / (v.swing ? 3.0 : 2.0);
+        tracker.originPpq = origin;
+        clock->forEachStep (tracker, [this, from] (int offset, std::int64_t k) {
+            if (offset >= from && tickCount < kMaxTicks)
+                ticks[(size_t) tickCount++] = { offset, k };
+        });
+    }
+
+    template <typename Sink>
+    void releaseSounding (Sink& sink) noexcept
+    {
+        for (int i = 0; i < soundingCount; ++i)
+            sink.noteOff (sounding[(size_t) i]);
+        soundingCount = 0;
+    }
+
+    // ------------------------------------------------------------ recording
+
+    void beginRecordingState() noexcept
+    {
+        cursor = 0;
+        fresh = true; // the old sequence goes when the first step is entered
+        pending = {};
+        pendingOpen = false;
+        recDown.fill (false);
+        downCount = 0;
+    }
+
+    void endRecordingState() noexcept
+    {
+        cursor = 0;
+        fresh = false;
+        pending = {};
+        pendingOpen = false;
+        recDown.fill (false);
+        downCount = 0;
+    }
+
+    void recordKey (int note, float velocity) noexcept
+    {
+        if (! recDown[(size_t) note])
+        {
+            recDown[(size_t) note] = true;
+            ++downCount;
+        }
+        // Velocity byte as MIDI carries it (1-127).
+        auto v = static_cast<int> (velocity * 127.0f + 0.5f);
+        v = v < 1 ? 1 : (v > 127 ? 127 : v);
+        if (pending.addNote (note, v)) // a 7th key or a repeated one adds nothing (INFERRED)
+            pendingOpen = true;
+    }
+
+    void commitPending() noexcept
+    {
+        if (pendingOpen)
+            appendStep (pending);
+        pending = {};
+        pendingOpen = false;
+    }
+
+    /** Rest / tie button (OM p.42): with no key down a rest; with keys down
+        the chord held is entered (if not yet) and one tie step follows. */
+    void restOrTie() noexcept
+    {
+        if (downCount == 0)
+        {
+            commitPending();
+            appendStep (SeqStep::makeRest());
+            return;
+        }
+        commitPending();
+        appendStep (SeqStep::makeTie());
+    }
+
+    /** Step back (OM p.44): erases the last step entered (and the chord being
+        held, if any); the steps after it were already gone. */
+    void stepBack() noexcept
+    {
+        pending = {};
+        pendingOpen = false;
+        if (fresh || cursor == 0)
+            return;
+        --cursor;
+        seq.steps[(size_t) cursor] = {};
+        seq.length = cursor;
+        recordedChange = true;
+    }
+
+    void appendStep (const SeqStep& s) noexcept
+    {
+        if (fresh)
+        {
+            seq = {};
+            fresh = false;
+            recordedChange = true;
+        }
+        if (cursor >= kSeqMaxSteps)
+            return; // full: further entries are ignored (INFERRED)
+        seq.steps[(size_t) cursor++] = s;
+        seq.length = cursor;
+        recordedChange = true;
+    }
+
+    SeqPattern seq;
+    SeqSettings settings;
+    std::array<int, kSeqMaxNotes> sounding {};
+    int soundingCount = 0;
+    int currentPos = -1;
+    int transposeBy = 0;
+    std::array<bool, 128> consumed {}; // keys taken for transposition, whose note-off is taken too
+
+    bool recordingActive = false;
+    bool fresh = false;
+    int cursor = 0;
+    SeqStep pending;
+    bool pendingOpen = false;
+    std::array<bool, 128> recDown {};
+    int downCount = 0;
+    bool recordedChange = false;
+
+    const HostClock* clock = nullptr;
+    HostClock::StepTracker tracker;
+    double origin = 0.0;
+    bool following = false;
+    std::array<Tick, kMaxTicks> ticks {};
+    int tickCount = 0, tickIndex = 0;
+};
+} // namespace nocturne::dsp

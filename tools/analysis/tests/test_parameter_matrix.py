@@ -16,6 +16,12 @@ The checks fail when
   the plug-in IDs that implement it ("plug-in IDs x_size + x_note1..6"), every
   named ID starts with the row's own ID + "_" and exists. "x_note1..6" stands
   for x_note1 to x_note6, each checked;
+- a row is program data kept outside the parameters (STATE_DATA, e.g. the
+  step sequence in the SEQUENCE state element) but: is not in STATE_DATA and
+  in the "State data" section of PARAMETER_MAPPING.md alike, names a state
+  field (element and key) the state code does not write, has no matrix row,
+  is marked NOT_STARTED, or is also a plug-in ID or alias. Only these rows
+  are exempt from being a plug-in ID;
 - an alias names a plug-in ID that does not exist, or a matrix ID appears twice;
 - an Evidence Status does not start with an allowed tag (CLAUDE.md), or says
   MEASURED (no MEASURED data exists yet);
@@ -33,6 +39,18 @@ ROOT = Path(__file__).resolve().parents[3]
 SCHEMA = ROOT / "src" / "state" / "ParameterSchema.h"
 MATRIX = ROOT / "docs" / "specs" / "PARAMETER_MATRIX.csv"
 MAPPING = ROOT / "docs" / "specs" / "PARAMETER_MAPPING.md"
+PROCESSOR = ROOT / "src" / "plugin" / "PluginProcessor.cpp"
+# The text format of each state element's data, where its keys are defined.
+STATE_KEY_SOURCES = {"SEQUENCE": ROOT / "src" / "state" / "SequenceFormat.h"}
+STATE_DATA_SECTION = "## State data (not parameters)"
+# Matrix rows that are program data stored outside the APVTS: matrix ID ->
+# (state element, key in its data). Listed here and in PARAMETER_MAPPING.md;
+# both must agree, and each field must exist in the state code (#49).
+STATE_DATA = {
+    "seq_length": ("SEQUENCE", "seq_length"),
+    "seq_step_notes": ("SEQUENCE", "seq_step"),
+    "seq_step_vel": ("SEQUENCE", "seq_step"),
+}
 
 COLUMNS = 23
 ALIAS_SECTION = "## ID differences"
@@ -73,6 +91,33 @@ def aliases(mapping_text):
     return out
 
 
+def state_data(mapping_text):
+    """{matrix ID: (element, key)} from the State data section:
+    `matrix_id`⇒`ELEMENT.key`."""
+    assert mapping_text.count(STATE_DATA_SECTION) == 1, "State data section missing or repeated"
+    body = mapping_text.split(STATE_DATA_SECTION, 1)[1]
+    body = re.split(r"^## ", body, maxsplit=1, flags=re.M)[0]
+    out = {}
+    for mid, element, key in re.findall(r"`([a-z0-9_]+)`\s*⇒\s*`([A-Z][A-Z0-9_]*)\.([a-z0-9_]+)`", body):
+        assert mid not in out, f"state data row {mid} listed twice"
+        out[mid] = (element, key)
+    return out
+
+
+def state_fields(processor_text, key_sources):
+    """{(element, key)}: elements the processor both writes (ValueTree x ("E"))
+    and reads (getChildByName ("E")), with the string keys of their format."""
+    code = strip_comments(processor_text)
+    written = set(re.findall(r'ValueTree \w+ \("([A-Z][A-Z0-9_]*)"\)', code))
+    read = set(re.findall(r'getChildByName \("([A-Z][A-Z0-9_]*)"\)', code))
+    out = set()
+    for element, source_text in key_sources.items():
+        if element in written and element in read:
+            keys = re.findall(r'inline constexpr std::string_view \w+ = "([a-z0-9_]+)";', strip_comments(source_text))
+            out |= {(element, k) for k in keys}
+    return out
+
+
 def format_problems(data):
     """Line endings and column counts of the raw CSV bytes, as messages."""
     out = []
@@ -107,7 +152,7 @@ def named_plugin_ids(test_id):
     return re.findall(r"\b[a-z][a-z0-9]*_[a-z0-9_]+\b", text)
 
 
-def coverage_problems(data, ids, alias):
+def coverage_problems(data, ids, alias, state=None, fields=frozenset()):
     """Every way the matrix and the schema disagree about which IDs exist."""
     rows = list(csv.reader(io.StringIO(data.decode("utf-8"), newline="")))
     header, body = rows[0], rows[1:]
@@ -134,6 +179,20 @@ def coverage_problems(data, ids, alias):
         if plugin_id in matrix and alias.get(plugin_id) in matrix:
             out.append(f"plug-in ID {plugin_id} has its own row and an alias row {alias[plugin_id]}")
     aliased = {m for p, m in alias.items() if p in known}
+    state = state or {}
+    exempt = set()
+    for mid, (element, key) in state.items():
+        row = matrix.get(mid)
+        if row is None:
+            out.append(f"state data row {mid} has no matrix row")
+        elif mid in known or mid in aliased:
+            out.append(f"state data row {mid} is a plug-in parameter, not state data")
+        elif (element, key) not in fields:
+            out.append(f"state data row {mid} names state field {element}.{key}, which the state code does not have")
+        elif row[col["Implementation Status"]] == NOT_STARTED:
+            out.append(f"state data row {mid} is marked {NOT_STARTED}")
+        else:
+            exempt.add(mid)
     for mid, row in matrix.items():
         evidence = row[col["Evidence Status"]]
         if not evidence.split(" ", 1)[0] in TAGS:
@@ -145,7 +204,7 @@ def coverage_problems(data, ids, alias):
             if not_started:
                 out.append(f"matrix ID {mid} is a plug-in parameter but marked {NOT_STARTED}")
             continue
-        if not_started:
+        if not_started or mid in exempt:
             continue
         named = named_plugin_ids(row[col["Test ID"]])
         if not named:
@@ -180,8 +239,25 @@ def test_matrix_format():
     assert not found, "PARAMETER_MATRIX.csv format:\n" + "\n".join(found)
 
 
-def test_matrix_covers_every_plugin_parameter(ids, alias):
-    found = coverage_problems(MATRIX.read_bytes(), ids, alias)
+@pytest.fixture(scope="module")
+def state():
+    listed = state_data(MAPPING.read_text(encoding="utf-8"))
+    assert listed == STATE_DATA, "PARAMETER_MAPPING.md State data section and STATE_DATA disagree"
+    return listed
+
+
+@pytest.fixture(scope="module")
+def fields():
+    sources = {e: p.read_text(encoding="utf-8") for e, p in STATE_KEY_SOURCES.items()}
+    return state_fields(PROCESSOR.read_text(encoding="utf-8"), sources)
+
+
+def test_state_fields_read_the_real_files(fields):
+    assert {("SEQUENCE", "seq_length"), ("SEQUENCE", "seq_step")} <= fields, fields
+
+
+def test_matrix_covers_every_plugin_parameter(ids, alias, state, fields):
+    found = coverage_problems(MATRIX.read_bytes(), ids, alias, state, fields)
     assert not found, "PARAMETER_MATRIX.csv is out of step with the schema:\n" + "\n".join(found)
 
 
@@ -309,3 +385,61 @@ def test_schema_parser_refuses_an_unreadable_entry():
     assert schema_ids(schema_text.replace("pid::ns::a", "pid::a")) == ["a_param", "a_param"]
     with pytest.raises(AssertionError, match="not parsed"):
         schema_ids(schema_text)
+
+
+# State data rows: the exemption is narrow, named and checked.
+TOY_STATE = {"g_data": ("BLOB", "g_key")}
+TOY_FIELDS = {("BLOB", "g_key")}
+TOY_STATE_ROWS = TOY_ROWS + [toy_row("g_data", status="PARTIAL")]
+
+
+def test_toy_state_data_row_passes():
+    assert coverage_problems(toy_csv(TOY_STATE_ROWS), TOY_IDS, TOY_ALIAS, TOY_STATE, TOY_FIELDS) == []
+
+
+@pytest.mark.parametrize(
+    "fault, rows, state, fields, expect",
+    [
+        ("made-up row not listed", TOY_STATE_ROWS + [toy_row("h_blob")], TOY_STATE, TOY_FIELDS, "h_blob is not a plug-in ID"),
+        ("state row not listed", TOY_STATE_ROWS, {}, TOY_FIELDS, "g_data is not a plug-in ID"),
+        ("unknown field", TOY_STATE_ROWS, {"g_data": ("BLOB", "nope")}, TOY_FIELDS, "names state field BLOB.nope"),
+        ("unknown element", TOY_STATE_ROWS, {"g_data": ("OTHER", "g_key")}, TOY_FIELDS, "names state field OTHER.g_key"),
+        ("no field in the code", TOY_STATE_ROWS, TOY_STATE, set(), "names state field BLOB.g_key"),
+        ("listed row missing", TOY_ROWS, TOY_STATE, TOY_FIELDS, "state data row g_data has no matrix row"),
+        ("listed row not started", TOY_ROWS + [toy_row("g_data", status=NOT_STARTED)], TOY_STATE, TOY_FIELDS,
+         "state data row g_data is marked NOT_STARTED"),
+        ("plug-in ID listed as state", TOY_STATE_ROWS, {**TOY_STATE, "a_knob": ("BLOB", "g_key")}, TOY_FIELDS,
+         "a_knob is a plug-in parameter, not state data"),
+        ("alias listed as state", TOY_STATE_ROWS, {**TOY_STATE, "mix_b": ("BLOB", "g_key")}, TOY_FIELDS,
+         "mix_b is a plug-in parameter, not state data"),
+    ],
+)
+def test_state_data_check_catches(fault, rows, state, fields, expect):
+    found = coverage_problems(toy_csv(rows), TOY_IDS, TOY_ALIAS, state, fields)
+    assert any(expect in p for p in found), f"{fault}: not caught, got {found}"
+
+
+def test_state_data_parser_reads_only_its_section():
+    text = (
+        "## Mapping table\n\n`x_data`⇒`BLOB.x` outside.\n\n"
+        f"{STATE_DATA_SECTION}\n\n- `a_data`⇒`BLOB.a_key` and `b_data` ⇒ `BLOB.b_key`\n\n"
+        "## Later\n\n`y_data`⇒`BLOB.y`\n"
+    )
+    assert state_data(text) == {"a_data": ("BLOB", "a_key"), "b_data": ("BLOB", "b_key")}
+
+
+def test_state_fields_need_an_element_written_and_read():
+    keys = {"BLOB": 'inline constexpr std::string_view kK = "g_key";\n// inline constexpr std::string_view kX = "gone";\n'}
+    both = 'juce::ValueTree t ("BLOB");\nx->getChildByName ("BLOB");\n'
+    assert state_fields(both, keys) == {("BLOB", "g_key")}
+    assert state_fields('juce::ValueTree t ("BLOB");\n', keys) == set()  # never read back
+    assert state_fields('x->getChildByName ("BLOB");\n', keys) == set()  # never written
+    assert state_fields('// juce::ValueTree t ("BLOB");\nx->getChildByName ("BLOB");\n', keys) == set()
+
+
+def test_a_rejected_state_data_listing_exempts_nothing():
+    # A listing that fails a check gives no exemption: the row is also reported
+    # as not being a plug-in ID.
+    for state, fields in (({"g_data": ("BLOB", "nope")}, TOY_FIELDS), (TOY_STATE, set())):
+        found = coverage_problems(toy_csv(TOY_STATE_ROWS), TOY_IDS, TOY_ALIAS, state, fields)
+        assert "matrix ID g_data is not a plug-in ID or a documented alias" in found, found

@@ -2,7 +2,7 @@
 // (NOC-GUI-001). Section order follows the approved concept (Poly Mod, Osc,
 // Mixer, Filter / LFO, envelopes, HP filter) plus the added Nocturne sections
 // (Arpeggiator after the envelopes, where its row has room; Aftertouch, Glide,
-// Voice, Chord, Vintage, Effects, Globals, Master). The exact
+// Voice, Chord, Vintage, Effects, Sequencer, Globals, Master). The exact
 // concept geometry is NOC-GUI-005 (#54); this table only decides grouping.
 // Each parameter ID may appear at most once. A parameter appended to the schema
 // but not yet listed here still gets a control: the editor puts it in a
@@ -133,6 +133,16 @@ inline const std::vector<PanelSection> kPanelSections = {
         { pid::fxBParam1, "B Param 1" },
         { pid::fxBParam2, "B Param 2" },
         { pid::fxBSync, "B Sync" } } },
+    // Step sequencer (#49). Minimal: Play and Record, and the two step-entry
+    // buttons, each click of which is one press (rest / tie, step back). The
+    // sequence itself is program data, not a control. Placed before Globals,
+    // whose row has the room, so the editor keeps its rows (1360 x 1016);
+    // the concept geometry is #54.
+    { "Sequencer",
+      { { pid::seqOn, "Play" },
+        { pid::seqRecord, "Record" },
+        { pid::seqRestTie, "Rest/Tie" },
+        { pid::seqStepBack, "Back" } } },
     { "Globals",
       { { pid::pbendRange, "Bend Range" },
         { pid::velCurve, "Vel Curve" },

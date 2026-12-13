@@ -1,0 +1,577 @@
+// Integration tests: the step sequencer inside the real NocturneProcessor (NOC-SEQ-002, #49).
+// Its notes take the engine's own note path at sample-accurate ticks; the
+// sequence is recorded from MIDI keys, saved in the session state, loaded
+// lock-free while audio runs; the arpeggiator steps aside; nothing is left sounding.
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <random>
+#include <set>
+#include <thread>
+#include <vector>
+
+#include "plugin/PluginProcessor.h"
+#include "state/StateFormat.h"
+
+using namespace nocturne;
+
+namespace
+{
+struct FakeHead final : juce::AudioPlayHead
+{
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo p;
+        p.setBpm (bpm);
+        p.setPpqPosition (ppq);
+        p.setIsPlaying (playing);
+        return p;
+    }
+    bool playing = true;
+    double bpm = 120.0, ppq = 0.0;
+};
+
+struct Host
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    NocturneProcessor p;
+    FakeHead head;
+    double sr;
+    std::int64_t samples = 0;
+
+    explicit Host (double sampleRate = 48000.0, int maxBlock = 2048) : sr (sampleRate)
+    {
+        p.setPlayConfigDetails (0, 2, sr, maxBlock);
+        p.prepareToPlay (sr, maxBlock);
+        p.setPlayHead (&head);
+    }
+
+    void set (const char* id, float v)
+    {
+        auto* prm = p.getState().getParameter (id);
+        REQUIRE (prm != nullptr);
+        prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+    }
+    float get (const char* id) { return p.getState().getRawParameterValue (id)->load(); }
+
+    std::vector<float> block (int n, juce::MidiBuffer midi = {})
+    {
+        head.ppq = (double) samples * head.bpm / (60.0 * sr);
+        juce::AudioBuffer<float> buf (2, n);
+        buf.clear();
+        p.processBlock (buf, midi);
+        samples += n;
+        return std::vector<float> (buf.getReadPointer (0), buf.getReadPointer (0) + n);
+    }
+
+    std::set<int> gatedNotes() const
+    {
+        std::set<int> s;
+        for (int v = 0; v < dsp::SynthEngine::kNumVoices; ++v)
+            if (p.getEngine().getVoice (v).isGateOn())
+                s.insert (p.getEngine().getVoice (v).getNote());
+        return s;
+    }
+};
+
+juce::MidiBuffer keys (std::initializer_list<int> ns, bool on = true, int at = 0, int vel = 100)
+{
+    juce::MidiBuffer m;
+    for (int n : ns)
+        m.addEvent (on ? juce::MidiMessage::noteOn (1, n, (juce::uint8) vel) : juce::MidiMessage::noteOff (1, n), at);
+    return m;
+}
+
+juce::MidiBuffer nrpn (int number, int v, int at = 0)
+{
+    juce::MidiBuffer m;
+    int pos = at;
+    for (auto [c, val] : { std::pair { 99, number >> 7 }, { 98, number & 127 }, { 6, v >> 7 }, { 38, v & 127 } })
+        m.addEvent (juce::MidiMessage::controllerEvent (1, c, val), pos++);
+    return m;
+}
+
+dsp::SeqStep step (std::initializer_list<std::pair<int, int>> nv)
+{
+    dsp::SeqStep s;
+    for (auto [n, v] : nv)
+        REQUIRE (s.addNote (n, v));
+    return s;
+}
+
+dsp::SeqPattern demo()
+{
+    dsp::SeqPattern p;
+    p.length = 6;
+    p.steps[0] = step ({ { 60, 100 }, { 64, 90 }, { 67, 80 } });
+    p.steps[1] = dsp::SeqStep::makeTie();
+    p.steps[2] = dsp::SeqStep::makeRest();
+    p.steps[3] = step ({ { 62, 127 } });
+    p.steps[4] = step ({ { 48, 30 }, { 55, 60 }, { 59, 90 }, { 62, 100 }, { 65, 110 }, { 69, 127 } });
+    p.steps[5] = dsp::SeqStep::makeTie();
+    return p;
+}
+
+/** The MIDI a player would send for demo() at 16th, 120 BPM, 48 kHz (step 6000, gate 3000). */
+juce::MidiBuffer demoAsMidi (int start, int n)
+{
+    struct Ev
+    {
+        int at;
+        bool on;
+        int note, vel;
+    };
+    std::vector<Ev> loop {
+        { 0, true, 60, 100 },  { 0, true, 64, 90 },  { 0, true, 67, 80 },
+        { 9000, false, 60, 0 }, { 9000, false, 64, 0 }, { 9000, false, 67, 0 },
+        { 18000, true, 62, 127 }, { 21000, false, 62, 0 },
+        { 24000, true, 48, 30 }, { 24000, true, 55, 60 }, { 24000, true, 59, 90 },
+        { 24000, true, 62, 100 }, { 24000, true, 65, 110 }, { 24000, true, 69, 127 },
+        { 33000, false, 48, 0 }, { 33000, false, 55, 0 }, { 33000, false, 59, 0 },
+        { 33000, false, 62, 0 }, { 33000, false, 65, 0 }, { 33000, false, 69, 0 },
+    };
+    juce::MidiBuffer m;
+    for (int i = start; i < start + n; ++i)
+        for (const auto& e : loop)
+            if (i % 36000 == e.at)
+                m.addEvent (e.on ? juce::MidiMessage::noteOn (1, e.note, (juce::uint8) e.vel) : juce::MidiMessage::noteOff (1, e.note),
+                            i - start);
+    return m;
+}
+} // namespace
+
+TEST_CASE ("Plug-in sequencer sounds sample for sample like the same notes played as MIDI, any block size", "[plugin][seq]")
+{
+    const int total = 36000 * 2 + 5000;
+    for (int bs : { 1, 37, 512 })
+    {
+        INFO ("block " << bs);
+        Host h, direct;
+        h.p.setSequence (demo());
+        h.set (pid::seqOn, 1.0f);
+        std::vector<float> seqAudio, directAudio;
+        for (int start = 0; start < total; start += bs)
+        {
+            const int n = std::min (bs, total - start);
+            auto a = h.block (n);
+            seqAudio.insert (seqAudio.end(), a.begin(), a.end());
+            auto d = direct.block (n, demoAsMidi (start, n));
+            directAudio.insert (directAudio.end(), d.begin(), d.end());
+        }
+        CHECK (seqAudio == directAudio);
+        float peak = 0.0f;
+        for (float x : seqAudio)
+            peak = std::max (peak, std::abs (x));
+        CHECK (peak > 0.01f);
+    }
+}
+
+TEST_CASE ("Plug-in sequencer: recorded from MIDI keys and the step buttons, then played and saved", "[plugin][seq][record]")
+{
+    Host h;
+    h.head.playing = false;
+    h.set (pid::seqRecord, 1.0f);
+    h.block (64);
+    CHECK (h.p.getSequencer().isRecording());
+    h.block (64, keys ({ 60, 64 }, true, 0, 100));     // a chord, heard while recording
+    CHECK (h.gatedNotes() == std::set<int> { 60, 64 });
+    h.block (64, keys ({ 60, 64 }, false));            // all up: step 1
+    h.set (pid::seqRestTie, 1.0f);                     // one press, no key: step 2 rest
+    h.block (64);
+    h.block (64, keys ({ 67 }, true, 0, 50));          // G held ...
+    h.set (pid::seqRestTie, 0.0f);                     // ... another press: G is step 3, a tie step 4
+    h.block (64);
+    h.block (64, keys ({ 67 }, false));
+    h.block (64, keys ({ 72 }, true));                 // C5 entered ...
+    h.block (64, keys ({ 72 }, false));
+    h.set (pid::seqStepBack, 1.0f);                    // ... and erased
+    h.block (64);
+    h.set (pid::seqRecord, 0.0f);
+    h.block (64);
+    dsp::SeqPattern want;
+    want.length = 4;
+    want.steps[0] = step ({ { 60, 100 }, { 64, 100 } });
+    want.steps[2] = step ({ { 67, 50 } });
+    want.steps[3] = dsp::SeqStep::makeTie();
+    CHECK (h.p.getSequence() == want); // published to the message side
+
+    // Saved with the session; a new instance loads it with Record off.
+    h.set (pid::seqOn, 1.0f);
+    juce::MemoryBlock mb;
+    h.p.getStateInformation (mb);
+    const auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
+    REQUIRE (xml != nullptr);
+    CHECK (xml->getIntAttribute ("stateVersion") == state::kCurrentVersion);
+    REQUIRE (xml->getChildByName ("SEQUENCE") != nullptr);
+    Host h2;
+    h2.p.setStateInformation (mb.getData(), (int) mb.getSize());
+    CHECK (h2.p.getSequence() == want);
+    CHECK (h2.get (pid::seqOn) == 1.0f);
+    CHECK (h2.get (pid::seqRecord) == 0.0f);
+    // It plays: step 1 sounds at once (host stopped, free-running).
+    h2.head.playing = false;
+    h2.block (64);
+    CHECK (h2.gatedNotes() == std::set<int> { 60, 64 });
+}
+
+TEST_CASE ("Plug-in sequencer: older sessions load with the sequencer off and empty", "[plugin][seq][state][migration]")
+{
+    Host h;
+    h.p.setSequence (demo());
+    h.set (pid::seqOn, 1.0f);
+    h.block (64);
+    const auto tag = h.p.getState().state.getType().toString();
+    for (const char* version : { "1", "2" })
+    {
+        INFO ("version " << version);
+        // A version-2 session written before the sequencer: no SEQUENCE, no seq_* values.
+        // Even a stray SEQUENCE element in a version-2 session is ignored.
+        const juce::String text = "<" + tag + " stateVersion=\"" + version + "\"><PARAM id=\"lpf_cutoff\" value=\"120\"/>"
+                                  "<SEQUENCE data=\"seq_length 1&#10;seq_step 1 note 60:1&#10;\"/></" + tag + ">";
+        auto xml = juce::parseXML (text);
+        REQUIRE (xml != nullptr);
+        juce::MemoryBlock mb;
+        juce::AudioProcessor::copyXmlToBinary (*xml, mb);
+        h.p.setStateInformation (mb.getData(), (int) mb.getSize());
+        CHECK (h.p.getSequence() == dsp::SeqPattern {});
+        CHECK (h.get (pid::seqOn) == 0.0f);
+        h.block (64);
+        CHECK (h.gatedNotes().empty());
+        CHECK_FALSE (h.p.getSequencer().isPlaying());
+        h.p.setSequence (demo());
+    }
+    SECTION ("a version-3 session with a damaged SEQUENCE loads what it can")
+    {
+        const juce::String text = "<" + tag + " stateVersion=\"3\"><SEQUENCE data=\"seq_length 2&#10;seq_step 1 note 61:7&#10;"
+                                  "seq_step 2 note bad&#10;junk\"/></" + tag + ">";
+        auto xml = juce::parseXML (text);
+        juce::MemoryBlock mb;
+        juce::AudioProcessor::copyXmlToBinary (*xml, mb);
+        h.p.setStateInformation (mb.getData(), (int) mb.getSize());
+        dsp::SeqPattern want;
+        want.length = 2;
+        want.steps[0] = step ({ { 61, 7 } });
+        CHECK (h.p.getSequence() == want);
+    }
+}
+
+TEST_CASE ("Plug-in sequencer: NRPN 168 switches Play at the event's sample", "[plugin][seq][midi]")
+{
+    Host h;
+    h.head.playing = false;
+    h.p.setSequence (demo());
+    h.block (64);
+    h.block (100, nrpn (168, 1, 10)); // the data LSB lands at sample 13
+    CHECK (h.p.getLiveValue (pid::seqOn) == 1.0f);
+    CHECK (h.p.getSequencer().isPlaying());
+    CHECK (h.gatedNotes() == std::set<int> { 60, 64, 67 });
+    h.block (100, nrpn (168, 0));
+    CHECK (h.gatedNotes().empty());
+    h.p.getMessageTimer().timerCallback();
+    CHECK (h.get (pid::seqOn) == 0.0f);
+}
+
+TEST_CASE ("Plug-in sequencer and arpeggiator: while the sequence plays, keys play along unarpeggiated", "[plugin][seq][arp]")
+{
+    Host h;
+    h.head.playing = false;
+    dsp::SeqPattern p;
+    p.length = 1;
+    p.steps[0] = step ({ { 40, 100 } });
+    h.p.setSequence (p);
+    h.set (pid::arpOn, 1.0f);
+    h.set (pid::seqOn, 1.0f);
+    h.block (64, keys ({ 70, 74 }));
+    CHECK_FALSE (h.p.getArpeggiator().getSettings().on);
+    CHECK (h.gatedNotes() == std::set<int> { 40, 70, 74 }); // the step and both keys at once
+    h.set (pid::seqOn, 0.0f);                                // Play off: the arpeggiator takes the keys
+    h.block (64);
+    CHECK (h.p.getArpeggiator().getSettings().on);
+    CHECK (h.gatedNotes() == std::set<int> { 70 }); // the arpeggio's first note
+    h.block (64, keys ({ 70, 74 }, false));
+    h.set (pid::arpOn, 0.0f);
+    h.block (64);
+    CHECK (h.gatedNotes().empty());
+}
+
+TEST_CASE ("Plug-in sequencer: Unison on, a key transposes the playing sequence and does not sound", "[plugin][seq][transpose]")
+{
+    Host h;
+    dsp::SeqPattern p;
+    p.length = 1;
+    p.steps[0] = step ({ { 60, 100 } });
+    h.p.setSequence (p);
+    h.set (pid::unisonOn, 1.0f);
+    h.set (pid::seqOn, 1.0f);
+    h.block (1000, keys ({ 67 }, true, 500)); // +7 from the next step
+    h.block (5000);
+    CHECK (h.gatedNotes().empty()); // the key itself is not played
+    h.block (1000);                 // step 2 at 6000
+    CHECK (h.gatedNotes() == std::set<int> { 67 });
+    h.block (64, keys ({ 67 }, false));
+    CHECK (h.gatedNotes() == std::set<int> { 67 }); // its release is taken, the step's note goes on
+}
+
+TEST_CASE ("Plug-in sequencer: sequences loaded from another thread while audio runs arrive whole", "[plugin][seq][thread]")
+{
+    Host h;
+    h.set (pid::seqOn, 1.0f);
+    auto make = [] (int k) {
+        dsp::SeqPattern p;
+        p.length = 1 + k % 64;
+        for (int i = 0; i < p.length; ++i)
+            p.steps[(size_t) i] = step ({ { 30 + k % 60, 1 + k % 127 }, { 31 + k % 60, 1 + k % 127 } });
+        return p;
+    };
+    std::atomic<bool> stop { false };
+    std::atomic<int> loads { 0 };
+    std::thread loader ([&] {
+        juce::MemoryBlock mb;
+        for (int k = 0; ! stop.load(); ++k)
+        {
+            if (k % 2 == 0)
+                h.p.setSequence (make (k));
+            else
+            {
+                // A full session restore, as a host may do off the message thread.
+                const auto text = "<" + h.p.getState().state.getType().toString() + " stateVersion=\"3\"><PARAM id=\"seq_on\" value=\"1\"/>"
+                                  "<SEQUENCE data=\"" + juce::String (state::writeSequenceLines (make (k))).replace ("\n", "&#10;") + "\"/></"
+                                  + h.p.getState().state.getType().toString() + ">";
+                if (auto xml = juce::parseXML (text))
+                {
+                    juce::AudioProcessor::copyXmlToBinary (*xml, mb);
+                    h.p.setStateInformation (mb.getData(), (int) mb.getSize());
+                }
+            }
+            ++loads;
+            (void) h.p.getSequence();
+        }
+    });
+    for (int b = 0; b < 3000 || loads.load() < 200; ++b)
+    {
+        h.block (64 + b % 200);
+        // Whatever plays is one of the loaded sequences: its notes sound in pairs (n, n + 1).
+        const auto g = h.gatedNotes();
+        for (int n : g)
+            REQUIRE ((g.count (n + 1) == 1 || g.count (n - 1) == 1));
+        REQUIRE (h.p.getSequencer().soundingNoteCount() <= 2);
+    }
+    stop = true;
+    loader.join();
+    // The last sequence loaded is the one saved and the one played.
+    const auto last = h.p.getSequence();
+    h.block (64);
+    CHECK (h.p.getSequencer().pattern() == last);
+    h.set (pid::seqOn, 0.0f);
+    h.block (64);
+    CHECK (h.gatedNotes().empty());
+}
+
+TEST_CASE ("Plug-in sequencer: a recording made before a load is superseded by it; one made after counts", "[plugin][seq][thread]")
+{
+    Host h;
+    h.head.playing = false;
+    h.set (pid::seqRecord, 1.0f);
+    h.block (64);
+    h.block (64, keys ({ 50 }));
+    h.block (64, keys ({ 50 }, false)); // recorded and published by the audio thread
+    dsp::SeqPattern loaded;
+    loaded.length = 1;
+    loaded.steps[0] = step ({ { 90, 9 } });
+    h.p.setSequence (loaded); // before the message side collected the recording
+    CHECK (h.p.getSequence() == loaded);
+    h.block (64, keys ({ 51 })); // the audio thread takes the load; recording starts over on it
+    h.block (64, keys ({ 51 }, false));
+    dsp::SeqPattern want;
+    want.length = 1;
+    want.steps[0] = step ({ { 51, 100 } });
+    CHECK (h.p.getSequence() == want); // a recording made after the load counts
+}
+
+TEST_CASE ("Plug-in sequencer fuzz: random MIDI, switches, loads and transport leave no note stuck", "[plugin][seq][fuzz]")
+{
+    for (int seed = 1; seed <= 6; ++seed)
+    {
+        INFO ("seed " << seed);
+        Host h;
+        std::mt19937 rng ((unsigned) seed);
+        auto uni = [&] (int a, int b) { return std::uniform_int_distribution<int> (a, b) (rng); };
+        h.p.setSequence (demo());
+        std::set<int> down;
+        for (int b = 0; b < 400; ++b)
+        {
+            if (uni (0, 30) == 0)
+                h.head.playing = ! h.head.playing;
+            if (uni (0, 40) == 0)
+                h.samples = uni (0, 200000); // seek / loop
+            if (uni (0, 6) == 0)
+            {
+                const char* ids[] = { pid::seqOn, pid::seqRecord, pid::seqRestTie, pid::seqStepBack, pid::arpOn, pid::hold, pid::unisonOn };
+                const char* id = ids[uni (0, 6)];
+                h.set (id, h.get (id) >= 0.5f ? 0.0f : 1.0f);
+            }
+            if (uni (0, 50) == 0)
+            {
+                dsp::SeqPattern p;
+                p.length = uni (1, 8);
+                for (int i = 0; i < p.length; ++i)
+                    p.steps[(size_t) i] = uni (0, 2) == 0 ? dsp::SeqStep::makeTie() : step ({ { uni (40, 80), uni (1, 127) } });
+                h.p.setSequence (p);
+            }
+            if (uni (0, 50) == 0)
+                h.set (pid::clockValue, (float) uni (0, 9));
+            juce::MidiBuffer m;
+            const int n = uni (1, 700);
+            for (int e = uni (0, 3); e > 0; --e)
+            {
+                const int at = uni (0, n - 1), note = uni (48, 72), k = uni (0, 9);
+                if (k < 4)
+                {
+                    m.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) uni (1, 127)), at);
+                    down.insert (note);
+                }
+                else if (k < 8)
+                {
+                    m.addEvent (juce::MidiMessage::noteOff (1, note), at);
+                    down.erase (note);
+                }
+                else if (k == 8)
+                    m.addEvent (juce::MidiMessage::allNotesOff (1), at);
+                else
+                    m.addEvent (juce::MidiMessage::controllerEvent (1, 64, uni (0, 1) * 127), at);
+            }
+            h.block (n, m);
+            if (uni (0, 100) == 0)
+                h.p.getMessageTimer().timerCallback();
+        }
+        // Everything off: keys up, pedal up, Play, Record, arp and Hold off.
+        juce::MidiBuffer up;
+        for (int k : down)
+            up.addEvent (juce::MidiMessage::noteOff (1, k), 0);
+        up.addEvent (juce::MidiMessage::controllerEvent (1, 64, 0), 0);
+        for (const char* id : { pid::seqOn, pid::seqRecord, pid::arpOn, pid::hold })
+            h.set (id, 0.0f);
+        h.block (64, up);
+        // Keys released but no note-off ever came for a few (All Notes Off cleared
+        // them): every gate is off now.
+        CHECK (h.gatedNotes().empty());
+        CHECK (h.p.getSequencer().soundingNoteCount() == 0);
+    }
+}
+
+TEST_CASE ("Plug-in sequencer: All Notes Off and All Sound Off reach the sequencer", "[plugin][seq][midi]")
+{
+    for (bool soundOff : { false, true })
+    {
+        INFO ((soundOff ? "All Sound Off" : "All Notes Off"));
+        auto panic = [soundOff] {
+            juce::MidiBuffer m;
+            m.addEvent (soundOff ? juce::MidiMessage::allSoundOff (1) : juce::MidiMessage::allNotesOff (1), 0);
+            return m;
+        };
+        Host h;
+        h.head.playing = false;
+        h.p.setSequence (demo());
+        h.set (pid::seqOn, 1.0f);
+        h.block (64);
+        CHECK (h.p.getSequencer().soundingNoteCount() == 3);
+        h.block (64, panic()); // its notes end; playback goes on
+        CHECK (h.p.getSequencer().soundingNoteCount() == 0);
+        CHECK (h.p.getSequencer().isPlaying());
+        CHECK (h.gatedNotes().empty());
+
+        // While recording, the keys count as released: the chord is entered.
+        h.set (pid::seqOn, 0.0f);
+        h.set (pid::seqRecord, 1.0f);
+        h.block (64);
+        h.block (64, keys ({ 50 }));
+        h.block (64, panic());
+        h.block (64, keys ({ 52 }));
+        h.block (64, keys ({ 52 }, false));
+        dsp::SeqPattern want;
+        want.length = 2;
+        want.steps[0] = step ({ { 50, 100 } });
+        want.steps[1] = step ({ { 52, 100 } });
+        CHECK (h.p.getSequence() == want);
+    }
+}
+
+TEST_CASE ("Plug-in sequencer: actions are written as 0 in the session", "[plugin][seq][state]")
+{
+    Host h;
+    for (const char* id : { pid::chordLearn, pid::seqRecord, pid::seqRestTie, pid::seqStepBack })
+        h.set (id, 1.0f);
+    h.set (pid::seqOn, 1.0f);
+    juce::MemoryBlock mb;
+    h.p.getStateInformation (mb);
+    const auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
+    REQUIRE (xml != nullptr);
+    auto valueOf = [&] (const char* id) {
+        for (auto* e : xml->getChildWithTagNameIterator ("PARAM"))
+            if (e->getStringAttribute ("id") == id)
+                return e->getDoubleAttribute ("value", -1.0);
+        return -1.0;
+    };
+    for (const char* id : { pid::chordLearn, pid::seqRecord, pid::seqRestTie, pid::seqStepBack })
+    {
+        INFO (id);
+        CHECK (valueOf (id) == 0.0);
+        CHECK (h.get (id) == 1.0f); // the live parameter is not touched
+    }
+    CHECK (valueOf (pid::seqOn) == 1.0); // Play is program data: saved as set
+}
+
+TEST_CASE ("Plug-in sequencer: a latched Hold does not sustain the sequence into a wash", "[plugin][seq][arp][hold]")
+{
+    Host h;
+    h.head.playing = false;
+    dsp::SeqPattern p;
+    p.length = 4;
+    for (int i = 0; i < 4; ++i)
+        p.steps[(size_t) i] = step ({ { 60 + 2 * i, 100 } });
+    h.p.setSequence (p);
+    h.set (pid::arpOn, 1.0f);
+    h.set (pid::hold, 1.0f);
+    h.block (64, keys ({ 48 }));
+    h.block (64, keys ({ 48 }, false)); // the arpeggio is latched
+    h.set (pid::seqOn, 1.0f);
+    std::size_t most = 0;
+    for (int b = 0; b < 600; ++b) // two loops of 16ths at 120 BPM
+    {
+        h.block (100);
+        most = std::max (most, h.gatedNotes().size());
+        if (b % 60 == 45) // late in a step (gate 3000 of 6000): nothing sounds
+            CHECK (h.gatedNotes().empty());
+    }
+    CHECK (most == 1); // one step's note at a time, never a held pile
+}
+
+TEST_CASE ("Plug-in sequencer: a recording marks the project as changed", "[plugin][seq][record]")
+{
+    struct Listener final : juce::AudioProcessorListener
+    {
+        void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+        void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d) override
+        {
+            if (d.nonParameterStateChanged)
+                ++changes;
+        }
+        int changes = 0;
+    } listener;
+    Host h;
+    h.head.playing = false;
+    h.p.addListener (&listener);
+    h.set (pid::seqRecord, 1.0f);
+    h.block (64);
+    h.p.getMessageTimer().timerCallback();
+    const int before = listener.changes;
+    h.block (64, keys ({ 50 }));
+    h.block (64, keys ({ 50 }, false));
+    h.p.getMessageTimer().timerCallback();
+    CHECK (listener.changes == before + 1);
+    h.p.getMessageTimer().timerCallback(); // nothing new
+    CHECK (listener.changes == before + 1);
+    h.p.removeListener (&listener);
+}

@@ -136,6 +136,8 @@ const NrpnRow kExpectedNrpn[] = {
     // Arpeggiator (#48, OM p.80)
     { 160, pid::arpOn, 1, 1 },           { 161, pid::arpMode, 4, 4 },         { 162, pid::arpOctaves, 2, 2 },
     { 163, pid::clockValue, 9, 9 },
+    // Sequencer Play (#49, OM p.80)
+    { 168, pid::seqOn, 1, 1 },
 };
 } // namespace
 

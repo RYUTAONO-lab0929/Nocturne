@@ -52,6 +52,7 @@ void NocturneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     // 1x with no latency (NOC-DSP-OSC-006). Report it so hosts compensate.
     setLatencySamples (dsp::NewtonLowpass::latencySamplesAt (sampleRate));
     clock.prepare (sampleRate);
+    seq.reset(); // keeps the sequence; no sounding note, switches seen afresh
     arp.reset(); // the engine was just reset too: no key, no sounding note, sustain up
     const int fxBlock = std::max (1, samplesPerBlock);
     distortion.setAmount (snapshot.distortionAmount());
@@ -70,24 +71,32 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m, int sampleOffset
 {
     // Keys and the sustain pedal go through the arpeggiator (NOC-SEQ-001): with
     // it off they reach the engine unchanged; with it on it plays the notes.
+    // The sequencer sees every key first: while recording it enters the key
+    // (which still sounds); while a playing sequence is transposed it takes it.
     if (m.isNoteOn())
     {
         chordCapture.noteOn (m.getNoteNumber()); // played keys only, while Chord Learn is on
-        arp.keyOn (m.getNoteNumber(), m.getFloatVelocity(), sampleOffset, sink);
+        if (! seq.keyOn (m.getNoteNumber(), m.getFloatVelocity()))
+            arp.keyOn (m.getNoteNumber(), m.getFloatVelocity(), sampleOffset, sink);
     }
     else if (m.isNoteOff())
-        arp.keyOff (m.getNoteNumber(), sink);
+    {
+        if (! seq.keyOff (m.getNoteNumber()))
+            arp.keyOff (m.getNoteNumber(), sink);
+    }
     else if (m.isSustainPedalOn())
         arp.setPedal (true, sink);
     else if (m.isSustainPedalOff())
         arp.setPedal (false, sink);
     else if (m.isAllNotesOff())
     {
+        seq.allNotesOff (sink); // its notes end; playback goes on
         arp.clearKeys (sink); // latched keys too, and the arpeggiated note
         engine.allNotesOff();
     }
     else if (m.isAllSoundOff())
     {
+        seq.allNotesOff (sink);
         arp.clearKeys (sink);
         engine.allSoundOff();
     }
@@ -182,10 +191,19 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     // notes start and end at their own ticks between the events; events at a
     // sample are applied before a tick at that sample (NOC-SEQ-001).
     EngineSink sink { engine };
-    arp.beginBlock (clock, snapshot.arpSettings(), sink);
+    // A sequence loaded on the message thread takes over at the block start (NOC-SEQ-002).
+    if (const auto* loaded = seqStore.receive())
+        seq.setPattern (loaded->pattern, sink);
+    // The sequencer, then the arpeggiator; while the sequencer plays or
+    // records, the arpeggiator acts as off (they exclude each other, OM p.41).
+    auto seqSettings = snapshot.seqSettings();
+    seq.beginBlock (clock, seqSettings, sink);
+    arp.beginBlock (clock, dsp::arpWithSequencer (snapshot.arpSettings(), seqSettings), sink);
     int pos = 0;
+    // Ticks in time order; at one sample the sequencer's before the arpeggiator's.
+    auto nextTick = [&] { return std::min (seq.nextTickOffset(), arp.nextTickOffset()); };
     auto renderTo = [&] (int target) {
-        for (int t = arp.nextTickOffset(); t < target; t = arp.nextTickOffset())
+        for (int t = nextTick(); t < target; t = nextTick())
         {
             if (t > pos)
             {
@@ -193,7 +211,10 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
                 engine.render (left + pos, right + pos, t - pos);
                 pos = t;
             }
-            arp.processTick (sink);
+            if (seq.nextTickOffset() == t)
+                seq.processTick (sink);
+            else
+                arp.processTick (sink);
             noteLowest (engine.lowestHeldNote());
         }
         if (target > pos)
@@ -210,9 +231,14 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         handleMidi (metadata.getMessage(), pos, sink);
         noteLowest (engine.lowestHeldNote());
         engine.setParams (snapshot.read (pitchBendSemis));
-        arp.setSettings (snapshot.arpSettings(), pos, sink); // a CC / NRPN may have changed it
+        seqSettings = snapshot.seqSettings(); // a CC / NRPN may have changed them
+        seq.setSettings (seqSettings, pos, sink);
+        arp.setSettings (dsp::arpWithSequencer (snapshot.arpSettings(), seqSettings), pos, sink);
     }
     renderTo (numSamples);
+    // A sequence changed by recording goes to the message side for saving.
+    if (seq.takeRecordedChange())
+        seqStore.publish (seq.pattern());
 
     // Distortion on the summed voices, before the effects (NOC-DSP-DIST-001;
     // the order is a hypothesis, U-OUT-3). Amount 0 leaves the buffer untouched.
@@ -308,10 +334,46 @@ juce::AudioProcessorEditor* NocturneProcessor::createEditor()
     return new gui::NocturneEditor (*this, apvts);
 }
 
+void NocturneProcessor::collectRecordedSequence()
+{
+    bool changed = false;
+    {
+        const std::scoped_lock lock (seqMutex);
+        changed = seqStore.collect(); // epoch-checked (dsp::SequenceStore)
+    }
+    // The sequence is not a parameter: tell the host the project changed, so
+    // a recording is not lost by closing without saving.
+    if (changed)
+        updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+}
+
+void NocturneProcessor::setSequence (const dsp::SeqPattern& p)
+{
+    const std::scoped_lock lock (seqMutex);
+    seqStore.set (p);
+}
+
+dsp::SeqPattern NocturneProcessor::getSequence()
+{
+    const std::scoped_lock lock (seqMutex);
+    return seqStore.get();
+}
+
 void NocturneProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty ("stateVersion", state::kCurrentVersion, nullptr);
+    // Actions (Chord Learn, the sequencer's Record, Rest/Tie, Step Back) are
+    // written as 0: a session never reopens a capture or a recording.
+    for (std::size_t i = 0; i < state::kParamCount; ++i)
+        if (state::isActionParam (i))
+            if (auto param = state.getChildWithProperty ("id", juce::String (state::kParams[i].id)); param.isValid())
+                param.setProperty ("value", 0.0f, nullptr);
+    // The step sequence, saved with the program (OM p.42): the same lines as a
+    // preset file (state/SequenceFormat.h), read back leniently.
+    juce::ValueTree sequence ("SEQUENCE");
+    sequence.setProperty ("data", juce::String (state::writeSequenceLines (getSequence())), nullptr);
+    state.appendChild (sequence, nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -358,6 +420,13 @@ void NocturneProcessor::setStateInformation (const void* data, int sizeInBytes)
     // new chord is in. After it too: a block that sees learning end (loaded
     // off) before the second discard publishes with an old epoch, which
     // take() then refuses.
+    // The sequence: version 3 on; older sessions have none (empty, NOC-SEQ-002).
+    dsp::SeqPattern sequence;
+    if (version >= state::kSequenceVersion)
+        if (auto* s = xml->getChildByName ("SEQUENCE"))
+            sequence = state::readSequenceLenient (s->getStringAttribute ("data").toStdString());
+    setSequence (sequence);
+
     chordCapture.discard();
     midiMailbox.clear(); // values received before the restore must not overwrite it
     apvts.replaceState (tree);

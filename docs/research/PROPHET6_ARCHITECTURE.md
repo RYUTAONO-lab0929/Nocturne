@@ -17,7 +17,7 @@ Clean-room summary for the Nocturne project. Citation keys and tags: see `REFERE
 | Effects | Two digital effects A and B in series, 24-bit/48 kHz, true bypass when off | DOCUMENTED [OM p.28-29] |
 | Output | Stereo L/R unbalanced outputs + headphones; per-voice pan spread; global stereo/mono | DOCUMENTED [OM p.12, p.17, p.59] |
 | Program memory | 1000 programs, banks 0-4 user, 5-9 factory | DOCUMENTED [OM p.2, p.53] |
-| Arp / Seq | Arpeggiator (5 modes, 1-3 oct) and 64-step polyphonic sequencer (6 notes/step); mutually exclusive | DOCUMENTED [OM p.38, p.41] |
+| Arp / Seq | Arpeggiator (5 modes, 1-3 oct) and 64-step polyphonic sequencer (6 notes/step); mutually exclusive | DOCUMENTED [OM p.38, p.41]; sequencer details: SEQUENCER_NOTES.md |
 | Keyboard | Velocity + channel (mono) aftertouch | DOCUMENTED [OM p.59]. 4-octave semi-weighted [WEB] |
 | OS features after manual | MPE, Prophet-5 Rev4-style "vintage" mode, 8 aftertouch curves (OS 1.6.7) | DOCUMENTED [ADD p.1] |
 

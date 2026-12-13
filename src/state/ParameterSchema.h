@@ -133,6 +133,11 @@ inline constexpr const char* arpMode = "arp_mode";
 inline constexpr const char* arpOctaves = "arp_octaves";
 inline constexpr const char* clockValue = "clock_value";
 inline constexpr const char* hold = "hold";
+// NOC-SEQ-002 (#49): step sequencer (OM p.41-46, NRPN 168), appended
+inline constexpr const char* seqOn = "seq_on";
+inline constexpr const char* seqRecord = "seq_record";
+inline constexpr const char* seqRestTie = "seq_rest_tie";
+inline constexpr const char* seqStepBack = "seq_step_back";
 inline constexpr const char* chordNotes[] = { chordNote1, chordNote2, chordNote3, chordNote4, chordNote5, chordNote6 };
 } // namespace pid
 
@@ -302,6 +307,15 @@ inline constexpr ParamSpec kParams[] = {
     { pid::clockValue, "Clock Value", 0, 9, Kind::choice, detail::kClockValues, NOCTURNE_FIELD (clockValue) },
     // Hold (OM p.49): latches the arpeggio; with the arpeggiator off it holds notes like the sustain pedal.
     { pid::hold, "Hold", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (hold) },
+    // Step sequencer (NOC-SEQ-002, #49). Play is a program parameter (NRPN 168), off by
+    // default, so older states load with the sequencer off (and an empty sequence, StateFormat.h).
+    { pid::seqOn, "Sequencer Play", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (seqOn) },
+    // Record and the two step-entry buttons are actions (like Chord Learn): not automatable,
+    // always loaded off and written as 0. Rest/Tie and Step Back act on every change of value
+    // (one press per click of the switch), only while recording.
+    { pid::seqRecord, "Sequencer Record", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (seqRecord), false },
+    { pid::seqRestTie, "Sequencer Rest/Tie", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (seqRestTie), false },
+    { pid::seqStepBack, "Sequencer Step Back", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (seqStepBack), false },
 };
 #undef NOCTURNE_FIELD
 

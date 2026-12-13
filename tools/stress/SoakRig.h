@@ -66,6 +66,8 @@
 #include "dsp/params/HardwareMapping.h"
 #include "dsp/sequencing/Arpeggiator.h"
 #include "dsp/sequencing/HostClock.h"
+#include "dsp/sequencing/SequenceExchange.h"
+#include "dsp/sequencing/Sequencer.h"
 #include "dsp/voices/SynthEngine.h"
 #include "midi/LiveParams.h"
 #include "midi/ParamMailbox.h"
@@ -229,14 +231,21 @@ public:
 
     /** NocturneProcessor::setStateInformation: new host values that win over
         any received value, pending or not. */
-    void loadState (const state::ParamValues& v) noexcept
+    void loadState (const state::ParamValues& v, const dsp::SeqPattern& sequence = {}) noexcept
     {
+        loadSequence (sequence); // a state restore carries its sequence (empty before version 3)
         mailbox.clear();
         values = v;
         live.requestFullSync();
     }
 
     float liveValue (std::size_t i) const noexcept { return live.value (i); }
+
+    /** NocturneProcessor::setSequence: handed to the audio path at the next block start. */
+    void loadSequence (const dsp::SeqPattern& p) noexcept { seqStore.set (p); }
+    /** NocturneProcessor::getSequence: the loaded sequence, or what recording made of it. */
+    const dsp::SeqPattern& sequence() noexcept { return seqStore.get(); }
+    const dsp::Sequencer& sequencer() const noexcept { return seq; }
 
     void prepare (double sampleRate, int maxBlock, bool monoBus)
     {
@@ -251,6 +260,7 @@ public:
         engine.setParams (read());
         masterVolume.prepare (sampleRate, engine.getParams().masterVolume);
         clock.prepare (sampleRate);
+        seq.reset();
         arp.reset();
         distortion.setAmount (distortionAmount());
         distortion.prepare (sampleRate);
@@ -273,12 +283,18 @@ public:
             if (note >= 0 && (blockLowest < 0 || note < blockLowest))
                 blockLowest = note;
         };
-        // The arpeggiator in front of the engine, its ticks between the events (NOC-SEQ-001).
+        // The sequencer and the arpeggiator in front of the engine, their ticks
+        // between the events (NOC-SEQ-001, NOC-SEQ-002).
         Sink sink { engine };
-        arp.beginBlock (clock, arpSettings(), sink);
+        if (const auto* loaded = seqStore.receive())
+            seq.setPattern (loaded->pattern, sink);
+        auto ss = seqSettings();
+        seq.beginBlock (clock, ss, sink);
+        arp.beginBlock (clock, dsp::arpWithSequencer (arpSettings(), ss), sink);
         int pos = 0;
+        auto nextTick = [&] { return std::min (seq.nextTickOffset(), arp.nextTickOffset()); };
         auto renderTo = [&] (int target) {
-            for (int t = arp.nextTickOffset(); t < target; t = arp.nextTickOffset())
+            for (int t = nextTick(); t < target; t = nextTick())
             {
                 if (t > pos)
                 {
@@ -286,7 +302,10 @@ public:
                     engine.render (l + pos, r + pos, t - pos);
                     pos = t;
                 }
-                arp.processTick (sink);
+                if (seq.nextTickOffset() == t)
+                    seq.processTick (sink);
+                else
+                    arp.processTick (sink);
                 noteLowest (engine.lowestHeldNote());
             }
             if (target > pos)
@@ -302,9 +321,13 @@ public:
             handle (events[e], pos, sink);
             noteLowest (engine.lowestHeldNote());
             engine.setParams (read());
-            arp.setSettings (arpSettings(), pos, sink);
+            ss = seqSettings();
+            seq.setSettings (ss, pos, sink);
+            arp.setSettings (dsp::arpWithSequencer (arpSettings(), ss), pos, sink);
         }
         renderTo (n);
+        if (seq.takeRecordedChange())
+            seqStore.publish (seq.pattern());
         tap.stage (stEngine, l, r, n);
 
         distortion.setAmount (distortionAmount());
@@ -384,6 +407,7 @@ private:
         void sustain (bool down) noexcept { engine.setSustain (down); }
     };
     dsp::ArpSettings arpSettings() const noexcept { return hw::toArpSettings (state::toHardwareValues (liveValues())); }
+    dsp::SeqSettings seqSettings() const noexcept { return hw::toSeqSettings (state::toHardwareValues (liveValues())); }
 
     void handle (const Event& e, int pos, Sink& sink) noexcept
     {
@@ -391,18 +415,26 @@ private:
         {
             case Event::noteOn:
                 if (e.value > 0.0f)
-                    arp.keyOn (e.note, e.value, pos, sink);
-                else
+                {
+                    if (! seq.keyOn (e.note, e.value))
+                        arp.keyOn (e.note, e.value, pos, sink);
+                }
+                else if (! seq.keyOff (e.note))
                     arp.keyOff (e.note, sink); // MIDI note-on with velocity 0
                 break;
-            case Event::noteOff: arp.keyOff (e.note, sink); break;
+            case Event::noteOff:
+                if (! seq.keyOff (e.note))
+                    arp.keyOff (e.note, sink);
+                break;
             case Event::sustainOn: arp.setPedal (true, sink); break;
             case Event::sustainOff: arp.setPedal (false, sink); break;
             case Event::allNotesOff:
+                seq.allNotesOff (sink);
                 arp.clearKeys (sink);
                 engine.allNotesOff();
                 break;
             case Event::allSoundOff:
+                seq.allNotesOff (sink);
                 arp.clearKeys (sink);
                 engine.allSoundOff();
                 break;
@@ -447,7 +479,9 @@ private:
     dsp::fx::EffectsChain effects;
     dsp::MasterVolume masterVolume;
     dsp::HostClock clock;
+    dsp::Sequencer seq;
     dsp::Arpeggiator arp;
+    dsp::SequenceStore seqStore;
     std::vector<float> left, right, fxMonoScratch;
 };
 
@@ -847,6 +881,25 @@ private:
             setParam (*state::indexOf (pid::masterVolume), (float) rng.range (0.5, 1.0));
     }
 
+    /** A random step sequence: 1-64 steps of 1-6 notes, rests and ties. */
+    dsp::SeqPattern randomSequence() noexcept
+    {
+        dsp::SeqPattern p;
+        p.length = rng.intIn (1, dsp::kSeqMaxSteps);
+        for (int i = 0; i < p.length; ++i)
+        {
+            const int k = rng.intIn (0, 9);
+            if (k < 2)
+                p.steps[(size_t) i] = dsp::SeqStep::makeTie();
+            else if (k < 4)
+                p.steps[(size_t) i] = dsp::SeqStep::makeRest();
+            else
+                for (int n = rng.intIn (1, dsp::kSeqMaxNotes); n > 0; --n)
+                    p.steps[(size_t) i].addNote (rng.intIn (24, 96), rng.intIn (1, 127));
+        }
+        return p;
+    }
+
     void tweakParams (int count) noexcept
     {
         for (int k = 0; k < count; ++k)
@@ -869,7 +922,11 @@ private:
         blockMode = rng.intIn (0, 9); // 0-3 fixed max, 4-6 random, 7-8 odd list, 9 random small
         switch (scene)
         {
-            case Scene::preset: randomizeAll(); break;
+            case Scene::preset:
+                randomizeAll();
+                if (rng.chance (0.5))
+                    chain.loadSequence (randomSequence()); // a program with a sequence (#49)
+                break;
             case Scene::reprepare:
             {
                 const double rate = kRates[(size_t) rng.intIn (0, (int) kRates.size() - 1)];

@@ -81,5 +81,24 @@ No tagged release exists, so ranges under version hint 1 may still change (CLAUD
 
 `hw::toArpSettings` rounds and clamps (non-finite values fall back to the defaults' meaning). Behaviour: [ARPEGGIATOR.md](ARPEGGIATOR.md).
 
+## Step sequencer (NOC-SEQ-002, #49)
+
+| Matrix ID | Plug-in ID | Hardware range | Default | Engine value | Notes |
+|---|---|---|---|---|---|
+| seq_on | seq_on | 0/1 | 0 | Play on/off | Play switch DOCUMENTED (OM p.43, p.46); NRPN 168 Seq On/Off DOCUMENTED (OM p.80), read as the Play switch INFERRED (U-SEQ-5) |
+| seq_record | seq_record | 0/1 | 0 | Record on/off | switch DOCUMENTED (OM p.42, p.46); not automatable, saved as 0 |
+| seq_rest_tie | seq_rest_tie | 0/1 | 0 | each change = one press | tens/increment button DOCUMENTED (OM p.42); not automatable, saved as 0 |
+| seq_step_back | seq_step_back | 0/1 | 0 | each change = one press | bank/decrement button DOCUMENTED (OM p.44); not automatable, saved as 0 |
+
+`hw::toSeqSettings` takes Clock Value from `toArpSettings` (shared, OM p.46) and Unison from `unison_on`. The sequence length and steps (NRPN 169, 256-1023) are sequence data saved with the program, not parameters; Seq Mode / Play Mode (170 / 171) are not implemented (U-SEQ-5). Behaviour: [SEQUENCER.md](SEQUENCER.md).
+
+## State data (not parameters)
+
+Some matrix rows are program data stored in the plug-in state outside the APVTS parameters, so they have no plug-in parameter ID. Each is listed here with the state element and the key of its data that carries it; `tools/analysis/tests/test_parameter_matrix.py` keeps the same list, checks that the processor writes and reads the element and that the key is defined in the element's format, and exempts only these rows from being a plug-in ID (a listed row may not be NOT_STARTED, a plug-in ID or an alias):
+
+- `seq_length`⇒`SEQUENCE.seq_length` — the sequence length ([SEQUENCER.md](SEQUENCER.md), `src/state/SequenceFormat.h`)
+- `seq_step_notes`⇒`SEQUENCE.seq_step` — the step notes
+- `seq_step_vel`⇒`SEQUENCE.seq_step` — the step velocities
+
 ## Not yet mapped
-Sequencer, BPM / tap tempo, program volume, master tune / transpose, alternative tunings, MPE and pedal parameters — added with their features.
+BPM / tap tempo, program volume, master tune / transpose, alternative tunings, MPE and pedal parameters — added with their features.

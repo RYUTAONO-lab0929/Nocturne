@@ -2,6 +2,8 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <mutex>
+
 #include "Parameters.h"
 #include "dsp/effects/Distortion.h"
 #include "dsp/effects/Effects.h"
@@ -9,6 +11,8 @@
 #include "dsp/output/OutputStage.h"
 #include "dsp/sequencing/Arpeggiator.h"
 #include "dsp/sequencing/HostClock.h"
+#include "dsp/sequencing/SequenceExchange.h"
+#include "dsp/sequencing/Sequencer.h"
 #include "dsp/voices/ChordMemory.h"
 #include "dsp/voices/SynthEngine.h"
 #include "midi/LiveParams.h"
@@ -54,6 +58,16 @@ public:
     const dsp::SynthEngine& getEngine() const noexcept { return engine; }
     /** The arpeggiator in front of the engine (NOC-SEQ-001; read on the audio thread, tests only). */
     const dsp::Arpeggiator& getArpeggiator() const noexcept { return arp; }
+    /** The step sequencer in front of the arpeggiator (NOC-SEQ-002; read on the audio thread, tests only). */
+    const dsp::Sequencer& getSequencer() const noexcept { return seq; }
+    /** The step sequence saved with the program (NOC-SEQ-002, #49). Any thread
+        but the audio thread: the audio thread plays it from its next block
+        (lock-free hand-over, dsp/sequencing/SequenceExchange.h); the notes
+        sounding end, a recording in progress starts over. */
+    void setSequence (const dsp::SeqPattern&);
+    /** The sequence as saved: the last one set or loaded, or what recording
+        made of it since (any thread but the audio thread). */
+    dsp::SeqPattern getSequence();
     const dsp::fx::EffectsChain& getEffects() const noexcept { return effects; }
     const dsp::fx::Distortion& getDistortion() const noexcept { return distortion; }
     /** The context the effects got in the last processBlock. Tests only: it is
@@ -92,6 +106,9 @@ private:
         void sustain (bool down) noexcept { engine.setSustain (down); }
     };
     void handleMidi (const juce::MidiMessage& m, int sampleOffset, EngineSink& sink) noexcept;
+    /** Takes what recording published into the saved sequence; when it changed,
+        tells the host the project has unsaved changes (message thread). */
+    void collectRecordedSequence();
 
     juce::AudioProcessorValueTreeState apvts;
     // The values the audio thread plays: the host parameters plus received
@@ -101,8 +118,15 @@ private:
     ParameterSnapshot snapshot;
     dsp::SynthEngine engine;
     dsp::HostClock clock;
-    // Every key event passes through the arpeggiator (off: straight to the engine).
+    // Every key event passes through the sequencer (it records keys, or takes
+    // them to transpose a playing sequence), then the arpeggiator (off:
+    // straight to the engine). The sequencer's notes go to the engine.
+    dsp::Sequencer seq;
     dsp::Arpeggiator arp;
+    // The sequence crosses threads lock-free; the message side keeps the saved
+    // copy under a mutex the audio thread never takes (NOC-SEQ-002).
+    dsp::SequenceStore seqStore; // message-side calls guarded by seqMutex
+    std::mutex seqMutex;         // message side only
     dsp::fx::Distortion distortion; // voice bus, before the effects (OM p.48; order U-OUT-3)
     dsp::fx::EffectsChain effects; // after the voices (OM p.28)
     dsp::MasterVolume masterVolume; // at the outputs, after the effects (OM p.15, #150)
@@ -125,6 +149,7 @@ private:
         {
             owner.applyMidiParameterChanges();
             owner.applyCapturedChord();
+            owner.collectRecordedSequence();
         }
         NocturneProcessor& owner;
     };

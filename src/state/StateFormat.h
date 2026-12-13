@@ -8,6 +8,10 @@
 //      change still wrote "1" but already used hardware units. The two are
 //      told apart by value ranges (isEngineUnitState).
 //   2  hardware program units (docs/specs/PARAMETER_MAPPING.md).
+//   3  adds the step sequence (NOC-SEQ-002, #49): the SEQUENCE element in
+//      sessions, seq_length / seq_step lines in presets (SequenceFormat.h).
+//      Parameter values are unchanged from 2; older states load an empty
+//      sequence.
 //
 // Two strictness levels:
 //   lenient  DAW session state. Never refuse a session: unknown IDs are
@@ -25,10 +29,13 @@
 #include <vector>
 
 #include "ParameterSchema.h"
+#include "SequenceFormat.h"
 
 namespace nocturne::state
 {
-inline constexpr int kCurrentVersion = 2;
+inline constexpr int kCurrentVersion = 3;
+/** First version that carries the step sequence. */
+inline constexpr int kSequenceVersion = 3;
 inline constexpr int kFirstVersion = 1;
 
 enum class Strictness
@@ -51,7 +58,18 @@ struct LoadResult
     std::string name;
     ParamValues values = defaults();
     std::vector<std::string> unknownIds;
+    /** The step sequence (empty for versions before kSequenceVersion). */
+    dsp::SeqPattern sequence;
 };
+
+/** Switches that are actions, not part of a sound: never automatable, always
+    loaded off and written as 0, so no session, undo or preset reopens them
+    (Chord Learn; the sequencer's Record, Rest/Tie and Step Back, #49). */
+inline bool isActionParam (std::size_t i) noexcept
+{
+    const std::string_view id = kParams[i].id;
+    return id == pid::chordLearn || id == pid::seqRecord || id == pid::seqRestTie || id == pid::seqStepBack;
+}
 
 // ---------------------------------------------------------------- migration
 
@@ -202,9 +220,11 @@ inline LoadResult fromEntries (int version, const std::vector<Entry>& entries, S
             v = std::round (v);
         r.values[*idx] = static_cast<float> (v);
     }
-    // Chord Learn is an action, not part of a sound: no session, undo or
-    // preset ever reopens learning.
-    r.values[*indexOf (pid::chordLearn)] = 0.0f;
+    // Actions, not part of a sound: no session, undo or preset ever reopens
+    // Chord Learn or sequencer recording.
+    for (std::size_t i = 0; i < kParamCount; ++i)
+        if (isActionParam (i))
+            r.values[i] = 0.0f;
     r.ok = true;
     return r;
 }
@@ -316,10 +336,11 @@ inline bool isValidName (std::string_view n) noexcept
 } // namespace detail
 
 /** Serialises a program as a preset file:
-        NOCTURNE-PRESET 2
+        NOCTURNE-PRESET 3
         name <text>
-        <id> <value>          (one line per parameter, schema order) */
-inline std::string writePresetText (const ParamValues& values, std::string_view name)
+        <id> <value>          (one line per parameter, schema order)
+        seq_length <n>        (then one seq_step line per step, SequenceFormat.h) */
+inline std::string writePresetText (const ParamValues& values, std::string_view name, const dsp::SeqPattern& sequence = {})
 {
     std::string out (kPresetMagic);
     out += " " + std::to_string (kCurrentVersion) + "\n";
@@ -330,9 +351,9 @@ inline std::string writePresetText (const ParamValues& values, std::string_view 
         out += (c < 0x20 || c == 0x7f) ? ' ' : ch;
     }
     out += "\n";
-    const auto learn = indexOf (pid::chordLearn);
-    for (std::size_t i = 0; i < kParamCount; ++i) // Chord Learn always written off (an action)
-        out += std::string (kParams[i].id) + " " + detail::formatNumber (learn && i == *learn ? 0.0f : values[i]) + "\n";
+    for (std::size_t i = 0; i < kParamCount; ++i) // actions always written off
+        out += std::string (kParams[i].id) + " " + detail::formatNumber (isActionParam (i) ? 0.0f : values[i]) + "\n";
+    out += writeSequenceLines (sequence);
     return out;
 }
 
@@ -389,6 +410,8 @@ inline LoadResult parsePresetText (std::string_view text)
     std::string name;
     bool haveName = false;
     std::vector<Entry> entries;
+    SequenceReader sequence;
+    std::string seqError;
     for (std::size_t li = 1; li < lines.size(); ++li)
     {
         const auto line = lines[li];
@@ -405,6 +428,14 @@ inline LoadResult parsePresetText (std::string_view text)
             haveName = true;
             continue;
         }
+        if (SequenceReader::isSequenceKey (key))
+        {
+            if (version < kSequenceVersion)
+                return reject ("sequence lines need version " + std::to_string (kSequenceVersion));
+            if (! sequence.line (key, rest, true, seqError))
+                return reject (seqError + " on line " + std::to_string (li + 1));
+            continue;
+        }
         for (char c : key)
             if (! detail::isIdChar (c))
                 return reject ("bad parameter id on line " + std::to_string (li + 1));
@@ -416,8 +447,12 @@ inline LoadResult parsePresetText (std::string_view text)
     if (! haveName)
         return reject ("missing name");
 
+    dsp::SeqPattern seq;
+    if (! sequence.finish (true, seqError, seq))
+        return reject (seqError);
     auto r = fromEntries (version, entries, Strictness::strict);
     r.name = std::move (name);
+    r.sequence = seq;
     return r;
 }
 } // namespace nocturne::state

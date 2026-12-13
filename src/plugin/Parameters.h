@@ -10,6 +10,7 @@
 
 #include "dsp/effects/EffectsChain.h"
 #include "dsp/sequencing/Arpeggiator.h"
+#include "dsp/sequencing/Sequencer.h"
 #include "dsp/voices/SynthParams.h"
 #include "state/ParameterSchema.h"
 
@@ -40,6 +41,8 @@ public:
     bool chordLearn() const noexcept { return learn->load() >= 0.5f; }
     /** Arpeggiator and Hold (NOC-SEQ-001, #48). */
     dsp::ArpSettings arpSettings() const noexcept;
+    /** Step sequencer switches (NOC-SEQ-002, #49); clock value and Unison as they stand. */
+    dsp::SeqSettings seqSettings() const noexcept;
 
 private:
     struct Osc { std::atomic<float>* freq; std::atomic<float>* fine; std::atomic<float>* shape; std::atomic<float>* pw; std::atomic<float>* level; };
@@ -60,5 +63,6 @@ private:
     std::atomic<float> *chordSize, *learn;
     std::array<std::atomic<float>*, 6> chordNotes;
     std::atomic<float> *arpOn, *arpMode, *arpOctaves, *clockValue, *hold;
+    std::atomic<float> *seqOn, *seqRecord, *seqRestTie, *seqStepBack;
 };
 } // namespace nocturne
