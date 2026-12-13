@@ -1,5 +1,6 @@
 #include "Parameters.h"
 
+#include "ParameterText.h"
 #include "dsp/params/HardwareMapping.h"
 
 namespace nocturne
@@ -9,15 +10,16 @@ namespace
 {
 using juce::NormalisableRange;
 using APF = juce::AudioParameterFloat;
-using Attr = juce::AudioParameterFloatAttributes;
 
 constexpr int kVersion = 1;
 
 std::unique_ptr<APF> makeFloat (const char* id, const char* name, NormalisableRange<float> range, float def,
                                 const char* unit = "", bool automatable = true)
 {
+    // The value text (ParameterText.h) carries the unit, so `unit` is normally empty.
+    const bool stepped = range.interval > 0.0f;
     return std::make_unique<APF> (juce::ParameterID { id, kVersion }, name, range, def,
-                                  Attr().withLabel (unit).withAutomatable (automatable));
+                                  floatTextAttributes (id, stepped).withLabel (unit).withAutomatable (automatable));
 }
 
 std::atomic<float>* raw (juce::AudioProcessorValueTreeState& s, const char* id)

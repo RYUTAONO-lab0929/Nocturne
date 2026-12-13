@@ -47,6 +47,7 @@ inline constexpr int choiceCellWidth = 112;
 inline constexpr int cellHeight = 92;
 inline constexpr int knobDiameter = 46;
 inline constexpr int labelHeight = 26; // two lines of caption
+inline constexpr int readoutHeight = 18; // knob value read-out plate (over the caption)
 inline constexpr int sectionTitleBand = 26;
 inline constexpr int sectionPadding = 8;
 inline constexpr int sectionGap = 10;

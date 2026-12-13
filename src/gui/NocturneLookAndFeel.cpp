@@ -67,11 +67,17 @@ juce::Typeface::Ptr NocturneLookAndFeel::getTypefaceForFont (const juce::Font& f
 void NocturneLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height, float sliderPos,
                                             float startAngle, float endAngle, juce::Slider& slider)
 {
+    drawGoldKnob (g, juce::Rectangle<int> (x, y, width, height).toFloat(), sliderPos, startAngle, endAngle,
+                  slider.isEnabled());
+}
+
+void NocturneLookAndFeel::drawGoldKnob (juce::Graphics& g, juce::Rectangle<float> area, float sliderPos,
+                                        float startAngle, float endAngle, bool enabled)
+{
     using namespace palette;
-    const auto area = juce::Rectangle<int> (x, y, width, height).toFloat();
-    const auto r = juce::jmax (4.0f, juce::jmin (area.getWidth(), area.getHeight()) * 0.5f - 6.0f);
+    const auto r = knobRadius (area);
     const auto c = area.getCentre();
-    const float alpha = slider.isEnabled() ? 1.0f : 0.4f;
+    const float alpha = enabled ? 1.0f : 0.4f;
 
     // Scale: eleven small gold dots just outside the skirt.
     for (int i = 0; i <= 10; ++i)
@@ -122,6 +128,35 @@ void NocturneLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int
     g.setColour (pianoBlack.withAlpha (0.9f * alpha));
     g.strokePath (pointer, juce::PathStrokeType (juce::jmax (2.0f, r * 0.09f), juce::PathStrokeType::curved,
                                                  juce::PathStrokeType::rounded));
+}
+
+float NocturneLookAndFeel::knobRadius (juce::Rectangle<float> area) noexcept
+{
+    return juce::jmax (4.0f, juce::jmin (area.getWidth(), area.getHeight()) * 0.5f - 6.0f);
+}
+
+void NocturneLookAndFeel::drawKnobFocusRing (juce::Graphics& g, juce::Rectangle<float> area)
+{
+    // A thin highlight-gold ring just outside the scale dots: shown only for
+    // keyboard focus, so mouse users never see it.
+    const auto r = knobRadius (area) + 8.0f;
+    g.setColour (palette::highlightGold.withAlpha (0.85f));
+    g.drawEllipse (juce::Rectangle<float> (r * 2.0f, r * 2.0f).withCentre (area.getCentre()), 1.0f);
+}
+
+juce::Font NocturneLookAndFeel::readoutFont() const { return labelFont (type::valueHeight); }
+
+void NocturneLookAndFeel::drawValueReadout (juce::Graphics& g, juce::Rectangle<float> area, const juce::String& text)
+{
+    // Black plate with a dark-gold border and highlight-gold text: the knob's
+    // value while it is hovered or dragged, over its caption.
+    g.setColour (palette::pianoBlack.withAlpha (0.95f));
+    g.fillRoundedRectangle (area, metrics::sectionCornerRadius);
+    g.setColour (palette::darkGold);
+    g.drawRoundedRectangle (area.reduced (0.5f), metrics::sectionCornerRadius, metrics::lineThickness);
+    g.setColour (palette::highlightGold);
+    g.setFont (readoutFont());
+    g.drawText (text, area.reduced (4.0f, 0.0f), juce::Justification::centred, false);
 }
 
 //==============================================================================

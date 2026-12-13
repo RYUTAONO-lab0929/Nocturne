@@ -98,8 +98,8 @@ inline const std::vector<PanelSection> kPanelSections = {
     // Unison chord memory (#32): while Learn is on, the plug-in collects keys;
     // when it is switched off they are stored (applied on the message thread,
     // see NocturneProcessor::applyCapturedChord). Size and the notes are the
-    // stored chord (MIDI note numbers), saved with the program. Note knobs
-    // show numbers for now; note-name readouts are for #52/#53.
+    // stored chord (MIDI note numbers), saved with the program. The note knobs'
+    // read-outs show note names (C4 = 60) from the parameters' text (#52).
     { "Chord",
       { { pid::chordLearn, "Learn" },
         { pid::chordSize, "Size" },
