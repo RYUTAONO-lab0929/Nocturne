@@ -1,12 +1,14 @@
 // Which parameter appears in which panel section, and its short caption
 // (NOC-GUI-001). Section order follows the approved concept (Poly Mod, Osc,
 // Mixer, Filter / LFO, envelopes, HP filter) plus the added Nocturne sections
-// (Vintage, Effects, Master). The exact concept geometry is NOC-GUI-005 (#54);
-// this table only decides grouping. Every parameter ID must appear exactly once
-// (checked by tests/integration/test_gui_editor.cpp).
+// (Aftertouch, Glide, Voice, Vintage, Effects, Globals, Master). The exact
+// concept geometry is NOC-GUI-005 (#54); this table only decides grouping.
+// Each parameter ID may appear at most once. A parameter appended to the schema
+// but not yet listed here still gets a control: the editor puts it in a
+// trailing "More" section (tests/integration/test_gui_editor.cpp checks both).
 #pragma once
 
-#include <initializer_list>
+#include <vector>
 
 #include "state/ParameterSchema.h"
 
@@ -21,10 +23,10 @@ struct PanelControl
 struct PanelSection
 {
     const char* title;
-    std::initializer_list<PanelControl> controls;
+    std::vector<PanelControl> controls;
 };
 
-inline const std::initializer_list<PanelSection> kPanelSections = {
+inline const std::vector<PanelSection> kPanelSections = {
     { "Poly Mod",
       { { pid::pmFenvAmt, "Filter Env" },
         { pid::pmOsc2Amt, "Osc 2" },
@@ -57,7 +59,12 @@ inline const std::initializer_list<PanelSection> kPanelSections = {
         { pid::lpfEnvAmt, "Env Amt" },
         { pid::lpfKeyTrack, "Keyboard" },
         { pid::lpfVelocity, "Velocity" } } },
-    { "HP Filter", { { pid::hpfCutoff, "Cutoff" }, { pid::hpfRes, "Resonance" } } },
+    { "HP Filter",
+      { { pid::hpfCutoff, "Cutoff" },
+        { pid::hpfRes, "Resonance" },
+        { pid::hpfEnvAmt, "Env Amt" },
+        { pid::hpfKeyTrack, "Keyboard" },
+        { pid::hpfVelocity, "Velocity" } } },
     { "Env (Filter)",
       { { pid::fenvA, "Attack" }, { pid::fenvD, "Decay" }, { pid::fenvS, "Sustain" }, { pid::fenvR, "Release" } } },
     { "Env (Amplifier)",
@@ -74,9 +81,24 @@ inline const std::initializer_list<PanelSection> kPanelSections = {
         { pid::lfoDestAmp, "Amp" },
         { pid::lfoDestLpf, "LP Filter" },
         { pid::lfoDestHpf, "HP Filter" } } },
+    { "Aftertouch",
+      { { pid::atAmount, "Amount" },
+        { pid::atFreq1, "Freq 1" },
+        { pid::atFreq2, "Freq 2" },
+        { pid::atLpf, "LP Filter" },
+        { pid::atHpf, "HP Filter" },
+        { pid::atAmp, "Amp" },
+        { pid::atLfoAmt, "LFO Amt" } } },
+    { "Glide", { { pid::glideOn, "Glide" }, { pid::glideRate, "Rate" }, { pid::glideMode, "Mode" } } },
+    { "Voice",
+      { { pid::unisonOn, "Unison" },
+        { pid::unisonMode, "Unison Mode" },
+        { pid::keyMode, "Key Mode" },
+        { pid::panSpread, "Pan Spread" } } },
     { "Vintage", { { pid::slop, "Slop" }, { pid::vintageMode, "Vintage" } } },
     { "Effects",
-      { { pid::fxOn, "FX On" },
+      { { pid::distortion, "Distortion" },
+        { pid::fxOn, "FX On" },
         { pid::fxAType, "Effect A" },
         { pid::fxAMix, "A Mix" },
         { pid::fxAParam1, "A Param 1" },
@@ -87,6 +109,12 @@ inline const std::initializer_list<PanelSection> kPanelSections = {
         { pid::fxBParam1, "B Param 1" },
         { pid::fxBParam2, "B Param 2" },
         { pid::fxBSync, "B Sync" } } },
+    { "Globals",
+      { { pid::pbendRange, "Bend Range" },
+        { pid::velCurve, "Vel Curve" },
+        { pid::atCurve, "AT Curve" },
+        { pid::stereoMono, "Output" },
+        { pid::oscQuality, "Osc Quality" } } },
     { "Master", { { pid::masterVolume, "Volume" } } },
 };
 } // namespace nocturne::gui

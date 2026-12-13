@@ -10,7 +10,7 @@ Concept (docs/MASTER_PLAN.md §8, `assets/design/nocturne-concept-approved.webp`
 |---|---|
 | `src/gui/DesignSystem.h` | tokens: `palette::`, `type::`, `metrics::`. The only place colours, font sizes and the grid are defined. |
 | `src/gui/NocturneLookAndFeel.{h,cpp}` | `juce::LookAndFeel_V4` subclass: knobs, LED switches, section outlines, selectors, menus, bundled typefaces. Everything is vector-drawn. |
-| `src/gui/PanelSections.h` | which parameter goes in which section, with its short caption. |
+| `src/gui/PanelSections.h` | which parameter goes in which section, with its short caption. Parameters it does not list yet are shown in a trailing "More" section. |
 | `src/gui/NocturneEditor.{h,cpp}` | the plug-in editor. It shows every parameter on the LookAndFeel, replacing JUCE's generic editor. |
 | `assets/fonts/` | bundled OFL fonts, their licences and provenance (`assets/fonts/README.md`). |
 
@@ -53,24 +53,25 @@ Both faces are SIL OFL 1.1, bundled unmodified and compiled in as binary data. `
 
 ## Grid
 
-The `metrics::` values are logical pixels at scale 1. Knob cells are 72 px wide, switch cells 66 px, selector cells 112 px, and every cell is 92 px tall. A cell is a 66 px control band plus a 26 px caption band. Sections have a 26 px title band and 8 px padding, with 10 px gaps between them, and rows wrap at 1328 px. Within a row, spare width is spread evenly so the rows are flush on both sides. The editor is 1360 × 608 px.
+The `metrics::` values are logical pixels at scale 1. Knob cells are 72 px wide, switch cells 66 px, selector cells 112 px, and every cell is 92 px tall. A cell is a 66 px control band plus a 26 px caption band. Sections have a 26 px title band and 8 px padding, with 10 px gaps between them, and rows wrap at 1328 px. Within a row, spare width is spread evenly so the rows are flush on both sides. The editor is 1360 × 1016 px with the current table (it grows a row at a time as sections are added).
 
 ## Editor scope
 
-The editor lays out every parameter in `PanelSections.h` order. That order follows the concept rows (Poly Mod, Oscillators, Mixer, Filter, HP Filter, Envelopes, LFO), then the added sections (Vintage, Effects, Master). It is fully operable: each control has an `AudioProcessorValueTreeState` attachment, and its component ID is the parameter ID. A knob's or selector's caption label has the ID `<parameter ID>.caption`; switches draw their caption from the button text. These later issues are **out of scope** here: the concept-exact panel geometry (#54), walnut frame and cached panel rendering (#51), knob interaction details (#52), 7-segment displays and status LEDs (#53), the preset browser (#55), and MIDI learn, undo/redo, resizing and Retina scaling (#56).
+The editor lays out every parameter in `PanelSections.h` order. That order follows the concept rows (Poly Mod, Oscillators, Mixer, Filter, HP Filter, Envelopes, LFO, Aftertouch, Glide, Unison/Key mode as "Voice"), then the added sections (Vintage, Effects, Globals, Master). Other issues append parameters to `src/state/ParameterSchema.h` in parallel. So that such a parameter is never left without a control, the editor adds any schema parameter the table does not list to a trailing **More** section, captioned with the parameter's name. Giving it a proper place in the table is a later, reviewed visual change. It is fully operable: each control has an `AudioProcessorValueTreeState` attachment, and its component ID is the parameter ID. A knob's or selector's caption label has the ID `<parameter ID>.caption`; switches draw their caption from the button text. These later issues are **out of scope** here: the concept-exact panel geometry (#54), walnut frame and cached panel rendering (#51), knob interaction details (#52), 7-segment displays and status LEDs (#53), the preset browser (#55), and MIDI learn, undo/redo, resizing and Retina scaling (#56).
 
 ## Tests (`tests/integration/test_gui_editor.cpp`, in `nocturne_plugin_tests`)
 
 1. **Every control drives a real parameter.** The test walks the editor's component tree. For every slider, button and selector, it checks that the component ID is a parameter in the processor's layout and is used only once. It moves the control and checks that the parameter follows, then sets the parameter (as automation would) and checks that the control follows. Finally it checks that every parameter in the layout has a control.
-2. **The section table** names every schema parameter exactly once.
-3. **Captions**: every control shows the caption the section table gives it (button text for switches, the `.caption` label for knobs and selectors).
-4. **The palette tokens** equal the MASTER_PLAN hex values.
-5. **The typefaces** are the bundled ones, and default, label and script fonts resolve to them.
-6. **Snapshots.** The default editor (`tests/fixtures/gui/editor_default.png`, 1360 × 608) and a LookAndFeel specimen (`tests/fixtures/gui/lookandfeel_specimen.png`: knobs at 0, ¼, ½, ¾ and 1 of their travel, a switch off and on, a selector) are rendered offscreen with JUCE's software renderer. The test compares them with the stored references.
+2. **The section table** names only schema parameters, each at most once. Schema parameters it does not list are reported as warnings.
+3. **The "More" fallback**: an editor built from a deliberately incomplete table still has exactly one attached control per schema parameter, and the unlisted ones are in the "More" section with the parameter name as caption.
+4. **Captions**: every control shows the caption the section table gives it (button text for switches, the `.caption` label for knobs and selectors).
+5. **The palette tokens** equal the MASTER_PLAN hex values.
+6. **The typefaces** are the bundled ones, and default, label and script fonts resolve to them.
+7. **Snapshots.** The editor built from the section table alone, without the "More" fallback, so that parameters appended by other issues do not change it (`tests/fixtures/gui/editor_default.png`, 1360 × 1016) and a LookAndFeel specimen (`tests/fixtures/gui/lookandfeel_specimen.png`: knobs at 0, ¼, ½, ¾ and 1 of their travel, a switch off and on, a selector) are rendered offscreen with JUCE's software renderer. The test compares them with the stored references.
 
 ### Snapshot tolerance
 
-A pixel counts as different when any ARGB channel differs by more than 24 out of 255. The test passes when no more than 0.01 % of pixels are different and the mean absolute channel difference is at most 0.05. The limits are tight because the rendering is deterministic: CI (`macos-15`, run for PR #129) reproduced the references made on a local Mac with zero difference. The small margin is for rounding differences on other machines. Checked by injecting faults (details in PR #129): a 15° knob-pointer offset fails both snapshots, an LED colour change fails the specimen snapshot and the palette test, and a one-letter caption change ("Resonanse") fails the editor snapshot (and the caption test when only the editor changes).
+A pixel counts as different when any ARGB channel differs by more than 24 out of 255. The test passes when no more than 0.01 % of pixels are different and the mean absolute channel difference is at most 0.05. The limits are tight because the rendering is deterministic: CI (`macos-15`, run for PR #129) reproduced the references made on a local Mac with zero difference. The small margin is for rounding differences on other machines. Checked by injecting faults (listed in the NOC-GUI-001 pull request): a 15° knob-pointer offset fails both snapshots, an LED colour change fails the specimen snapshot and the palette test, a one-letter caption change in the table ("Resonanse") fails the editor snapshot (and the caption test when only the editor changes), and dropping a parameter from the table fails the editor snapshot.
 
 A missing reference fails the test. On failure the test writes `actual_<name>.png` and `diff_<name>.png` (changed pixels in red) to `build/<preset>/gui-snapshots/`. On CI, the plug-in job uploads that folder as the `gui-snapshots-<sha>` artifact when a step fails.
 
@@ -85,3 +86,8 @@ NOCTURNE_UPDATE_SNAPSHOTS=1 ./build/release/nocturne_plugin_tests_artefacts/Rele
 ```
 
 Look at the new PNGs before you commit them. A reference update is a design change, so it should be reviewed in the PR.
+
+## Known gaps outside this issue
+
+- **pluginval with the editor.** CI runs pluginval with `--skip-gui` (no window server on the runner), so the editor is exercised there only by the offscreen tests above. Running `./scripts/validate.sh` without `--skip-gui` on a Mac opens the editor too; that is a local check, not a CI one.
+- **Font licences in release packages.** The OFL texts sit next to the fonts in the repo, and the embedded TTFs carry the OFL notice and URL in their name tables. Copying `assets/fonts/*/OFL.txt` and `THIRD_PARTY_NOTICES.md` into the release archives belongs to the packaging work (NOC-REL-003, #68).

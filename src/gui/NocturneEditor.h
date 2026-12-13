@@ -9,13 +9,21 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "NocturneLookAndFeel.h"
+#include "PanelSections.h"
 
 namespace nocturne::gui
 {
 class NocturneEditor final : public juce::AudioProcessorEditor
 {
 public:
-    NocturneEditor (juce::AudioProcessor&, juce::AudioProcessorValueTreeState&);
+    /** Builds one control per parameter in `layout` order. With `showUnlisted`, every
+        schema parameter that `layout` does not name is added to a trailing section
+        titled unlistedSectionTitle, so no parameter is ever left without a control.
+        The snapshot test turns it off to pin the image to `layout` alone. */
+    NocturneEditor (juce::AudioProcessor&,
+                    juce::AudioProcessorValueTreeState&,
+                    const std::vector<PanelSection>& layout = kPanelSections,
+                    bool showUnlisted = true);
     ~NocturneEditor() override;
 
     void paint (juce::Graphics&) override;
@@ -25,6 +33,9 @@ public:
 
     /** A knob's or selector's caption label has the component ID <parameter ID> + this suffix. */
     static constexpr const char* captionIdSuffix = ".caption";
+
+    /** Title of the section that holds parameters missing from the layout table. */
+    static constexpr const char* unlistedSectionTitle = "More";
 
 private:
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
@@ -44,6 +55,8 @@ private:
         std::vector<Cell> cells;
         int contentWidth() const;
     };
+
+    void addControl (Section&, juce::AudioProcessorValueTreeState&, const char* paramId, const char* caption);
 
     // Declaration order matters: the LookAndFeel outlives the controls, and the
     // attachments are destroyed before the controls they observe.

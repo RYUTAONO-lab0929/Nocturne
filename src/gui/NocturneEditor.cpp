@@ -1,6 +1,7 @@
 #include "NocturneEditor.h"
 
-#include "PanelSections.h"
+#include <set>
+#include <string>
 
 namespace nocturne::gui
 {
@@ -25,73 +26,104 @@ int NocturneEditor::Section::contentWidth() const
     return w;
 }
 
-NocturneEditor::NocturneEditor (juce::AudioProcessor& owner, juce::AudioProcessorValueTreeState& apvts)
+void NocturneEditor::addControl (Section& section,
+                                 juce::AudioProcessorValueTreeState& apvts,
+                                 const char* paramId,
+                                 const char* caption)
+{
+    auto* param = apvts.getParameter (paramId);
+    const auto index = state::indexOf (paramId);
+    jassert (param != nullptr && index.has_value()); // the layout names an unknown parameter
+    if (param == nullptr || ! index.has_value())
+        return;
+
+    Cell cell;
+    switch (state::kParams[*index].kind)
+    {
+        case state::Kind::toggle:
+        {
+            auto b = std::make_unique<juce::ToggleButton> (caption);
+            b->setClickingTogglesState (true);
+            buttonAttachments.push_back (std::make_unique<ButtonAttachment> (apvts, paramId, *b));
+            cell.control = std::move (b);
+            cell.width = metrics::switchCellWidth;
+            break;
+        }
+        case state::Kind::choice:
+        {
+            auto box = std::make_unique<juce::ComboBox>();
+            if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (param))
+                box->addItemList (choice->choices, 1);
+            comboAttachments.push_back (std::make_unique<ComboAttachment> (apvts, paramId, *box));
+            cell.control = std::move (box);
+            cell.caption = makeCaption (caption);
+            cell.width = metrics::choiceCellWidth;
+            break;
+        }
+        case state::Kind::continuous:
+        case state::Kind::stepped:
+        {
+            auto s = std::make_unique<juce::Slider> (juce::Slider::RotaryHorizontalVerticalDrag,
+                                                     juce::Slider::NoTextBox);
+            s->setRotaryParameters (juce::MathConstants<float>::pi * 1.2f, juce::MathConstants<float>::pi * 2.8f, true);
+            sliderAttachments.push_back (std::make_unique<SliderAttachment> (apvts, paramId, *s));
+            cell.control = std::move (s);
+            cell.caption = makeCaption (caption);
+            cell.width = metrics::knobCellWidth;
+            break;
+        }
+    }
+
+    cell.control->setComponentID (paramId);
+    if (cell.caption != nullptr)
+        cell.caption->setComponentID (juce::String (paramId) + captionIdSuffix);
+    cell.control->setTitle (param->getName (64));
+    section.group->addAndMakeVisible (*cell.control);
+    if (cell.caption != nullptr)
+        section.group->addAndMakeVisible (*cell.caption);
+    section.cells.push_back (std::move (cell));
+}
+
+NocturneEditor::NocturneEditor (juce::AudioProcessor& owner,
+                                juce::AudioProcessorValueTreeState& apvts,
+                                const std::vector<PanelSection>& layout,
+                                bool showUnlisted)
     : juce::AudioProcessorEditor (owner)
 {
     setLookAndFeel (&lnf);
 
-    for (const auto& spec : kPanelSections)
+    std::set<std::string> placed;
+    const auto makeSection = [this] (const char* title) -> Section&
     {
         Section section;
-        section.group = std::make_unique<juce::GroupComponent> (juce::String(), spec.title);
+        section.group = std::make_unique<juce::GroupComponent> (juce::String(), title);
         addAndMakeVisible (*section.group);
+        sections.push_back (std::move (section));
+        return sections.back();
+    };
 
+    for (const auto& spec : layout)
+    {
+        auto& section = makeSection (spec.title);
         for (const auto& ctl : spec.controls)
         {
-            auto* param = apvts.getParameter (ctl.paramId);
-            const auto index = state::indexOf (ctl.paramId);
-            jassert (param != nullptr && index.has_value()); // PanelSections.h names an unknown parameter
-            if (param == nullptr || ! index.has_value())
-                continue;
-
-            Cell cell;
-            switch (state::kParams[*index].kind)
-            {
-                case state::Kind::toggle:
-                {
-                    auto b = std::make_unique<juce::ToggleButton> (ctl.caption);
-                    b->setClickingTogglesState (true);
-                    buttonAttachments.push_back (std::make_unique<ButtonAttachment> (apvts, ctl.paramId, *b));
-                    cell.control = std::move (b);
-                    cell.width = metrics::switchCellWidth;
-                    break;
-                }
-                case state::Kind::choice:
-                {
-                    auto box = std::make_unique<juce::ComboBox>();
-                    if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (param))
-                        box->addItemList (choice->choices, 1);
-                    comboAttachments.push_back (std::make_unique<ComboAttachment> (apvts, ctl.paramId, *box));
-                    cell.control = std::move (box);
-                    cell.caption = makeCaption (ctl.caption);
-                    cell.width = metrics::choiceCellWidth;
-                    break;
-                }
-                case state::Kind::continuous:
-                case state::Kind::stepped:
-                {
-                    auto s = std::make_unique<juce::Slider> (juce::Slider::RotaryHorizontalVerticalDrag,
-                                                             juce::Slider::NoTextBox);
-                    s->setRotaryParameters (juce::MathConstants<float>::pi * 1.2f,
-                                            juce::MathConstants<float>::pi * 2.8f, true);
-                    sliderAttachments.push_back (std::make_unique<SliderAttachment> (apvts, ctl.paramId, *s));
-                    cell.control = std::move (s);
-                    cell.caption = makeCaption (ctl.caption);
-                    cell.width = metrics::knobCellWidth;
-                    break;
-                }
-            }
-
-            cell.control->setComponentID (ctl.paramId);
-            if (cell.caption != nullptr)
-                cell.caption->setComponentID (juce::String (ctl.paramId) + captionIdSuffix);
-            cell.control->setTitle (param->getName (64));
-            section.group->addAndMakeVisible (*cell.control);
-            if (cell.caption != nullptr)
-                section.group->addAndMakeVisible (*cell.caption);
-            section.cells.push_back (std::move (cell));
+            const bool fresh = placed.insert (ctl.paramId).second;
+            jassert (fresh); // the layout names a parameter twice
+            if (fresh)
+                addControl (section, apvts, ctl.paramId, ctl.caption);
         }
-        sections.push_back (std::move (section));
+    }
+
+    if (showUnlisted)
+    {
+        Section* more = nullptr;
+        for (const auto& spec : state::kParams)
+            if (placed.count (spec.id) == 0)
+            {
+                if (more == nullptr)
+                    more = &makeSection (unlistedSectionTitle);
+                addControl (*more, apvts, spec.id, spec.name);
+            }
     }
 
     // Flow the sections into rows no wider than metrics::maxRowWidth.
