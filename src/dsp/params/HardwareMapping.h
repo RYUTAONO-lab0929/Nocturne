@@ -146,6 +146,11 @@ struct HardwareValues
     float keyMode = 5.0f;
     // NOC-STEREO-001 part 2 (OM p.17): global Stereo/Mono, 0 = Stereo, 1 = Mono.
     float stereoMono = 0.0f;
+    // NOC-MOD-EXP-001 part 2 (#29): global velocity curve (OM p.16) and
+    // aftertouch curve (ADD p.5), 0-7 = curves 1-8; default 3, linear, the
+    // response before they existed. Shapes INFERRED (U-VEL-1, U-AT-1).
+    float velCurve = 3.0f;
+    float atCurve = 3.0f;
 };
 
 /** Glide Rate 0-127 -> seconds (INFERRED, U-GLD-1): 0 = instant, otherwise
@@ -259,6 +264,8 @@ inline SynthParams toSynthParams (const HardwareValues& h, float pitchBendSemis 
     }
     p.unison.keyMode = std::isfinite (h.keyMode) ? static_cast<int> (std::round (clamp (h.keyMode, 0.0f, 5.0f))) : 5;
     p.monoOutput = std::isfinite (h.stereoMono) && h.stereoMono >= 0.5f;
+    p.velocityCurve = std::isfinite (h.velCurve) ? static_cast<int> (std::round (clamp (h.velCurve, 0.0f, 7.0f))) : 3;
+    p.aftertouch.curve = std::isfinite (h.atCurve) ? static_cast<int> (std::round (clamp (h.atCurve, 0.0f, 7.0f))) : 3;
     p.pitchBendSemis = pitchBendSemis;
     return p;
 }

@@ -7,6 +7,7 @@
 
 #include "Voice.h"
 #include "../modulation/Lfo.h"
+#include "../modulation/ResponseCurve.h"
 
 namespace nocturne::dsp
 {
@@ -69,6 +70,9 @@ public:
         for (auto& voice : voices) // idle voices adopt it now; a note started next uses it
             voice.setQuality (p.oscQuality);
         volume.setTarget (p.masterVolume);
+        // Aftertouch curve (ADD p.5): a curve change re-shapes a held pressure
+        // at once (then glides like any pressure change).
+        pressureTarget = responseCurve (pressureRaw, p.aftertouch.curve);
         lfoDepth.setTarget (lfoDepthTarget());
         atEffect.setTarget (atEffectTarget());
         if (! depthPrimed) // first parameters after prepare(): start at the target, no 5 ms fade-in
@@ -83,11 +87,14 @@ public:
 
     void noteOn (int note, float velocity) noexcept
     {
-        if (velocity <= 0.0f)
+        if (! (velocity > 0.0f))
         {
             noteOff (note);
             return;
         }
+        // Global velocity curve (OM p.16), applied once here: everything after
+        // (envelopes, filter velocity, the held-key stack) sees the curved value.
+        velocity = responseCurve (velocity, params.velocityCurve);
         // Key reset: the LFO cycle restarts unless other notes are held (OM p.35).
         // INFERRED: notes kept by the sustain pedal count as held (gate still on).
         bool anyHeld = false;
@@ -195,7 +202,8 @@ public:
         other destination switches take effect at once, as the LFO's do. */
     void setPressure (float p) noexcept
     {
-        pressureTarget = std::isfinite (p) ? clamp (p, 0.0f, 1.0f) : 0.0f;
+        pressureRaw = std::isfinite (p) ? clamp (p, 0.0f, 1.0f) : 0.0f;
+        pressureTarget = responseCurve (pressureRaw, params.aftertouch.curve);
         lfoDepth.setTarget (lfoDepthTarget());
         atEffect.setTarget (atEffectTarget());
     }
@@ -535,7 +543,8 @@ private:
     std::array<bool, kNumVoices> panSide {}; // false = left
     bool nextPanSide = false;
     Smoother atEffect;
-    float pressureTarget = 0.0f;
+    float pressureRaw = 0.0f;    // channel pressure as received, 0..1
+    float pressureTarget = 0.0f; // through the aftertouch curve
     std::array<Voice, kNumVoices> voices;
     std::array<bool, kNumVoices> sustained {};
     SynthParams params;
