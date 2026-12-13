@@ -115,8 +115,10 @@ public:
         hpf.reset();
         filterEnv.reset();
         ampEnv.reset();
-        note = -1; // no earlier pitch: the next note does not glide (start() clears the glide)
+        note = -1; // no earlier pitch: the next note does not glide
         gate = false;
+        glideOffset = 0.0;
+        glideStep = 0.0;
     }
 
     /** glide: slide from this voice's last pitch (if it has one) to the new
@@ -220,6 +222,13 @@ public:
         const double osc2Note = (p.osc2Keyboard ? baseNote : kOsc2KeyOffNote + p.pitchBendSemis)
                                 + p.osc2.semitones + p.osc2.fineCents * 0.01;
         const double f2Base = midiToHz (osc2Note) * (p.osc2LowFreq ? kOsc2LowFreqRatio : 1.0);
+        // Rate and mode are read at note-on; turning glide off, or the rate to
+        // 0, ends a glide in progress here (at the next block).
+        if (glideOffset != 0.0 && (! p.glide.on || p.glide.seconds <= 0.0f))
+        {
+            glideOffset = 0.0;
+            glideStep = 0.0;
+        }
         const double keyOct = (note - 60) / 12.0 * p.lpfKeyTrack;
         const double hpKeyOct = (note - 60) / 12.0 * p.hpfKeyTrack; // HPF key amount (OM p.23), as the LPF's
 

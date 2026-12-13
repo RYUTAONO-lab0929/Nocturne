@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <vector>
 
@@ -102,11 +103,29 @@ TEST_CASE ("Glide off, or at rate 0, is bit-exact", "[glide]")
         }
         return out;
     };
-    const auto ref = play (base());
-    auto off = withGlide (FR, 1.0f);
-    off.glide.on = false;
-    CHECK (play (off) == ref);
-    CHECK (play (withGlide (FT, 0.0f)) == ref); // on, rate 0: instant
+    // The default path, and paths with Slop, each oscillator quality and the
+    // LFO on Freq 1 (the glide sits next to each of them in the voice).
+    std::vector<std::function<void (SynthParams&)>> variants {
+        [] (SynthParams&) {},
+        [] (SynthParams& p) { p.slop = 0.5f; },
+        [] (SynthParams& p) { p.oscQuality = 0; },
+        [] (SynthParams& p) { p.oscQuality = 2; },
+        [] (SynthParams& p) { p.lfo.initialAmount = 0.5f; p.lfo.toFreq1 = true; p.osc2Keyboard = false; p.osc2.level = 0.5f; },
+    };
+    for (size_t k = 0; k < variants.size(); ++k)
+    {
+        CAPTURE (k);
+        auto ref = base();
+        variants[k] (ref);
+        auto off = withGlide (FR, 1.0f);
+        variants[k] (off);
+        off.glide.on = false;
+        auto zero = withGlide (FT, 0.0f); // on, rate 0: instant
+        variants[k] (zero);
+        const auto y = play (ref);
+        CHECK (play (off) == y);
+        CHECK (play (zero) == y);
+    }
 }
 
 TEST_CASE ("Fixed Rate: time grows with the interval; Fixed Time: the same for any interval", "[glide]")
@@ -209,7 +228,8 @@ TEST_CASE ("A retrigger mid-glide starts from the pitch the voice is at", "[glid
         afterNote (e, withGlide (mode, 1.0f), 57, 69);
         run (e, 0.5);
         const double before = e.getVoice (0).getGlideOffset();
-        REQUIRE (before == Catch::Approx (mode == FR ? -6.0 : -6.0).margin (0.01));
+        // 0.5 s into a 1 s glide over one octave: halfway in both modes.
+        REQUIRE (before == Catch::Approx (-6.0).margin (0.01));
         e.noteOn (69, 1.0f); // same note: the same voice
         CHECK (e.getVoice (0).getGlideOffset() == Catch::Approx (before).margin (1e-9)); // no jump
         run (e, 0.25);
@@ -261,4 +281,70 @@ TEST_CASE ("Hardware mapping: glide on, rate and mode", "[glide][mapping]")
     CHECK (hw::toSynthParams (h).glide.mode == 3);
     h.glideMode = std::numeric_limits<float>::quiet_NaN();
     CHECK (hw::toSynthParams (h).glide.mode == 0);
+}
+
+TEST_CASE ("A note kept by the sustain pedal counts as held for the auto modes", "[glide]")
+{
+    // Voices 0 and 1 play 57 and 45 and finish. Then 60 is played and released
+    // with the pedal down: no key is pressed, but its gate stays on.
+    for (const bool pedal : { false, true })
+    {
+        CAPTURE (pedal);
+        SynthEngine e;
+        e.prepare (kSr, 512);
+        e.setParams (withGlide (FRA, 1.0f));
+        e.noteOn (57, 1.0f);
+        e.noteOn (45, 1.0f);
+        run (e, 0.05);
+        e.noteOff (57);
+        e.noteOff (45);
+        run (e, 0.2);
+        e.setSustain (pedal);
+        e.noteOn (60, 1.0f);
+        run (e, 0.01);
+        e.noteOff (60);
+        run (e, 0.01);
+        e.noteOn (72, 1.0f); // voice 1 (from 45): glides only if 60 still counts as held
+        CHECK (e.getVoice (1).getGlideOffset() == (pedal ? -27.0 : 0.0));
+    }
+}
+
+TEST_CASE ("Turning glide off, or the rate to 0, ends a glide in progress", "[glide]")
+{
+    for (const bool viaRate : { false, true })
+    {
+        CAPTURE (viaRate);
+        auto p = withGlide (FR, 1.0f);
+        SynthEngine e;
+        afterNote (e, p, 57, 69);
+        run (e, 0.25);
+        REQUIRE (e.getVoice (0).getGlideOffset() < -8.0); // still gliding
+        if (viaRate)
+            p.glide.seconds = 0.0f;
+        else
+            p.glide.on = false;
+        e.setParams (p);
+        run (e, 0.01);
+        CHECK (e.getVoice (0).getGlideOffset() == 0.0);
+        CHECK (std::abs (cents (estimateFrequency (capture (e, 0.05)), hz (69.0))) < 1.0);
+    }
+    // A rate change mid-glide keeps the glide's own rate (read at note-on).
+    auto p = withGlide (FR, 1.0f);
+    SynthEngine e;
+    afterNote (e, p, 57, 69);
+    run (e, 0.25);
+    p.glide.seconds = 0.1f;
+    e.setParams (p);
+    run (e, 0.25);
+    CHECK (e.getVoice (0).getGlideOffset() == Catch::Approx (-6.0).margin (0.01));
+}
+
+TEST_CASE ("All Sound Off clears the glide state", "[glide]")
+{
+    SynthEngine e;
+    afterNote (e, withGlide (FR, 1.0f), 57, 69);
+    run (e, 0.1);
+    REQUIRE (e.getVoice (0).getGlideOffset() < 0.0);
+    e.allSoundOff();
+    CHECK (e.getVoice (0).getGlideOffset() == 0.0);
 }

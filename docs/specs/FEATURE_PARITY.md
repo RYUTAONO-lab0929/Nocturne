@@ -34,7 +34,7 @@ Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFER
 | Poly Mod (2 sources, 5 destinations) | D (OM p.36-37) | P0 | NOT_STARTED | |
 | Aftertouch (bipolar amt, 6 dest) | D (OM p.60-61) | P1 | DONE_BASELINE | channel pressure x amount, 5 ms glide; Freq 1/2 ±1 oct, LPF/HPF ±4 oct, Amp adds to Amp Env Amount (clamped 0–1), LFO Amt adds to the LFO depth (negative = inverted wave); ranges INFERRED (U-AT-1), curves not yet (#29) |
 | Pitch bend range 0-12 | D (OM p.59) | P0 | DONE_BASELINE | per-program parameter pbend_range, default 2; a range change applies to a held wheel at the next block; NRPN 0-24 conflict open (#29) |
-| Glide (4 modes, rate, on/off) | D (OM p.49-50) | P1 | DONE_BASELINE | polyphonic: each voice slides from its own last pitch, linear in pitch; FR = seconds per octave, FT = seconds per glide, auto modes only with a key held; rate 0 = instant, else ~1 ms–5 s exponential (INFERRED, U-GLD-1); Osc 2 glides only with Keyboard on; filter key tracking follows the target note (INFERRED) (#33) |
+| Glide (4 modes, rate, on/off) | D (OM p.49-50) | P1 | DONE_BASELINE | polyphonic: each voice slides from its own last pitch, linear in pitch; FR = seconds per octave, FT = seconds per glide, auto modes only with a key held (sustained notes count); rate 0 = instant, else ~1 ms–5 s exponential (INFERRED, U-GLD-1); Osc 2 glides only with Keyboard on; filter key tracking follows the target note (INFERRED) (#33) |
 | Unison 2-6 voices, detune via Slop | D (OM p.50-53) | P1 | NOT_STARTED | |
 | Unison chord memory (≤6 notes, saved) | D (OM p.51-52) | P2 | NOT_STARTED | |
 | Key assign modes (6) | D (OM p.52, p.59) | P1 | NOT_STARTED | Unison only |
