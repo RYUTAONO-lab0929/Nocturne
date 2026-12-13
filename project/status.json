@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-13",
   "level": "pre-A",
-  "iteration": 45,
+  "iteration": 46,
   "toolchain": {
     "os": "macOS 26.6 arm64",
     "clang": "Apple clang 21.0.0",
@@ -16,25 +16,31 @@
     "standalone": "ok (local + CI build)"
   },
   "tests": {
-    "dsp_unit": "385/385 pass",
-    "asan_ubsan": "CI ASan/UBSan green on PR #172 (d0a037c); merges gated on gh pr view --json statusCheckRollup (all COMPLETED/SUCCESS)",
-    "plugin_integration": "36 cases pass locally (PR #172); CI green",
+    "dsp_unit": "445/445 pass (dsp-only ctest, PR #188); stress label 10/10",
+    "asan_ubsan": "CI ASan/UBSan green on PR #188 (af75fd2); merges gated on gh pr view --json statusCheckRollup (all COMPLETED/SUCCESS)",
+    "plugin_integration": "77+ cases pass locally (PR #188/#191); CI green",
     "pluginval_vst3_strict10": "SUCCESS (local + CI); local 44.1–192 kHz run SUCCESS",
-    "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI"
+    "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI",
+    "python_analysis": "CI pytest job (hash-pinned), incl. test_user_manual and test_reference_decisions",
+    "update_script": "tests/scripts/test_update.sh 100 checks"
   },
   "in_progress": [
-    "NOC-VOICE-002 (#32): part 1 done (Unison 1-6 voices, #159); chord memory open",
-    "NOC-PERF-001 (partial: engine benchmark on M2)",
-    "NOC-DSP-MIX-001 (#19): parts 1-2 done (bus gain; summing stage with THD vs level); per-voice mixer spread open",
-    "NOC-GUI-001 (#50): Orca worker, PR #129 changes requested; blocked on macOS Desktop access (owner)",
-    "NOC-REL-003 (#68): Orca worker, PR #131 changes requested; fixes local, blocked on macOS Desktop access (owner)",
-    "NOC-DSP-ENV-002 (#25): part 1 done (knob->time mapping documented and tested); response-procedure mechanism blocked on hardware U-ENV-3 (NOC-CAL-003)"
+    "NOC-PERF-001 (engine + full-chain benchmark on M2; M1 not measured)",
+    "NOC-DSP-MIX-001 (#19): per-voice mixer spread held until there is data",
+    "NOC-DSP-ENV-002 (#25): response-procedure mechanism blocked on hardware U-ENV-3"
   ],
   "next": [
-    "NOC-VOICE-002 part 2 (#32): unison chord memory",
-    "NOC-DSP-MIX-001 part 3 (#19): per-voice mixer spread (held until there is data, MIXER_MODEL.md)",
-    "NOC-STEREO-002 (#170): does global Mono also fold the effects/distortion? (U-OUT-4; needs a decision or hardware data)",
-    "NOC-MOD-EXP-002 (#173): reset held channel pressure on prepare / All Sound Off"
+    "#48 arpeggiator",
+    "#49 sequencer",
+    "#54 panel layout",
+    "#55 preset browser",
+    "#56 MIDI learn/undo/resize",
+    "#60 factory presets",
+    "#58 MPE",
+    "#65 Ableton checklist",
+    "#170 Mono fold decision",
+    "#181 pluginval with GUI",
+    "follow-ups #192-#196"
   ],
   "ableton_verified": false,
   "ci": "GitHub Actions macos-15-arm64 green on main",
@@ -80,7 +86,20 @@
     "NOC-DSP-VOL-001",
     "NOC-DSP-MIX-002",
     "NOC-STEREO-001",
-    "NOC-MOD-EXP-001"
+    "NOC-MOD-EXP-001",
+    "NOC-MOD-EXP-002",
+    "NOC-QA-001",
+    "NOC-GUI-001",
+    "NOC-VOICE-002",
+    "NOC-REL-003",
+    "NOC-RES-003",
+    "NOC-GUI-003",
+    "NOC-QA-002",
+    "NOC-QA-003",
+    "NOC-REL-002",
+    "NOC-REL-004",
+    "NOC-GUI-004",
+    "NOC-MIDI-001"
   ],
   "licence": "AGPL-3.0-only",
   "done": [
@@ -99,6 +118,7 @@
     "NOC-DSP-VOL-001 (#150): Master Volume at the outputs (dsp::MasterVolume after the distortion and effects, before the output stage); bit for bit unchanged with distortion 0 and effects off; intended sound change: distortion and the BBD delay now see the full-volume bus (+3.1 dB at the default 0.7) (#165)",
     "NOC-DSP-MIX-002 (#145): headroom pulse voicing record 1.15 -> 1.27 (+2.1 dBFS; up to 1.31 over twelve 10 s windows), bisected to the in-phase pulse of #140; test range re-centred (1.15, 1.40); simulated (#167)",
     "NOC-STEREO-001 part 2 (#35): global Stereo/Mono; stereo_mono appended, 84 total; Mono centres the voices regardless of Pan Spread (OM p.17), bit for bit the mono sum, 5 ms width glide; effects stay stereo (INFERRED, U-OUT-4, follow-up #170) (#169)",
-    "NOC-MOD-EXP-001 part 2 (#29): global velocity and aftertouch curves; vel_curve, at_curve appended, 86 total; 8 power curves x^g (INFERRED, U-VEL-1/U-AT-1), Curve 4 linear and default (#172)"
+    "NOC-MOD-EXP-001 part 2 (#29): global velocity and aftertouch curves; vel_curve, at_curve appended, 86 total; 8 power curves x^g (INFERRED, U-VEL-1/U-AT-1), Curve 4 linear and default (#172)",
+    "Iteration 46 batch (Claude-only, parallel subagents): #175 (#173), #176+#183 (#61, #182), #177 (#50), #178 (#32 chord memory), #179 (#68 packaging), #180 (NOC-PERF-001 full chain), #184 (#8), #185 (#52 gold knob), #186 (#62 regression), #187 (#64 soak), #189 (#67 update.sh), #190 (#69 manual/README/DSP doc), #191 (#53 7-segment/LED), #188 (#57 CC/NRPN receive)"
   ]
 }
