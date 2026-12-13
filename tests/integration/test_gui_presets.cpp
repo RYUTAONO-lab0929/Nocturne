@@ -485,6 +485,12 @@ TEST_CASE ("Preset strip: the arrows and the name drive the library; the display
     click (bar.getNextButton());
     CHECK (bar.getShownName().contains ("not a Nocturne preset"));
     CHECK (p.getPresetManager().getStatus().name == "Drone");
+    // It stays for errorRefreshes editor refreshes (about 3 s), then the name is back.
+    for (int i = 1; i < gui::PresetBar::errorRefreshes; ++i)
+        editor->refresh();
+    CHECK (bar.getShownName().contains ("not a Nocturne preset"));
+    editor->refresh();
+    CHECK (bar.getShownName() == "Drone *");
 
     // The name opens the browser.
     CHECK (panel.getPresetBrowser() == nullptr);
