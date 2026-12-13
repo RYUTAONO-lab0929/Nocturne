@@ -207,6 +207,8 @@ TEST_CASE ("Preset values round-trip bit-exactly through a file", "[preset][libr
         REQUIRE (detail::parseNumber (text, back));
         INFO (text);
         REQUIRE (static_cast<float> (back) == v);
+        if (std::fabs (v) >= 1e-3f)
+            REQUIRE (text.find ('e') == std::string::npos); // plain decimals where they suffice
     }
     CHECK (detail::formatFloatExact (73.125f) == "73.125"); // short values unchanged
     CHECK (detail::formatFloatExact (0.1f) == "0.1");

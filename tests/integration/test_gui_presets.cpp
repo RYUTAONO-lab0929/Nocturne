@@ -631,8 +631,12 @@ TEST_CASE ("Preset browser: every button does its action; factory presets are re
     // Keyboard: Return on a preset loads it, Escape closes.
     br->selectBank (0);
     br->selectProgram (0);
+    auto* rows = br->getPresetList().getListBoxModel();
+    REQUIRE (rows != nullptr);
+    CHECK_FALSE (rows->getNameForRow (0).endsWith (", current"));
     CHECK (br->getPresetList().keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));
     CHECK (p.getPresetManager().getStatus().name == "Amber");
+    CHECK (rows->getNameForRow (0) == "1 Amber, current"); // the row follows the load
     CHECK (br->getPresetList().keyPressed (juce::KeyPress (juce::KeyPress::downKey)));
     CHECK (br->getSelectedProgram() == 1);
     // Escape is pressed with the preset list focused: the list does not use it,
