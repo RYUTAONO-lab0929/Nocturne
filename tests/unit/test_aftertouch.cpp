@@ -218,7 +218,7 @@ namespace
 // the ratio meaningless). The signals are otherwise identical, so the
 // ratio is the VCA gain change itself, independent of waveform phase.
 std::vector<double> gainAfter (const std::function<void (SynthParams&)>& setup, float pressure,
-                               const std::function<void (SynthEngine&, SynthParams&)>& change)
+                               const std::function<void (SynthEngine&, SynthParams&)>& change, float wheel = 0.0f)
 {
     SynthEngine a, b;
     SynthParams p;
@@ -234,6 +234,7 @@ std::vector<double> gainAfter (const std::function<void (SynthParams&)>& setup, 
         e->prepare (kSr, 512);
         e->setParams (p);
         e->setPressure (pressure);
+        e->setModWheel (wheel);
         e->noteOn (57, 1.0f);
     }
     std::vector<float> la (480), ra (480), lb (480), rb (480);
@@ -378,4 +379,143 @@ TEST_CASE ("Hardware mapping: aftertouch amount, destinations and pitch wheel ra
     CHECK (hw::pitchBendRange (20.0f) == 12.0f);
     CHECK (hw::pitchBendRange (-3.0f) == 0.0f);
     CHECK (hw::pitchBendRange (std::numeric_limits<float>::quiet_NaN()) == 2.0f);
+}
+
+namespace
+{
+// Amp destination at Env Amount 0.5, amount 0.5: full pressure doubles the level.
+SynthParams resetPatch()
+{
+    SynthParams p;
+    p.lpfCutoffHz = 20000.0f;
+    p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.05f };
+    p.masterVolume = 1.0f;
+    p.osc1.shape = 0.0f;
+    p.osc2.level = 0.0f;
+    p.ampEnvAmount = 0.5f;
+    p.aftertouch.amount = 0.5f;
+    p.aftertouch.toAmp = true;
+    p.aftertouch.toLfoAmt = true; // pressure also adds LFO depth on the amp
+    p.lfo.toAmp = true;
+    return p;
+}
+
+std::vector<float> run (SynthEngine& e, int n)
+{
+    std::vector<float> l ((size_t) n), r ((size_t) n);
+    for (int pos = 0; pos < n; pos += 256)
+        e.render (l.data() + pos, r.data() + pos, std::min (256, n - pos));
+    return l;
+}
+} // namespace
+
+TEST_CASE ("prepare() clears a held pressure; the mod wheel stays (#173)", "[aftertouch]")
+{
+    // Both engines play with the same mod wheel; only the second has pressure.
+    // The host stops with the key still pressed, then prepares again.
+    const auto p = resetPatch();
+    SynthEngine a, b;
+    for (auto* e : { &a, &b })
+    {
+        e->prepare (kSr, 512);
+        e->setParams (p);
+        e->setModWheel (0.25f);
+        e->noteOn (57, 1.0f);
+    }
+    b.setPressure (1.0f);
+    const auto la = run (a, 4800), lb = run (b, 4800);
+    REQUIRE (lb != la); // the pressure really changed the sound
+    for (auto* e : { &a, &b })
+    {
+        e->prepare (kSr, 512);
+        e->setParams (p);
+    }
+    CHECK (b.getPressure() == 0.0f);
+    CHECK (b.getModWheel() == 0.25f);
+    for (auto* e : { &a, &b })
+        e->noteOn (57, 1.0f);
+    // A fresh session: from the first sample, exactly as an engine that never saw pressure.
+    CHECK (run (b, 9600) == run (a, 9600));
+}
+
+TEST_CASE ("All Sound Off clears a held pressure: the next note starts without it (#173)", "[aftertouch]")
+{
+    // Both engines play, then All Sound Off; only the second had pressure (and
+    // the same mod wheel, which All Sound Off keeps). The effects snap with the
+    // voices silenced, so the next note is bit-identical from its first sample.
+    const auto p = resetPatch();
+    SynthEngine a, b;
+    for (auto* e : { &a, &b })
+    {
+        e->prepare (kSr, 512);
+        e->setParams (p);
+        e->setModWheel (0.25f);
+        e->noteOn (57, 1.0f);
+    }
+    b.setPressure (1.0f);
+    const auto la = run (a, 4800), lb = run (b, 4800);
+    REQUIRE (lb != la); // the pressure really changed the sound
+    for (auto* e : { &a, &b })
+    {
+        e->allSoundOff();
+        e->setParams (p);
+    }
+    CHECK (b.getPressure() == 0.0f);
+    CHECK (b.getModWheel() == 0.25f);
+    for (auto* e : { &a, &b })
+        e->noteOn (57, 1.0f);
+    CHECK (run (b, 9600) == run (a, 9600));
+}
+
+TEST_CASE ("Reset All Controllers zeroes pressure and mod wheel, gliding under a held note (#173)", "[aftertouch]")
+{
+    // Same change as "pressure 1 -> 0" above, now from resetControllers():
+    // gain 2 -> 1 relative to the engine still pressed, with no step.
+    const auto g = gainAfter ([] (SynthParams& p) { p.ampEnvAmount = 0.25f; p.aftertouch.amount = 0.25f; }, 1.0f,
+                              [] (SynthEngine& e, SynthParams&) { e.resetControllers(); });
+    INFO ("largest step=" << largestStep (g) << " final=" << meanTail (g));
+    CHECK (largestStep (g) < 0.05);
+    CHECK (meanTail (g) == Catch::Approx (0.5).epsilon (0.002));
+
+    // Mod wheel with LFO -> Amp (square at 1.25 Hz, Initial Amount 0): the
+    // wheel's LFO depth glides out too. The window (0.5-0.7 s) lies in the
+    // square's low half, where depth 0.5 halves the gain; relative to an
+    // engine whose wheel stays there, the gain moves 1 -> 2 with no step.
+    const auto w = gainAfter ([] (SynthParams& p) {
+        p.aftertouch.amount = 0.0f; p.lfo.toAmp = true; p.lfo.shape = 3; p.lfo.rateHz = 1.25f;
+    }, 0.0f, [] (SynthEngine& e, SynthParams&) { e.resetControllers(); }, 0.5f);
+    INFO ("wheel: largest step=" << largestStep (w) << " final=" << meanTail (w));
+    CHECK (largestStep (w) < 0.05);
+    CHECK (meanTail (w) == Catch::Approx (2.0).epsilon (0.002));
+
+    SynthEngine e;
+    e.prepare (kSr, 512);
+    e.setParams (resetPatch());
+    e.setModWheel (1.0f);
+    e.setPressure (1.0f);
+    e.resetControllers();
+    CHECK (e.getModWheel() == 0.0f);
+    CHECK (e.getPressure() == 0.0f);
+}
+
+TEST_CASE ("A re-prepared engine renders exactly as a fresh one (#173)", "[aftertouch]")
+{
+    // Same parameters, no pressure: whatever the first session left behind
+    // (here a different Master Volume and a played note), prepare() starts over.
+    auto p = resetPatch();
+    p.masterVolume = 0.9f; // not the SynthParams default, so a volume fade-in would show
+    SynthEngine fresh, again;
+    auto first = p;
+    first.masterVolume = 0.3f;
+    again.prepare (kSr, 512);
+    again.setParams (first);
+    again.noteOn (60, 1.0f);
+    run (again, 4800);
+    for (auto* e : { &fresh, &again })
+    {
+        e->prepare (kSr, 512);
+        e->setParams (p);
+        e->noteOn (57, 1.0f);
+    }
+    CHECK (run (again, 9600) == run (fresh, 9600));
 }

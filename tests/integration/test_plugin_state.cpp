@@ -347,6 +347,70 @@ TEST_CASE ("Plug-in scales the pitch wheel by Pitch Wheel Range and routes chann
     CHECK (full / none == Catch::Approx (2.0).epsilon (0.02));
 }
 
+TEST_CASE ("Plug-in: Reset All Controllers (pressure, wheel, bend, sustain) and prepareToPlay clear held controllers (#173)", "[plugin][state][aftertouch]")
+{
+    JuceSession session;
+    NocturneProcessor p;
+    p.prepareToPlay (48000.0, 256);
+    juce::AudioBuffer<float> buf (2, 256);
+    auto block = [&] (juce::MidiBuffer midi) {
+        buf.clear();
+        p.processBlock (buf, midi);
+    };
+    auto press = [&] {
+        juce::MidiBuffer m;
+        m.addEvent (juce::MidiMessage::controllerEvent (1, 1, 127), 0);
+        m.addEvent (juce::MidiMessage::channelPressureChange (1, 127), 1);
+        block (m);
+        REQUIRE (p.getEngine().getModWheel() == 1.0f);
+        REQUIRE (p.getEngine().getPressure() == 1.0f);
+    };
+
+    // CC 121 (INFERRED): pressure and mod wheel back to 0.
+    press();
+    juce::MidiBuffer reset;
+    reset.addEvent (juce::MidiMessage::controllerEvent (1, 121, 0), 0);
+    block (reset);
+    CHECK (p.getEngine().getModWheel() == 0.0f);
+    CHECK (p.getEngine().getPressure() == 0.0f);
+
+    // CC 121 also centres the pitch bend and releases the sustain pedal
+    // (INFERRED, MIDI RP-015): a note kept by the pedal is released, and the
+    // next note plays unbent.
+    juce::MidiBuffer held;
+    held.addEvent (juce::MidiMessage::pitchWheel (1, 16383), 0);
+    held.addEvent (juce::MidiMessage::controllerEvent (1, 64, 127), 1);
+    held.addEvent (juce::MidiMessage::noteOn (1, 57, (juce::uint8) 127), 2);
+    held.addEvent (juce::MidiMessage::noteOff (1, 57), 3);
+    block (held);
+    REQUIRE (p.getEngine().lowestHeldNote() == 57); // kept by the pedal
+    REQUIRE (p.getEngine().getParams().pitchBendSemis > 1.9f);
+    block (reset);
+    CHECK (p.getEngine().lowestHeldNote() == -1); // pedal up: released
+    CHECK (p.getEngine().getParams().pitchBendSemis == 0.0f);
+    juce::MidiBuffer next;
+    next.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 127), 0);
+    next.addEvent (juce::MidiMessage::noteOff (1, 60), 1);
+    block (next);
+    CHECK (p.getEngine().getParams().pitchBendSemis == 0.0f); // in tune
+    CHECK (p.getEngine().lowestHeldNote() == -1);              // the pedal stays up
+
+    // The host stops with pressure held and prepares again: the pressure is
+    // gone, the mod wheel stays where it was left.
+    press();
+    p.prepareToPlay (48000.0, 256);
+    CHECK (p.getEngine().getPressure() == 0.0f);
+    CHECK (p.getEngine().getModWheel() == 1.0f);
+
+    // All Sound Off (CC 120) clears it too.
+    press();
+    juce::MidiBuffer off;
+    off.addEvent (juce::MidiMessage::allSoundOff (1), 0);
+    block (off);
+    CHECK (p.getEngine().getPressure() == 0.0f);
+    CHECK (p.getEngine().getModWheel() == 1.0f);
+}
+
 TEST_CASE ("Plug-in passes glide on, rate and mode to the engine (default off)", "[plugin][state][glide]")
 {
     // NOC-VOICE-003: glide_on / glide_rate / glide_mode -> SynthParams::glide.
