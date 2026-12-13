@@ -10,7 +10,7 @@ Plug-in parameters use the **Prophet-6 program value ranges** (DOCUMENTED, OM p.
 |---|---|---|---|---|---|
 | osc1_freq / osc2_freq | osc1_freq / osc2_freq | 0–60, stepped | 24 | semitones = v − 24 | 1 step = 1 semitone; 24 = played note |
 | osc2_fine | osc2_fine | 0–254 | 127 | cents = (v − 127)/127 × 50 | ±50 cents span DOCUMENTED (OM p.18); centre and linearity INFERRED |
-| — (Nocturne extension) | osc1_fine | 0–254 | 127 | same as osc2_fine | the hardware has Fine on Osc 2 only |
+| osc1_fine (Nocturne extension) | osc1_fine | 0–254 | 127 | same as osc2_fine | the hardware has Fine on Osc 2 only |
 | osc1_shape / osc2_shape | osc1_shape / osc2_shape | 0–254 | 127 | shape = v/254 (0 tri, 0.5 saw, 1 pulse) | linear morph; breakpoints UNVERIFIED |
 | osc1_pw / osc2_pw | osc1_pw / osc2_pw | 0–255 | 127.5 | duty = 0.05 + 0.9 × v/255 | centre = square, narrow at both ends (DOCUMENTED); linear |
 | mix_osc1 / mix_osc2 | osc1_level / osc2_level | 0–127 | 102 / 0 | level = v/127 | linear |
@@ -47,7 +47,7 @@ Plug-in parameters use the **Prophet-6 program value ranges** (DOCUMENTED, OM p.
 | lfo_freq | lfo_freq | 0–254 | 102 (≈ 2.0 Hz) | Hz = 0.05 × 10000^(v/254) | exponential 0.05 … 500 Hz; with LFO Sync on, selects a clock division instead (table in MODULATION_MODEL.md §1.1, INFERRED) |
 | lfo_initial_amt | lfo_initial_amt | 0–255 | 0 | depth = v/255 | linear |
 | lfo_shape | lfo_shape | 0–4 | 0 | Lfo::Shape | order INFERRED (manual order) |
-| — (global knob) | master_volume | 0–1 | 0.7 | gain | not a program parameter on the hardware; kept 0–1 |
+| master_volume (global knob) | master_volume | 0–1 | 0.7 | gain | not a program parameter on the hardware; kept 0–1 |
 | lfo_sync | lfo_sync | 0/1 | 0 | bool | appended after the 48 original IDs (hint 1, no release yet) |
 | fx_on | fx_on | 0/1 | 0 | chain On/Off | true bypass when off (docs/specs/EFFECTS.md); default off INFERRED |
 | fx_a_type / fx_b_type | same IDs | 0–9 / 0–13 | 0 (Off) | fx::Type, manual order | B adds Hall, Room, Plate, Spring; order INFERRED; the printed NRPN select ranges (0–5 / 0–9) are not enforced (REFERENCES #1) |
@@ -63,7 +63,7 @@ Defaults were chosen to keep the previous engine defaults (e.g. attack 17 → 2.
 
 ## ID differences (permanent IDs are kept)
 
-The plug-in IDs were fixed before the parameter matrix names settled. IDs are permanent, so the differences are recorded here rather than renamed: `osc1_level`↔`mix_osc1`, `osc2_level`↔`mix_osc2`, `sub_level`↔`mix_sub`, `noise_level`↔`mix_noise`, `lpf_env_amount`↔`lpf_env_amt`, `lpf_key_track`↔`lpf_key_amt`, `hpf_env_amount`↔`hpf_env_amt`, `hpf_key_track`↔`hpf_key_amt`, `stereo_mono`↔`g_stereo_mono`, `vel_curve`↔`g_vel_response`, `at_curve`↔`g_at_response`. `osc1_fine` (a Nocturne extension) and `master_volume` (the hardware's global knob) have no row in PARAMETER_MATRIX.csv yet.
+The plug-in IDs were fixed before the parameter matrix names settled. IDs are permanent, so the differences are recorded here rather than renamed: `osc1_level`↔`mix_osc1`, `osc2_level`↔`mix_osc2`, `sub_level`↔`mix_sub`, `noise_level`↔`mix_noise`, `lpf_env_amount`↔`lpf_env_amt`, `lpf_key_track`↔`lpf_key_amt`, `hpf_env_amount`↔`hpf_env_amt`, `hpf_key_track`↔`hpf_key_amt`, `stereo_mono`↔`g_stereo_mono`, `vel_curve`↔`g_vel_response`, `at_curve`↔`g_at_response`. `osc1_fine` (a Nocturne extension) and `master_volume` (the hardware's global knob, not a program parameter) have matrix rows under their plug-in IDs, tagged UNSUPPORTED (Nocturne-only). `tools/analysis/tests/test_parameter_matrix.py` reads this list: every plug-in ID needs a matrix row under its own ID or its alias here.
 
 ## Compatibility
 
