@@ -334,7 +334,7 @@ TEST_CASE ("Hardware mapping: Unison on and mode", "[unison][mapping]")
         CHECK (p.unison.voices == m + 1);
         CHECK_FALSE (p.unison.chord);
     }
-    h.unisonMode = 6.0f; // Chord: chord memory not implemented yet, plays as 6 voices
+    h.unisonMode = 6.0f; // Chord: with no chord stored (the default) it plays as 6 voices
     p = hw::toSynthParams (h);
     CHECK (p.unison.chord);
     CHECK (p.unison.voices == 6);

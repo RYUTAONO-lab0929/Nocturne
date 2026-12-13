@@ -30,6 +30,8 @@ public:
     float distortionAmount() const noexcept;
     /** Pitch wheel range in semitones, 0-12 (NOC-MOD-EXP-001). */
     float pitchBendRange() const noexcept;
+    /** Chord Learn switch (NOC-VOICE-002 part 2): on while capturing a chord. */
+    bool chordLearn() const noexcept { return learn->load() >= 0.5f; }
 
 private:
     struct Osc { std::atomic<float>* freq; std::atomic<float>* fine; std::atomic<float>* shape; std::atomic<float>* pw; std::atomic<float>* level; };
@@ -47,5 +49,7 @@ private:
     std::atomic<float>* dist;
     std::atomic<float> *pbRange, *atAmt, *atF1, *atF2, *atLp, *atHp, *atAmpD, *atLfo;
     std::atomic<float> *glOn, *glRate, *glMode, *pan, *uniOn, *uniMode, *keyMode, *stereoMono, *velCurve, *atCurve;
+    std::atomic<float> *chordSize, *learn;
+    std::array<std::atomic<float>*, 6> chordNotes;
 };
 } // namespace nocturne

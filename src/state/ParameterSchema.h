@@ -118,6 +118,16 @@ inline constexpr const char* stereoMono = "stereo_mono";
 // NOC-MOD-EXP-001 part 2 (#29): global velocity (OM p.16) and aftertouch (ADD p.5) curves, appended
 inline constexpr const char* velCurve = "vel_curve";
 inline constexpr const char* atCurve = "at_curve";
+// NOC-VOICE-002 part 2 (#32): Unison chord memory (OM p.51-52) and its capture switch, appended
+inline constexpr const char* chordSize = "unison_chord_size";
+inline constexpr const char* chordNote1 = "unison_chord_note1";
+inline constexpr const char* chordNote2 = "unison_chord_note2";
+inline constexpr const char* chordNote3 = "unison_chord_note3";
+inline constexpr const char* chordNote4 = "unison_chord_note4";
+inline constexpr const char* chordNote5 = "unison_chord_note5";
+inline constexpr const char* chordNote6 = "unison_chord_note6";
+inline constexpr const char* chordLearn = "chord_learn";
+inline constexpr const char* chordNotes[] = { chordNote1, chordNote2, chordNote3, chordNote4, chordNote5, chordNote6 };
 } // namespace pid
 
 namespace state
@@ -141,6 +151,9 @@ struct ParamSpec
     const char* const* choices; // choice only, max + 1 names
     float (*get) (const HardwareValues&);
     void (*set) (HardwareValues&, float);
+    /** False: hidden from host automation (program data or an action, not a
+        sound control). Still saved and settable by the plug-in itself. */
+    bool automatable = true;
 };
 
 namespace detail
@@ -148,7 +161,7 @@ namespace detail
 inline constexpr const char* kKeyAmount[] = { "Off", "Half", "Full" };
 inline constexpr const char* kOscQuality[] = { "Eco", "Normal", "High" };
 inline constexpr const char* kGlideModes[] = { "Fixed Rate", "Fixed Rate Auto", "Fixed Time", "Fixed Time Auto" };
-inline constexpr const char* kUnisonModes[] = { "1 Voice", "2 Voices", "3 Voices", "4 Voices", "5 Voices", "6 Voices", "Chord (6 voices for now)" };
+inline constexpr const char* kUnisonModes[] = { "1 Voice", "2 Voices", "3 Voices", "4 Voices", "5 Voices", "6 Voices", "Chord" };
 inline constexpr const char* kKeyModes[] = { "Low", "Low Retrig", "High", "High Retrig", "Last", "Last Retrig" };
 inline constexpr const char* kStereoMono[] = { "Stereo", "Mono" };
 inline constexpr const char* kCurves[] = { "Curve 1", "Curve 2", "Curve 3", "Curve 4", "Curve 5", "Curve 6", "Curve 7", "Curve 8" };
@@ -258,6 +271,20 @@ inline constexpr ParamSpec kParams[] = {
     // Velocity and aftertouch curves are global on the hardware (OM p.16, ADD p.5); saved with the state here.
     { pid::velCurve, "Velocity Curve", 0, 7, Kind::choice, detail::kCurves, NOCTURNE_FIELD (velCurve) },
     { pid::atCurve, "Aftertouch Curve", 0, 7, Kind::choice, detail::kCurves, NOCTURNE_FIELD (atCurve) },
+    // Chord memory: saved with the program; the notes are MIDI note numbers in capture order.
+    // Not automatable: they are stored program data with no hardware NRPN (U-UNI-2), and every
+    // change releases the chord sounding, so automating them would only cut notes off.
+    { pid::chordSize, "Unison Chord Size", 0, 6, Kind::stepped, nullptr, NOCTURNE_FIELD (chordSize), false },
+    { pid::chordNote1, "Unison Chord Note 1", 0, 127, Kind::stepped, nullptr, NOCTURNE_FIELD (chordNotes[0]), false },
+    { pid::chordNote2, "Unison Chord Note 2", 0, 127, Kind::stepped, nullptr, NOCTURNE_FIELD (chordNotes[1]), false },
+    { pid::chordNote3, "Unison Chord Note 3", 0, 127, Kind::stepped, nullptr, NOCTURNE_FIELD (chordNotes[2]), false },
+    { pid::chordNote4, "Unison Chord Note 4", 0, 127, Kind::stepped, nullptr, NOCTURNE_FIELD (chordNotes[3]), false },
+    { pid::chordNote5, "Unison Chord Note 5", 0, 127, Kind::stepped, nullptr, NOCTURNE_FIELD (chordNotes[4]), false },
+    { pid::chordNote6, "Unison Chord Note 6", 0, 127, Kind::stepped, nullptr, NOCTURNE_FIELD (chordNotes[5]), false },
+    // Chord Learn (Nocturne capture switch, stands in for the hardware gesture): on = collect the
+    // keys pressed, off = store them as the chord (PluginProcessor). An action, not a sound
+    // parameter: not automatable, always loaded off and written as 0 (StateFormat.h).
+    { pid::chordLearn, "Chord Learn", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (chordLearn), false },
 };
 #undef NOCTURNE_FIELD
 

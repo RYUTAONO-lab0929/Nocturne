@@ -13,6 +13,12 @@ NocturneProcessor::NocturneProcessor()
     // Before prepareToPlay the rate is unknown: report the 2x latency (47),
     // which is right below 176.4 kHz; prepareToPlay sets the real one.
     setLatencySamples (dsp::NewtonLowpass::latencySamples());
+    chordTimer.startTimerHz (30);
+}
+
+NocturneProcessor::~NocturneProcessor()
+{
+    chordTimer.stopTimer(); // first, on the message thread, before anything it calls goes
 }
 
 void NocturneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
@@ -42,7 +48,10 @@ bool NocturneProcessor::isBusesLayoutSupported (const BusesLayout& layouts) cons
 void NocturneProcessor::handleMidi (const juce::MidiMessage& m) noexcept
 {
     if (m.isNoteOn())
+    {
+        chordCapture.noteOn (m.getNoteNumber()); // only while Chord Learn is on
         engine.noteOn (m.getNoteNumber(), m.getFloatVelocity());
+    }
     else if (m.isNoteOff())
         engine.noteOff (m.getNoteNumber());
     else if (m.isSustainPedalOn())
@@ -99,6 +108,9 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         }
     clock.beginBlock (transport, numSamples);
 
+    // Chord Learn (NOC-VOICE-002 part 2): on starts an empty capture, off
+    // publishes the keys pressed meanwhile for the message thread to store.
+    chordCapture.setLearning (snapshot.chordLearn());
     pitchBendSemis = pitchWheel * snapshot.pitchBendRange(); // the range may have changed
     engine.setParams (snapshot.read (pitchBendSemis));
     snapshot.applyEffects (effects); // chain setters run here, on the audio thread
@@ -175,6 +187,31 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         buffer.clear (ch, 0, numSamples);
 }
 
+bool NocturneProcessor::applyCapturedChord()
+{
+    dsp::Chord chord;
+    if (! chordCapture.take (chord))
+        return false;
+    auto store = [this] (const char* id, float v) {
+        auto* prm = apvts.getParameter (id);
+        prm->beginChangeGesture();
+        prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+        prm->endChangeGesture();
+    };
+    // Only values that change are written (fewer host undo steps). The audio
+    // thread may read the parameters between two writes and see a mixed
+    // chord for a block; that only releases the chord sounding (a changed
+    // chord does), and the next block plays the complete new chord.
+    auto storeIfChanged = [&] (const char* id, float v) {
+        if (apvts.getRawParameterValue (id)->load() != v)
+            store (id, v);
+    };
+    for (int i = 0; i < chord.size; ++i)
+        storeIfChanged (pid::chordNotes[i], (float) chord.notes[(size_t) i]);
+    storeIfChanged (pid::chordSize, (float) chord.size);
+    return true;
+}
+
 juce::AudioProcessorEditor* NocturneProcessor::createEditor()
 {
     // Every parameter on the Nocturne LookAndFeel (NOC-GUI-001); the concept
@@ -225,7 +262,16 @@ void NocturneProcessor::setStateInformation (const void* data, int sizeInBytes)
         param.setProperty ("value", loaded.values[i], nullptr);
         tree.appendChild (param, nullptr);
     }
+    // fromEntries loads Chord Learn off. Keys collected before this restore
+    // must not overwrite the chord it loads: drop them, and any capture not
+    // yet applied. Before replaceState: some hosts restore off the message
+    // thread, so the timer could otherwise take a pending capture after the
+    // new chord is in. After it too: a block that sees learning end (loaded
+    // off) before the second discard publishes with an old epoch, which
+    // take() then refuses.
+    chordCapture.discard();
     apvts.replaceState (tree);
+    chordCapture.discard();
 }
 } // namespace nocturne
 

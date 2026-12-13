@@ -1,7 +1,7 @@
 // Which parameter appears in which panel section, and its short caption
 // (NOC-GUI-001). Section order follows the approved concept (Poly Mod, Osc,
 // Mixer, Filter / LFO, envelopes, HP filter) plus the added Nocturne sections
-// (Aftertouch, Glide, Voice, Vintage, Effects, Globals, Master). The exact
+// (Aftertouch, Glide, Voice, Chord, Vintage, Effects, Globals, Master). The exact
 // concept geometry is NOC-GUI-005 (#54); this table only decides grouping.
 // Each parameter ID may appear at most once. A parameter appended to the schema
 // but not yet listed here still gets a control: the editor puts it in a
@@ -95,6 +95,20 @@ inline const std::vector<PanelSection> kPanelSections = {
         { pid::unisonMode, "Unison Mode" },
         { pid::keyMode, "Key Mode" },
         { pid::panSpread, "Pan Spread" } } },
+    // Unison chord memory (#32): while Learn is on, the plug-in collects keys;
+    // when it is switched off they are stored (applied on the message thread,
+    // see NocturneProcessor::applyCapturedChord). Size and the notes are the
+    // stored chord (MIDI note numbers), saved with the program. Note knobs
+    // show numbers for now; note-name readouts are for #52/#53.
+    { "Chord",
+      { { pid::chordLearn, "Learn" },
+        { pid::chordSize, "Size" },
+        { pid::chordNote1, "Note 1" },
+        { pid::chordNote2, "Note 2" },
+        { pid::chordNote3, "Note 3" },
+        { pid::chordNote4, "Note 4" },
+        { pid::chordNote5, "Note 5" },
+        { pid::chordNote6, "Note 6" } } },
     { "Vintage", { { pid::slop, "Slop" }, { pid::vintageMode, "Vintage" } } },
     { "Effects",
       { { pid::distortion, "Distortion" },

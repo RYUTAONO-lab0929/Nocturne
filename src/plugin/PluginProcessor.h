@@ -8,6 +8,7 @@
 #include "dsp/output/MasterVolume.h"
 #include "dsp/output/OutputStage.h"
 #include "dsp/sequencing/HostClock.h"
+#include "dsp/voices/ChordMemory.h"
 #include "dsp/voices/SynthEngine.h"
 
 namespace nocturne
@@ -16,7 +17,7 @@ class NocturneProcessor final : public juce::AudioProcessor
 {
 public:
     NocturneProcessor();
-    ~NocturneProcessor() override = default;
+    ~NocturneProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -54,6 +55,13 @@ public:
     const dsp::fx::Clock& getLastFxClock() const noexcept { return lastFxClock; }
     /** Supplies the effect algorithms (and test stand-ins); used by the next prepareToPlay(). */
     void setEffectFactory (dsp::fx::Factory f) { fxFactory = std::move (f); }
+    /** Chord Learn (NOC-VOICE-002 part 2): message thread. Writes a chord the
+        audio thread captured into the chord parameters; returns true when it
+        did. A message-thread timer calls it about 30 times a second, so a
+        capture is applied only while the host runs a message loop. Each
+        parameter that changes gets its own gesture (JUCE has no grouped
+        gesture), so a host may record up to 7 undo steps for one capture. */
+    bool applyCapturedChord();
 
 
 private:
@@ -71,6 +79,16 @@ private:
     std::vector<float> fxMonoScratch; // second channel for a mono output bus
     float pitchWheel = 0.0f;     // -1..1, last pitch wheel position
     float pitchBendSemis = 0.0f; // pitchWheel x the program's Pitch Wheel Range
+    // Chord Learn: keys are collected on the audio thread and published
+    // lock-free; the timer writes them to the parameters on the message thread.
+    dsp::ChordCapture chordCapture;
+    struct ChordTimer final : juce::Timer
+    {
+        explicit ChordTimer (NocturneProcessor& p) : owner (p) {}
+        void timerCallback() override { owner.applyCapturedChord(); }
+        NocturneProcessor& owner;
+    };
+    ChordTimer chordTimer { *this }; // last member: stops before the rest goes
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NocturneProcessor)
 };

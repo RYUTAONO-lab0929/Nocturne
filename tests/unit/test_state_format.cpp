@@ -47,7 +47,7 @@ TEST_CASE ("Schema: unique well-formed IDs, sane ranges, defaults from HardwareV
             for (int c = 0; c <= (int) p.max; ++c)
                 CHECK (p.choices[c] != nullptr);
     }
-    CHECK (kParamCount == 86); // 48 original, + lfo_sync, + 11 effects IDs, + 3 VCA-001 IDs, + osc_quality, + 3 HPF IDs, + distortion, + 8 MOD-EXP IDs, + 3 glide IDs, + pan_spread, + 2 unison IDs, + key_mode, + stereo_mono, + vel_curve, at_curve (all appended)
+    CHECK (kParamCount == 94); // 48 original, + lfo_sync, + 11 effects IDs, + 3 VCA-001 IDs, + osc_quality, + 3 HPF IDs, + distortion, + 8 MOD-EXP IDs, + 3 glide IDs, + pan_spread, + 2 unison IDs, + key_mode, + stereo_mono, + vel_curve, at_curve, + 7 chord memory IDs, + chord_learn (all appended)
     CHECK (std::string (kParams[48].id) == "lfo_sync"); // earlier IDs keep their positions
     CHECK (std::string (kParams[49].id) == "fx_on");
     CHECK (std::string (kParams[59].id) == "fx_b_sync");
@@ -76,7 +76,14 @@ TEST_CASE ("Schema: unique well-formed IDs, sane ranges, defaults from HardwareV
     CHECK (std::string (kParams[83].id) == "stereo_mono");
     CHECK (std::string (kParams[84].id) == "vel_curve");
     CHECK (std::string (kParams[85].id) == "at_curve");
-    CHECK (std::string (kParams[kParamCount - 1].id) == "at_curve"); // new IDs only at the end
+    {
+        const char* chord[] = { "unison_chord_size", "unison_chord_note1", "unison_chord_note2", "unison_chord_note3",
+                                "unison_chord_note4", "unison_chord_note5", "unison_chord_note6", "chord_learn" };
+        for (int i = 0; i < 8; ++i)
+            CHECK (std::string (kParams[86 + i].id) == chord[i]);
+    }
+    CHECK (std::string (kParams[kParamCount - 1].id) == "chord_learn"); // new IDs only at the end
+    CHECK (defaultValue (*indexOf (pid::chordSize)) == 0.0f); // no chord: old Chord-mode states keep their sound
     CHECK (defaultValue (*indexOf (pid::velCurve)) == 3.0f); // linear: old states keep their response
     CHECK (defaultValue (*indexOf (pid::atCurve)) == 3.0f);
     CHECK (kParams[*indexOf (pid::atCurve)].max == 7.0f);
