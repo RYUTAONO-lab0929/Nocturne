@@ -262,11 +262,15 @@ void NocturneProcessor::setStateInformation (const void* data, int sizeInBytes)
         param.setProperty ("value", loaded.values[i], nullptr);
         tree.appendChild (param, nullptr);
     }
-    apvts.replaceState (tree);
     // fromEntries loads Chord Learn off. Keys collected before this restore
     // must not overwrite the chord it loads: drop them, and any capture not
-    // yet applied. After replaceState: a block that sees learning end before
-    // this publishes with the old epoch, which take() then refuses.
+    // yet applied. Before replaceState: some hosts restore off the message
+    // thread, so the timer could otherwise take a pending capture after the
+    // new chord is in. After it too: a block that sees learning end (loaded
+    // off) before the second discard publishes with an old epoch, which
+    // take() then refuses.
+    chordCapture.discard();
+    apvts.replaceState (tree);
     chordCapture.discard();
 }
 } // namespace nocturne

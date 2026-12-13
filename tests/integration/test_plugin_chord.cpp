@@ -179,3 +179,43 @@ TEST_CASE ("Plug-in chord parameters and Chord Learn are not host-automatable", 
     CHECK (p.getState().getParameter (pid::unisonMode)->isAutomatable());
     CHECK (p.getState().getParameter (pid::lpfCutoff)->isAutomatable());
 }
+
+TEST_CASE ("Plug-in Chord Learn writes only the chord parameters that change", "[plugin][chord]")
+{
+    // Fewer host gestures / undo steps: capturing the chord already stored
+    // notifies nothing; a capture that changes one note notifies only it.
+    struct Counter final : juce::AudioProcessorParameter::Listener
+    {
+        int calls = 0, gestures = 0;
+        void parameterValueChanged (int, float) override { ++calls; }
+        void parameterGestureChanged (int, bool) override { ++gestures; }
+    };
+    JuceSession session;
+    NocturneProcessor p;
+    prepare (p);
+    auto capture = [&p] (std::initializer_list<int> keys) {
+        setParam (p, pid::chordLearn, 1.0f);
+        block (p, keys);
+        setParam (p, pid::chordLearn, 0.0f);
+        block (p);
+        return p.applyCapturedChord();
+    };
+    REQUIRE (capture ({ 64, 60, 67 }));
+    Counter counter;
+    std::vector<juce::AudioProcessorParameter*> watched;
+    for (const char* id : { pid::chordSize, pid::chordNote1, pid::chordNote2, pid::chordNote3, pid::chordNote4,
+                            pid::chordNote5, pid::chordNote6 })
+        watched.push_back (p.getState().getParameter (id));
+    for (auto* prm : watched)
+        prm->addListener (&counter);
+    REQUIRE (capture ({ 64, 60, 67 })); // the same chord again
+    CHECK (counter.calls == 0);
+    CHECK (counter.gestures == 0);
+    REQUIRE (capture ({ 64, 62, 67 })); // one note changes
+    CHECK (counter.calls == 1);
+    CHECK (counter.gestures == 2); // begin + end
+    CHECK (value (p, pid::chordNote2) == 62.0f);
+    for (auto* prm : watched)
+        prm->removeListener (&counter);
+    p.releaseResources();
+}
