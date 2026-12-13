@@ -377,22 +377,21 @@ public:
         }
         if (panLive)
         {
-            for (int i = 0; i < n; ++i)
-            {
-                // (x * bus) * volume, as in the mono path below and as
-                // dsp::MasterVolume applies it at the outputs (#150).
-                if (applyVolume)
+            // (x * bus) * volume, as in the mono path below and as
+            // dsp::MasterVolume applies it at the outputs (#150).
+            if (applyVolume)
+                for (int i = 0; i < n; ++i)
                 {
                     const float v = volume.next();
                     left[i] = sanitize (left[i] * kVoiceBusGain * v);
                     right[i] = sanitize (right[i] * kVoiceBusGain * v);
                 }
-                else
+            else
+                for (int i = 0; i < n; ++i)
                 {
                     left[i] = sanitize (left[i] * kVoiceBusGain);
                     right[i] = sanitize (right[i] * kVoiceBusGain);
                 }
-            }
             return;
         }
         for (int i = 0; i < n; ++i)

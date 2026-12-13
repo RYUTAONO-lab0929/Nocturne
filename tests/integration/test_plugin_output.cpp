@@ -273,14 +273,17 @@ TEST_CASE ("Master Volume sets the output level only: it does not drive the dist
             setParam (p, pid::masterVolume, volume);
             return renderHeld (p, channels, kChord, 1);
         };
-        const auto full = run (0.5f), half = run (0.25f);
-        REQUIRE (peakAfterOnset (full, 0) < dsp::OutputStage::kKnee); // the output stage stays out of it
-        REQUIRE (peakAfterOnset (full, 0) > 0.1f);
+        // Levels low enough that the old order (volume before the distortion)
+        // also stays under the output stage's knee: there the difference
+        // check itself is what fails.
+        const auto full = run (0.25f), half = run (0.125f);
+        CHECK (peakAfterOnset (full, 0) < dsp::OutputStage::kKnee); // the output stage stays out of it
+        CHECK (peakAfterOnset (full, 0) > 0.1f);
         float diff = 0.0f;
         for (int ch = 0; ch < channels; ++ch)
             for (int i = 0; i < full.getNumSamples(); ++i)
                 diff = std::max (diff, std::abs (half.getSample (ch, i) - 0.5f * full.getSample (ch, i)));
-        CHECK (diff < 1.0e-6f); // x 0.5 is exact in float; only the smoother start differs (none: no fade-in)
+        CHECK (diff == 0.0f); // constant volume (no fade-in), x 0.5 is exact, both stages below the knee are the identity
     }
 }
 
@@ -313,11 +316,11 @@ TEST_CASE ("Master Volume after the effects: a nonlinear effect sees the same dr
         return renderHeld (p, 2, kChord, 1);
     };
     const auto a = run (1.0f), b = run (0.5f);
-    REQUIRE (peakAfterOnset (a, 0) < dsp::OutputStage::kKnee);
-    REQUIRE (peakAfterOnset (a, 0) > 0.1f);
+    CHECK (peakAfterOnset (a, 0) < dsp::OutputStage::kKnee);
+    CHECK (peakAfterOnset (a, 0) > 0.1f);
     float diff = 0.0f;
     for (int ch = 0; ch < 2; ++ch)
         for (int i = 0; i < a.getNumSamples(); ++i)
             diff = std::max (diff, std::abs (b.getSample (ch, i) - 0.5f * a.getSample (ch, i)));
-    CHECK (diff < 1.0e-6f);
+    CHECK (diff == 0.0f);
 }
