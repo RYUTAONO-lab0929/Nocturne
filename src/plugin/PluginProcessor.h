@@ -4,6 +4,7 @@
 
 #include <mutex>
 
+#include "ParameterUndo.h"
 #include "Parameters.h"
 #include "dsp/effects/Distortion.h"
 #include "dsp/effects/Effects.h"
@@ -16,6 +17,7 @@
 #include "dsp/voices/ChordMemory.h"
 #include "dsp/voices/SynthEngine.h"
 #include "midi/LiveParams.h"
+#include "midi/MidiLearn.h"
 #include "midi/ParamMailbox.h"
 #include "midi/ParamReceiver.h"
 
@@ -95,6 +97,19 @@ public:
     /** The value the audio thread plays for a parameter (tests). */
     float getLiveValue (const char* id) const noexcept;
 
+    /** MIDI learn (NOC-GUI-007, #56): the editor arms, forgets and cancels on
+        the message thread; the audio thread learns and plays (lock-free,
+        midi/MidiLearn.h). The mappings are saved with the state (MIDI_LEARN). */
+    midi::MidiLearn& getMidiLearn() noexcept { return midiLearn; }
+    /** Undo / redo of the panel's gestures (#56; message thread). */
+    ParameterUndo& getParameterUndo() noexcept { return parameterUndo; }
+    bool undoParameterChange();
+    bool redoParameterChange();
+    /** The editor's size as a factor of its logical size (#56), saved with the
+        state (EDITOR scale); clamped to gui::metrics::minEditorScale..maxEditorScale. */
+    float getEditorScale() const noexcept { return editorScale.load (std::memory_order_relaxed); }
+    void setEditorScale (float scale) noexcept;
+
 private:
     /** Where the arpeggiator sends notes: the engine's own note path, the same
         one played notes take with the arpeggiator off (NOC-SEQ-001). */
@@ -109,8 +124,17 @@ private:
     /** Takes what recording published into the saved sequence; when it changed,
         tells the host the project has unsaved changes (message thread). */
     void collectRecordedSequence();
+    /** Clears the undo history if a state restore asked for it (message thread). */
+    void applyPendingUndoClear();
+    /** Tells the host when a MIDI mapping changed (message thread). */
+    void reportMidiLearnChanges();
 
     juce::AudioProcessorValueTreeState apvts;
+    // After apvts: listens to every parameter's gestures (#56). The APVTS
+    // itself gets no undo manager (see ParameterUndo.h).
+    ParameterUndo parameterUndo { *this };
+    std::atomic<bool> undoClearPending { false }; // set by a state restore on any thread
+    std::atomic<float> editorScale { 1.0f };
     // The values the audio thread plays: the host parameters plus received
     // CC / NRPN values, applied at the MIDI event (NOC-MIDI-001).
     midi::LiveParams<state::kParamCount> live;
@@ -142,6 +166,9 @@ private:
     // posted lock-free so the message timer can tell the host (NOC-MIDI-001).
     midi::ParamReceiver midiParams;
     midi::ParamMailbox<state::kParamCount> midiMailbox;
+    // User-learned CCs (#56): override the fixed CC map for their CC.
+    midi::MidiLearn midiLearn;
+    std::uint32_t reportedMappingRevision = 0; // message thread
     struct ChordTimer final : juce::Timer
     {
         explicit ChordTimer (NocturneProcessor& p) : owner (p) {}
@@ -150,6 +177,8 @@ private:
             owner.applyMidiParameterChanges();
             owner.applyCapturedChord();
             owner.collectRecordedSequence();
+            owner.applyPendingUndoClear();
+            owner.reportMidiLearnChanges();
         }
         NocturneProcessor& owner;
     };

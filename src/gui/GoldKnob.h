@@ -9,6 +9,8 @@
 //   - double-click: back to the parameter's default value;
 //   - keyboard (when focused): arrows = one step (Shift = fine), Page Up/Down = a
 //     big step, Home/End = minimum/maximum;
+//   - right-click / Ctrl-click: onPopupMenu (the panel's MIDI-learn menu, #56),
+//     never an edit;
 //   - a value read-out appears under the knob while it is hovered or dragged.
 //     Its text comes from the parameter's own text function (units, choice names,
 //     MIDI note names; see plugin/ParameterText.h) unless a Formatter is set.
@@ -39,6 +41,9 @@ public:
     using Formatter = std::function<juce::String (float normalised)>;
     /** Typed text -> denormalised value; nullopt for text that does not parse. */
     using TextParser = std::function<std::optional<float> (const juce::String&)>;
+
+    /** A parent with this property hosts the read-out (NocturnePanel, #56). */
+    static constexpr const char* readoutHostProperty = "nocturneReadoutHost";
 
     static constexpr float dragPixelsForFullRange = 200.0f;
     static constexpr float fineFactor = 0.1f;
@@ -80,6 +85,10 @@ public:
         changed (AccessibilityEvent::valueChanged): once per change of value, from
         any source (#54 review). */
     int getAccessibleValueNotifications() const noexcept { return accessibleValueNotifications; }
+
+    /** Called for a context-menu click (right-click, Ctrl-click; #56). Such a
+        click never edits the knob: no drag, no reset. */
+    std::function<void()> onPopupMenu;
 
     /** True while a drag gesture is open on the parameter. */
     bool isDragging() const noexcept { return dragGestureOpen; }

@@ -23,6 +23,13 @@ Action parameters (`chord_learn`, `seq_record`, `seq_rest_tie`, `seq_step_back`)
 
 From version 3 the root also holds a `SEQUENCE` element whose `data` attribute is the sequence in the preset lines below, read leniently (`readSequenceLenient`: a bad step becomes a rest, a bad length 0). It is ignored in a state below version 3.
 
+Two more optional elements, added by NOC-GUI-007 ([#56](https://github.com/RYUTAONO-lab0929/Nocturne/issues/56)) without a version bump (they are not parameters, and older builds ignore unknown elements):
+
+- `MIDI_LEARN`: one `<MAP cc="20" param="lpf_cutoff"/>` per learned controller, by permanent parameter ID. On load the saved mappings replace the current ones; a state without the element (every older session) has none. A row whose `cc` is not a whole number 0–127 that the user may learn (not 1, 6, 38, 64, 96–101, 120–127) or whose `param` is not a known automatable parameter is skipped; for two rows on one parameter the last wins (one CC per parameter).
+- `EDITOR`: `scale`, the editor size as a factor of its logical 1360 × 1016 px, clamped to 0.75–2. A state without it, or with a non-numeric value, keeps the current size.
+
+A session load also clears the panel's undo history (its steps would refer to the replaced values).
+
 ## Preset files — strict
 Plain UTF-8 text, locale-independent numbers (`.` decimal point, no locale parsing):
 ```
@@ -42,4 +49,5 @@ Preset browsing / file dialogs come with the GUI (M6) and the preset library (M7
 ## Tests
 - `tests/unit/test_state_format.cpp`: schema consistency, every entry wired to its own field, v1→v2 migration through `toSynthParams`, lenient repair, round trip, 32 malformed-file cases, line-count and name-length boundaries, number parser, and a seeded fuzz loop (20 000 mutated or random inputs, run under ASan/UBSan in CI: no crash, every accepted value finite, in range and stepped where required).
 - `tests/unit/test_sequence_format.cpp`: exact text, preset round trip with the full 64 × 6 sequence, version 1/2 migration to an empty sequence, 26 malformed sequence cases, lenient session parsing and a 20 000-iteration fuzz. `tests/integration/test_plugin_seq.cpp`: session round trip with a recorded sequence, old sessions load empty and off, concurrent loads during playback.
+- `tests/integration/test_gui_learn_undo_scale.cpp`: MIDI-learn mappings and the editor size round-trip through the session, old sessions load without them, malformed `MAP` rows are skipped, out-of-range sizes are clamped and junk ignored.
 - `tests/integration/test_plugin_state.cpp` (needs JUCE, runs in the plug-in CI job): the real processor exposes exactly the schema, round-trips state, migrates engine-unit version-1 and unversioned sessions, keeps hardware-unit sessions labelled version 1, and ignores or repairs malformed session data.

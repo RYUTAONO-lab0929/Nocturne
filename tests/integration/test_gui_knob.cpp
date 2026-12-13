@@ -8,6 +8,7 @@
 
 #include "gui/GoldKnob.h"
 #include "gui/NocturneEditor.h"
+#include "gui/NocturnePanel.h"
 #include "gui/NocturneLookAndFeel.h"
 #include "plugin/ParameterText.h"
 #include "plugin/PluginProcessor.h"
@@ -376,7 +377,8 @@ TEST_CASE ("Gold knob: typed text that does not parse leaves the value alone", "
 {
     JuceSession s;
     NocturneProcessor p;
-    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    std::unique_ptr<juce::AudioProcessorEditor> editorOwner (p.createEditor());
+    auto* editor = &dynamic_cast<gui::NocturneEditor&> (*editorOwner).getPanel(); // the scaled content (#56)
     std::vector<GoldKnob*> knobs;
     collectKnobs (*editor, knobs);
     for (auto* k : knobs)
@@ -470,7 +472,8 @@ TEST_CASE ("Gold knob: accessibility exposes a slider with title, description an
 {
     JuceSession s;
     NocturneProcessor p;
-    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    std::unique_ptr<juce::AudioProcessorEditor> editorOwner (p.createEditor());
+    auto* editor = &dynamic_cast<gui::NocturneEditor&> (*editorOwner).getPanel(); // the scaled content (#56)
     std::vector<GoldKnob*> knobs;
     collectKnobs (*editor, knobs);
     REQUIRE_FALSE (knobs.empty());
@@ -521,7 +524,8 @@ TEST_CASE ("Gold knob: the read-out shows the value while hovered or dragged, in
 {
     JuceSession s;
     NocturneProcessor p;
-    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    std::unique_ptr<juce::AudioProcessorEditor> editorOwner (p.createEditor());
+    auto* editor = &dynamic_cast<gui::NocturneEditor&> (*editorOwner).getPanel(); // the scaled content (#56)
     std::vector<GoldKnob*> knobs;
     collectKnobs (*editor, knobs);
     GoldKnob* attack = nullptr;
@@ -538,7 +542,7 @@ TEST_CASE ("Gold knob: the read-out shows the value while hovered or dragged, in
 
     // It sits under the knob, over the caption, inside the editor.
     const auto* r = attack->getReadout();
-    CHECK (r->getParentComponent() == editor.get());
+    CHECK (r->getParentComponent() == editor); // the panel, so it scales with it (#56)
     const auto knobArea = editor->getLocalArea (attack, attack->getLocalBounds());
     CHECK (editor->getLocalBounds().contains (r->getBounds()));
     CHECK (std::abs (r->getBounds().getCentreX() - knobArea.getCentreX()) <= 1);
@@ -620,7 +624,8 @@ TEST_CASE ("Gold knob value text: units, choice names and MIDI note names", "[gu
     // parameter's own text: the editor needs no per-knob formatter for them.
     CHECK (text (pid::chordNote1, 60.0f) == "C4");
     CHECK (text (pid::chordNote6, 70.0f) == "A#4");
-    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    std::unique_ptr<juce::AudioProcessorEditor> editorOwner (p.createEditor());
+    auto* editor = &dynamic_cast<gui::NocturneEditor&> (*editorOwner).getPanel(); // the scaled content (#56)
     std::vector<GoldKnob*> knobs;
     collectKnobs (*editor, knobs);
     int noteKnobs = 0;
@@ -682,7 +687,8 @@ TEST_CASE ("Every editor knob is a GoldKnob that edits its parameter in one gest
 {
     JuceSession s;
     NocturneProcessor p;
-    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    std::unique_ptr<juce::AudioProcessorEditor> editorOwner (p.createEditor());
+    auto* editor = &dynamic_cast<gui::NocturneEditor&> (*editorOwner).getPanel(); // the scaled content (#56)
     int sliders = 0;
     collectSliders (*editor, sliders);
     CHECK (sliders == 0); // no plain juce::Slider left

@@ -17,6 +17,7 @@
 #include "gui/LedSelector.h"
 #include "gui/SevenSegmentDisplay.h"
 #include "gui/NocturneEditor.h"
+#include "gui/NocturnePanel.h"
 #include "gui/PanelRenderer.h"
 #include "gui/PanelSections.h"
 #include "plugin/PluginProcessor.h"
@@ -67,7 +68,7 @@ void checkControlsInside (juce::Component& editor)
         CHECK (! c->getBounds().isEmpty());
         CHECK (bounds.contains (editor.getLocalArea (c->getParentComponent(), c->getBounds())));
         if (auto* caption = c->getParentComponent()->findChildWithID (c->getComponentID()
-                                                                       + gui::NocturneEditor::captionIdSuffix))
+                                                                       + gui::NocturnePanel::captionIdSuffix))
             CHECK (bounds.contains (editor.getLocalArea (caption->getParentComponent(), caption->getBounds())));
     }
 }
@@ -226,8 +227,9 @@ TEST_CASE ("Every editor control is attached to a real parameter, and every para
 {
     JuceSession s;
     NocturneProcessor p;
-    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
-    REQUIRE (dynamic_cast<gui::NocturneEditor*> (editor.get()) != nullptr);
+    std::unique_ptr<juce::AudioProcessorEditor> editorOwner (p.createEditor());
+    REQUIRE (dynamic_cast<gui::NocturneEditor*> (editorOwner.get()) != nullptr);
+    auto* editor = &dynamic_cast<gui::NocturneEditor&> (*editorOwner).getPanel(); // the scaled content (#56)
 
     auto& apvts = p.getState();
     const auto controls = controlsOf (*editor);
@@ -296,7 +298,7 @@ TEST_CASE ("Parameters missing from the section table still get an attached cont
     JuceSession s;
     NocturneProcessor p;
     const std::vector<gui::PanelSection> partial = { { "Mixer", { { pid::osc1Level, "Osc 1" } } } };
-    gui::NocturneEditor editor (p, p.getState(), partial);
+    gui::NocturnePanel editor (p, p.getState(), partial);
 
     const auto controls = controlsOf (editor);
     std::set<juce::String> ids;
@@ -318,13 +320,13 @@ TEST_CASE ("Parameters missing from the section table still get an attached cont
     auto* knob = dynamic_cast<gui::GoldKnob*> (more->findChildWithID (pid::osc2Level));
     REQUIRE (knob != nullptr);
     auto* caption = dynamic_cast<juce::Label*> (
-        more->findChildWithID (juce::String (pid::osc2Level) + gui::NocturneEditor::captionIdSuffix));
+        more->findChildWithID (juce::String (pid::osc2Level) + gui::NocturnePanel::captionIdSuffix));
     REQUIRE (caption != nullptr);
     CHECK (caption->getText() == juce::String ("Osc 2 Level").toUpperCase());
     CHECK (more->findChildWithID (pid::osc1Level) == nullptr); // listed, so not repeated
 
     // Without the fallback only the listed parameter is shown.
-    gui::NocturneEditor bare (p, p.getState(), partial, false);
+    gui::NocturnePanel bare (p, p.getState(), partial, false);
     CHECK (controlsOf (bare).size() == 1);
 }
 
@@ -332,7 +334,8 @@ TEST_CASE ("Every editor control shows the caption from the section table", "[gu
 {
     JuceSession s;
     NocturneProcessor p;
-    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    std::unique_ptr<juce::AudioProcessorEditor> editorOwner (p.createEditor());
+    auto* editor = &dynamic_cast<gui::NocturneEditor&> (*editorOwner).getPanel(); // the scaled content (#56)
     for (const auto& section : gui::kPanelSections)
         for (const auto& c : section.controls)
         {
@@ -351,7 +354,7 @@ TEST_CASE ("Every editor control shows the caption from the section table", "[gu
             else
             {
                 auto* caption = dynamic_cast<juce::Label*> (control->getParentComponent()->findChildWithID (
-                    juce::String (c.paramId) + gui::NocturneEditor::captionIdSuffix));
+                    juce::String (c.paramId) + gui::NocturnePanel::captionIdSuffix));
                 REQUIRE (caption != nullptr);
                 CHECK (caption->getText() == expected.toUpperCase());
                 CHECK (caption->isVisible());
@@ -399,7 +402,7 @@ TEST_CASE ("Editor renders like the stored reference image", "[gui][snapshot]")
     // The section table only, without the "More" fallback: parameters appended
     // to the schema by other issues do not move this image until they are given
     // a place in PanelSections.h (which is a reviewed visual change).
-    gui::NocturneEditor editor (p, p.getState(), gui::kPanelSections, false);
+    gui::NocturnePanel editor (p, p.getState(), gui::kPanelSections, false);
     REQUIRE (editor.getWidth() > 0);
     checkSnapshot (renderOffscreen (editor), "editor_default.png");
 }

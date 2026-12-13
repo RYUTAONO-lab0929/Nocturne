@@ -108,9 +108,40 @@ in capitals on the panel.
 - **LED columns** (the filters' Keyboard and the LFO Shape): click a row to select
   it; its LED lights. With the column focused, the arrow keys step through the
   choices and Home / End select the first / last.
-- The window has a fixed size. Resizing, MIDI learn and an undo/redo history inside
-  the plug-in are planned ([#56](https://github.com/RYUTAONO-lab0929/Nocturne/issues/56));
-  your DAW's own undo and automation work today.
+- **Right-click** (or Ctrl-click) a control for its MIDI-learn menu (below); this never
+  moves the control. Right-click an empty part of the panel for **Undo**, **Redo** and
+  **Size**.
+
+**Undo and redo.** Each edit you make on the panel is one step: a whole knob drag, a
+wheel notch, a key press, a switch click, a menu choice. **Cmd+Z** undoes the last
+step and **Cmd+Shift+Z** redoes it (Ctrl+Z / Ctrl+Shift+Z on Windows and Linux), or use
+the background menu. The last 100 steps are kept. Host automation and received MIDI
+are not panel edits and are not undone; loading a session or preset clears the
+history. When there is nothing to undo or redo, and for every other key, the key goes
+on to your DAW, so its own shortcuts keep working. (Some hosts keep keyboard focus
+for themselves; then use the menu, or the host's own undo.)
+
+**Size.** Right-click the background and pick **Size**: 75 %, 100 %, 125 %, 150 % or
+200 % of the standard 1360 × 1016 px. In hosts that let you resize plug-in windows you
+can also drag the window edge to any size in between; the panel keeps its
+proportions. The size is saved with your project. On a Retina display the panel is
+drawn at the display's full resolution at every size.
+
+**MIDI learn.** Right-click a control and choose **MIDI Learn**: the control glows red.
+Move a knob or fader on your MIDI controller; its CC is assigned to the control and
+the glow goes out. **Forget MIDI Mapping** (it shows the CC) removes the assignment,
+**Cancel MIDI Learn** stops waiting. Rules:
+
+- One CC per control: learning a control again moves it to the new CC, and learning a
+  CC that another control has takes it over.
+- A learned CC **overrides the fixed CC map** for that CC only (e.g. if you learn CC 102
+  for Resonance, CC 102 no longer moves the Cutoff). The fixed CCs of other numbers
+  and all NRPNs keep working.
+- CC 1, 6, 38, 64, 96–101 and 120–127 cannot be learned (mod wheel, sustain, NRPN
+  and channel-mode messages); learning ignores them and waits for the next CC.
+  Actions (Chord Learn, the sequencer's Record and step buttons) cannot be learned.
+- Learned CCs are received on every channel, scaled like the fixed CCs (see MIDI),
+  played at once, and saved with your project.
 
 Opening or closing the editor does not change the sound.
 
@@ -861,6 +892,7 @@ hardware-only globals are out of scope for a plug-in; the host handles MIDI rout
 | CC 123 (All Notes Off) | releases every note (release stages play out) and stops the arpeggiator (held and latched keys are cleared); the sequencer's notes end, playback goes on |
 | CC 121 (Reset All Controllers) | mod wheel and pressure to 0 (5 ms glide), pitch bend centred, sustain released, and the channel's NRPN selection cleared (what it resets is INFERRED) |
 | Parameter CCs (37 numbers between CC 5 and CC 109) | move the control listed with that CC in the "HW CC / NRPN" column |
+| Learned CCs | move the control you assigned them to with MIDI learn ([Using the panel](#using-the-panel)); a learned CC replaces the fixed one of the same number |
 | NRPN (CC 99 / 98 number, CC 6 / 38 value) | move the control listed with that NRPN number |
 | CC 96 / 97 (data increment / decrement) | step the selected NRPN's control by one |
 
@@ -905,7 +937,6 @@ the full table is in `src/midi/MidiParamMap.h`):
 
 - CC 7 volume and CC 74 brightness (performance controllers, follow-up of #57); MIDI
   output of parameter changes (Param Xmit) is planned too.
-- MIDI learn: [#56](https://github.com/RYUTAONO-lab0929/Nocturne/issues/56).
 - MPE (per-note pitch bend and CC 74, OS 1.6.7): [#58](https://github.com/RYUTAONO-lab0929/Nocturne/issues/58).
 - Program Change and bank select: with the preset browser,
   [#55](https://github.com/RYUTAONO-lab0929/Nocturne/issues/55).
@@ -924,7 +955,9 @@ The hardware's complete MIDI implementation is summarised in
   default or is clamped, so a project always opens
   ([STATE_FORMAT.md](../specs/STATE_FORMAT.md)). Chord Learn and the sequencer's Record,
   Rest/Tie and Back are always loaded off. The step sequence is saved too; projects saved
-  before it existed open with the sequencer off and empty.
+  before it existed open with the sequencer off and empty. Your MIDI-learn assignments
+  and the editor size are saved with the project as well (older projects open with no
+  assignments and keep the current size).
 - **Host programs.** The host's program list shows a single program, "Init".
 - **Preset files.** Nocturne has a strict, versioned text preset format
   (`NOCTURNE-PRESET 3`, one `id value` line per parameter, then the step sequence), validated before anything
@@ -950,7 +983,7 @@ The hardware's complete MIDI implementation is summarised in
   out. The sequencer has no per-step gate, swing amount or Seq Mode / Play Mode
   settings (U-SEQ-1, U-SEQ-5); sequence step NRPNs are not received yet.
 - **Not implemented yet:** preset browser ([#55](https://github.com/RYUTAONO-lab0929/Nocturne/issues/55)),
-  factory presets (#60), MIDI learn ([#56](https://github.com/RYUTAONO-lab0929/Nocturne/issues/56)),
+  factory presets (#60),
   CC/NRPN transmit (receive is done, [#57](https://github.com/RYUTAONO-lab0929/Nocturne/issues/57)),
   MPE ([#58](https://github.com/RYUTAONO-lab0929/Nocturne/issues/58)), program volume,
   master tune and transpose, alternative tunings, internal BPM and tap tempo, and the

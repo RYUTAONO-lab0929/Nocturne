@@ -87,5 +87,11 @@ inline constexpr float sectionPlateLift = 0.45f; // section plate top: panelBlac
 inline constexpr float sectionPlateEdgeAlpha = 0.08f; // faint lit top edge inside a section outline
 inline constexpr float sectionOutlineAlpha = 0.85f;   // the gold section outline (#54)
 inline constexpr int footerDividerInset = 12;   // gold rule below the top of the footer
+
+// MIDI learn, undo and scaling (#56).
+inline constexpr float learnGlowRadius = 7.0f;  // the soft LED-red halo around a control waiting for a CC
+inline constexpr float minEditorScale = 0.75f;  // the editor's size: 75 % ... 200 % of the logical panel
+inline constexpr float maxEditorScale = 2.0f;
+inline constexpr float editorScalePresets[] = { 0.75f, 1.0f, 1.25f, 1.5f, 2.0f };
 } // namespace metrics
 } // namespace nocturne::gui
