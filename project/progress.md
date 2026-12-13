@@ -284,3 +284,22 @@ Resume: open the repo in Claude Code and run
 - Not done: aftertouch and velocity response curves (need the global curve settings); real-keyboard and DAW check of pressure.
 - Orca: both workers still blocked by macOS privacy (waiting on the owner).
 - Next: #150 (Master Volume placement), #145, then M4 voice issues #32–#35.
+
+## Iteration 37 — 2026-12-13
+- Status PR #154 merged (iteration 36).
+- Picked #33 (NOC-VOICE-003, P1, M4). It stands alone; unison (#32) builds on the key modes (#34).
+- PR #155 merged, #33 closed.
+  - Polyphonic glide: each voice slides, linear in pitch, from the pitch it is at to the new note.
+  - FR: Glide Rate is seconds per octave. FT: seconds per glide. The auto modes glide only with a key held; a note kept by the pedal counts as held.
+  - Rate 0 = instant, otherwise 1 ms–5 s exponential (INFERRED, U-GLD-1).
+  - Osc 2 glides only when it follows the keyboard. The filter key tracking uses the target note (INFERRED, U-GLD-2).
+  - Rate and mode are read at note-on. Turning glide off, or the rate to 0, ends a glide in progress.
+  - 3 parameter IDs appended, 79 total. Glide is off by default, so old states keep their sound.
+- Review:
+  - Round 1, APPROVE with should-fixes: the sustain-as-held behaviour was undocumented; parameter changes did not reach a glide in progress; the bit-exact test only covered the default path. All fixed.
+  - Round 2: APPROVE.
+  - Mutants: 10 tried, 8 killed. One survivor is equivalent; the other was dead code, later restored for the reset nit.
+- CI on a6eb147: both checks SUCCESS, verified via the statusCheckRollup JSON before merge.
+- Not done: listening and DAW check of glide; no hardware data for the rate curve.
+- Orca: both workers still blocked by macOS privacy (waiting on the owner).
+- Next: #150, #145, then #34 key modes.
