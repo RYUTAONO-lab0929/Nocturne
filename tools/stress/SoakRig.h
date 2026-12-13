@@ -46,6 +46,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cfloat>
 #include <cmath>
@@ -65,6 +66,9 @@
 #include "dsp/params/HardwareMapping.h"
 #include "dsp/sequencing/HostClock.h"
 #include "dsp/voices/SynthEngine.h"
+#include "midi/LiveParams.h"
+#include "midi/ParamMailbox.h"
+#include "midi/ParamReceiver.h"
 #include "state/ParameterSchema.h"
 
 namespace nocturne::soak
@@ -166,11 +170,14 @@ private:
 // ---------------------------------------------------------------- chain
 struct Event
 {
-    enum Kind { noteOn, noteOff, sustainOn, sustainOff, allSoundOff, resetControllers, allNotesOff, pitchWheel, modWheel, pressure };
+    // controller: a CC the processor passes to the CC / NRPN receiver (not 1,
+    // 64, 120, 121, 123); note = controller number, value = 7-bit data.
+    enum Kind { noteOn, noteOff, sustainOn, sustainOff, allSoundOff, resetControllers, allNotesOff, pitchWheel, modWheel, pressure, controller };
     int pos = 0; // sample offset in the block
     Kind kind = noteOn;
     int note = 0;
     float value = 0.0f;
+    int channel = 1; // MIDI channel (controller, resetControllers)
 };
 
 /** Where in the chain a block was checked. */
@@ -191,12 +198,44 @@ struct StageTap
 /** The plug-in's audio path without JUCE: NocturneProcessor::prepareToPlay,
     handleMidi and processBlock, step by step, on a ParamValues array standing in
     for the APVTS (Chord Learn capture is message-thread bookkeeping and is left out).
+    Received CC / NRPN values (NOC-MIDI-001) go through the plug-in's own
+    src/midi pieces: ParamReceiver -> LiveParams (what the engine plays) ->
+    ParamMailbox. `values` is the host side; deliverMidi() stands in for the
+    message timer that writes received values to the host, loadState() for a
+    state restore.
     tests/integration/test_soak_equivalence.cpp requires its output to be
     bit-identical to the processor's; keep it in step with PluginProcessor.cpp. */
 class Chain
 {
 public:
-    state::ParamValues values = state::defaults();
+    state::ParamValues values = state::defaults(); // the host parameters (APVTS)
+
+    Chain() noexcept
+    {
+        for (std::size_t i = 0; i < state::kParamCount; ++i)
+        {
+            host[i].store (values[i]);
+            live.bind (i, &host[i]);
+        }
+    }
+
+    /** The message timer's job (NocturneProcessor::applyMidiParameterChanges):
+        received values become host values. Returns how many. */
+    int deliverMidi() noexcept
+    {
+        return mailbox.take ([this] (std::size_t i, float v) { values[i] = v; });
+    }
+
+    /** NocturneProcessor::setStateInformation: new host values that win over
+        any received value, pending or not. */
+    void loadState (const state::ParamValues& v) noexcept
+    {
+        mailbox.clear();
+        values = v;
+        live.requestFullSync();
+    }
+
+    float liveValue (std::size_t i) const noexcept { return live.value (i); }
 
     void prepare (double sampleRate, int maxBlock, bool monoBus)
     {
@@ -207,6 +246,7 @@ public:
         right.assign ((size_t) maxBlockSize, 0.0f);
         engine.prepare (sampleRate, maxBlockSize);
         engine.setApplyMasterVolume (false);
+        syncHost();
         engine.setParams (read());
         masterVolume.prepare (sampleRate, engine.getParams().masterVolume);
         clock.prepare (sampleRate);
@@ -222,9 +262,9 @@ public:
         float* l = left.data();
         float* r = mono ? l : right.data();
         clock.beginBlock (transport, n);
+        syncHost(); // host changes since the last block reach the live values
         pitchBendSemis = pitchWheel * pitchBendRange();
         engine.setParams (read());
-        applyEffects();
 
         int blockLowest = engine.lowestHeldNote();
         auto noteLowest = [&blockLowest] (int note) {
@@ -255,6 +295,7 @@ public:
         distortion.setAmount (distortionAmount());
         distortion.process (l, r, n);
         tap.stage (stDistortion, l, r, n);
+        applyEffects(); // after the events: the values standing at the block's end
 
         const dsp::fx::Clock fxClock { clock.getBpm(), blockLowest };
         if (r != l)
@@ -292,14 +333,28 @@ public:
     bool isMono() const noexcept { return mono; }
 
 private:
-    dsp::SynthParams read() const noexcept { return hw::toSynthParams (state::toHardwareValues (values), pitchBendSemis); }
-    float pitchBendRange() const noexcept { return hw::pitchBendRange (values[idx (pid::pbendRange)]); }
-    float distortionAmount() const noexcept { return hw::distortionAmount (values[idx (pid::distortion)]); }
+    state::ParamValues liveValues() const noexcept
+    {
+        state::ParamValues v {};
+        for (std::size_t i = 0; i < state::kParamCount; ++i)
+            v[i] = live.value (i);
+        return v;
+    }
+    dsp::SynthParams read() const noexcept { return hw::toSynthParams (state::toHardwareValues (liveValues()), pitchBendSemis); }
+    float pitchBendRange() const noexcept { return hw::pitchBendRange (live.value (idx (pid::pbendRange))); }
+    float distortionAmount() const noexcept { return hw::distortionAmount (live.value (idx (pid::distortion))); }
+
+    void syncHost() noexcept
+    {
+        for (std::size_t i = 0; i < state::kParamCount; ++i)
+            host[i].store (values[i], std::memory_order_relaxed);
+        live.sync ([this] (std::size_t i) { return mailbox.isPending (i); });
+    }
     static std::size_t idx (const char* id) noexcept { return *state::indexOf (id); }
 
     void applyEffects() noexcept
     {
-        const auto h = state::toHardwareValues (values);
+        const auto h = state::toHardwareValues (liveValues());
         effects.setSlot (0, hw::toFxSlot (h.fxA));
         effects.setSlot (1, hw::toFxSlot (h.fxB));
         effects.setEnabled (h.fxOn);
@@ -329,7 +384,20 @@ private:
                 engine.setSustain (false);
                 pitchWheel = 0.0f;
                 pitchBendSemis = 0.0f;
+                receiver.resetChannel (e.channel); // NRPN selection to null
                 break;
+            case Event::controller:
+            {
+                midi::ParamChange change;
+                auto current = [this] (int i) { return live.value ((std::size_t) i); };
+                if (receiver.controller (e.channel, e.note, (int) e.value, current, change))
+                {
+                    live.set ((std::size_t) change.index, change.value);
+                    mailbox.post ((std::size_t) change.index, change.value);
+                    pitchBendSemis = pitchWheel * pitchBendRange();
+                }
+                break;
+            }
             case Event::modWheel: engine.setModWheel (e.value); break;
             case Event::pressure: engine.setPressure (e.value); break;
         }
@@ -339,6 +407,10 @@ private:
     int maxBlockSize = 128;
     bool mono = false;
     float pitchWheel = 0.0f, pitchBendSemis = 0.0f;
+    std::array<std::atomic<float>, state::kParamCount> host {}; // `values` as the APVTS raw atomics
+    midi::LiveParams<state::kParamCount> live;
+    midi::ParamMailbox<state::kParamCount> mailbox;
+    midi::ParamReceiver receiver;
     dsp::SynthEngine engine;
     dsp::fx::Distortion distortion;
     dsp::fx::EffectsChain effects;
@@ -505,6 +577,11 @@ private:
         rateSamples[(size_t) rateIndex] += n;
         t += dt;
         advanceTransport (n);
+        if (t >= nextDelivery) // the plug-in's message timer, about 30 times a second
+        {
+            chain.deliverMidi();
+            nextDelivery = t + 1.0 / 30.0;
+        }
 
         // Envelope levels: the engine sanitises its output, so a voice whose state
         // went non-finite would otherwise only show up as silence.
@@ -651,6 +728,34 @@ private:
         va_start (args, fmt);
         std::vsnprintf (res.message, sizeof (res.message), fmt, args);
         va_end (args);
+    }
+
+    /** Received parameter MIDI (NOC-MIDI-001): a documented parameter CC, a
+        full 14-bit NRPN (99, 98, 6, 38; values up to past the range, so the
+        clamp runs), a data step (96 / 97), or a stray data byte. */
+    void parameterMidi (int pos) noexcept
+    {
+        auto cc = [&] (int number, int v) { queueEvent (Event::controller, pos, number, (float) std::clamp (v, 0, 127)); };
+        const double u = rng.uniform();
+        if (u < 0.4)
+        {
+            const auto& m = midi::kCcMap[(size_t) rng.intIn (0, (int) std::size (midi::kCcMap) - 1)];
+            cc (m.cc, rng.intIn (0, 127));
+        }
+        else if (u < 0.8)
+        {
+            const auto& m = midi::kNrpnMap[(size_t) rng.intIn (0, (int) std::size (midi::kNrpnMap) - 1)];
+            const int max = (int) state::kParams[(size_t) midi::paramIndex (m.paramId)].max;
+            const int v = rng.chance (0.1) ? rng.intIn (0, 16383) : rng.intIn (0, max);
+            cc (99, m.number >> 7);
+            cc (98, m.number & 127);
+            cc (6, v >> 7);
+            cc (38, v & 127);
+        }
+        else if (u < 0.95)
+            cc (rng.chance (0.5) ? 96 : 97, 0);
+        else
+            cc (38, rng.intIn (0, 127)); // data entry on whatever is (or is not) selected
     }
 
     void queueEvent (Event::Kind kind, int pos, int note = 0, float value = 0.0f) noexcept
@@ -903,6 +1008,8 @@ private:
                     noteOn (at(), randomNote(), randomVelocity());
                 else if (rng.chance (0.1) && ! held.empty())
                     noteOff (at(), held.front());
+                else if (rng.chance (0.1))
+                    parameterMidi (at());
                 break;
             case Scene::count: break;
         }
@@ -991,7 +1098,7 @@ private:
         for (const char* keep : { pid::fxOn, pid::fxAType, pid::fxBType, pid::oscQuality, pid::stereoMono })
             v[idx (keep)] = chain.values[idx (keep)];
         v[idx (pid::aenvR)] = kProbeRelease;
-        chain.values = v;
+        chain.loadState (v); // like a state restore: wins over received CC / NRPN values
         sustain = false;
         held.clear();
         queueEvent (Event::resetControllers, 0);
@@ -1094,7 +1201,7 @@ private:
     Rng rng;
     Summary res;
     Chain chain;
-    double t = 0, nextProbe = 0, nextReport = 60.0, sceneEnd = 0, nextChord = 0;
+    double t = 0, nextProbe = 0, nextReport = 60.0, sceneEnd = 0, nextChord = 0, nextDelivery = 0;
     Scene scene = Scene::chords;
     int blockMode = 0, blockSize = 128, rateIndex = 1;
     std::array<double, kRates.size()> rateSamples {};
