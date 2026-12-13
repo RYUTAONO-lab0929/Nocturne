@@ -3,6 +3,7 @@
 #pragma once
 
 #include "../envelopes/AdsrEnvelope.h"
+#include "ChordMemory.h"
 
 namespace nocturne::dsp
 {
@@ -73,7 +74,13 @@ struct SynthParams
     {
         bool on = false;
         int voices = 6;     // 1..6
-        bool chord = false; // Chord mode selected: chord memory not implemented yet (plays as 6 voices)
+        bool chord = false; // Chord mode selected (unison_mode 6)
+        // Chord memory (OM p.51-52, #32): in Chord mode each key plays this
+        // chord, one voice per note, moved so its lowest note lands on the
+        // key. No chord stored (size 0) plays as 6 voices, as before
+        // (INFERRED, U-UNI-2).
+        Chord chordMemory;
+        bool playsChord() const noexcept { return chord && chordMemory.size > 0; }
         // Key mode, NOC-VOICE-004 (OM p.52, p.59): 0 LO, 1 LOr, 2 Hi, 3 Hir,
         // 4 LAS, 5 LAr. Low / high / last note priority; "r" retriggers the
         // envelopes when the sounding note changes, the others play legato.

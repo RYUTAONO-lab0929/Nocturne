@@ -63,14 +63,18 @@ public:
     void setParams (const SynthParams& p) noexcept
     {
         params = p;
-        // Unison switched on or off, or its voice count changed: the notes
-        // sounding were laid out for the old mode, so release them (INFERRED).
-        const int uni = p.unison.on ? p.unison.voices : 0;
-        if (unisonState >= 0 && uni != unisonState)
+        // Unison switched on or off, its voice count changed, or (in Chord
+        // mode) the stored chord changed: the notes sounding were laid out for
+        // the old mode, so release them (INFERRED, U-UNI-1, U-UNI-2).
+        const bool chord = p.unison.on && p.unison.playsChord();
+        const int uni = ! p.unison.on ? 0 : chord ? kChordState : p.unison.voices;
+        const Chord layout = chord ? p.unison.chordMemory : Chord {};
+        if (unisonState >= 0 && (uni != unisonState || ! (layout == unisonChord)))
         {
             allNotesOff(); // also clears the held-key stack
         }
         unisonState = uni;
+        unisonChord = layout;
         for (auto& voice : voices) // idle voices adopt it now; a note started next uses it
             voice.setQuality (p.oscQuality);
         volume.setTarget (p.masterVolume);
@@ -450,7 +454,9 @@ private:
 
     /** Unison: voices 0..n-1 all start the note (n = the Unison voice count,
         OM p.50-53). Each voice keeps its own Slop drift, which detunes the
-        stack. retrigger restarts the envelopes; otherwise voices whose gate is
+        stack. In Chord mode with a chord stored (OM p.51-52), voice i plays
+        chord note i moved to the key instead, n = the chord size; the key
+        modes, velocity and retrigger work as for a stack (INFERRED, U-UNI-2). retrigger restarts the envelopes; otherwise voices whose gate is
         on only change pitch (legato key modes, #34). `legato` tells the auto
         glide modes a key was held.
         Pan Spread: voice v sits on side v % 2 (even left, odd right), so the
@@ -459,7 +465,9 @@ private:
     void startUnison (int note, float velocity, bool legato, bool retrigger) noexcept
     {
         unisonNote = note;
-        const int n = std::clamp (params.unison.voices, 1, kNumVoices);
+        const auto& u = params.unison;
+        const bool chord = u.playsChord();
+        const int n = chord ? std::clamp (u.chordMemory.size, 1, kNumVoices) : std::clamp (u.voices, 1, kNumVoices);
         const auto& g = params.glide;
         const bool glide = g.on && (! g.legatoOnly() || legato);
         ++clock;
@@ -467,7 +475,7 @@ private:
         {
             sustained[(size_t) v] = false;
             panSide[(size_t) v] = (v % 2) != 0;
-            voices[(size_t) v].start (note, velocity, clock, glide, g, retrigger);
+            voices[(size_t) v].start (chord ? u.chordMemory.noteFor (v, note) : note, velocity, clock, glide, g, retrigger);
         }
     }
 
@@ -592,6 +600,8 @@ private:
     std::array<HeldKey, kMaxHeld> held {};
     int heldCount = 0;
     int unisonNote = -1; // the note the unison stack plays, -1 when released
-    int unisonState = -1; // 0 = off, else voice count; -1 before the first setParams
+    static constexpr int kChordState = 100;
+    int unisonState = -1; // 0 = off, voice count, kChordState (a chord); -1 before the first setParams
+    Chord unisonChord;    // the chord the stack plays (empty when not in Chord mode)
 };
 } // namespace nocturne::dsp

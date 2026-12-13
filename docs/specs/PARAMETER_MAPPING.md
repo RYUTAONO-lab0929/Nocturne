@@ -29,7 +29,10 @@ Plug-in parameters use the **Prophet-6 program value ranges** (DOCUMENTED, OM p.
 | glide_rate | glide_rate | 0–127 | 64 | seconds = 0.001 · 5000^(v/127), 0 = instant | FR: seconds per octave; FT: seconds per glide; read at note-on (a change reaches the next note; 0 ends a glide in progress); range and curve INFERRED (U-GLD-1) |
 | glide_mode | glide_mode | 0–3 | 0 | FR, FRA, FT, FTA | modes DOCUMENTED (OM p.49-50); "auto" = glide only while another key is held (a sustained note counts, INFERRED); index order INFERRED |
 | unison_on | unison_on | 0–1 | 0 | toggle | NOC-VOICE-002 |
-| unison_mode | unison_mode | 0–6 | 5 | 0–5 → 1–6 voices, 6 → Chord (plays as 6 voices until chord memory) | index meaning INFERRED (U-MIDI-1, U-UNI-1); NOC-VOICE-002 |
+| unison_mode | unison_mode | 0–6 | 5 | 0–5 → 1–6 voices, 6 → Chord (the stored chord; 6 voices when none is stored) | index meaning INFERRED (U-MIDI-1, U-UNI-1); NOC-VOICE-002 |
+| unison_chord (no single NRPN known) | unison_chord_size | 0–6, stepped | 0 | number of chord notes; 0 = no chord | saved with the program (OM p.51-52); NOC-VOICE-002 part 2 |
+| — | unison_chord_note1 … _note6 | 0–127, stepped | 60 | MIDI note numbers in capture order; notes past the size ignored | a key plays note i + (key − lowest note) (reference INFERRED, U-UNI-2); absolute notes keep the captured pitches, so a different reference rule found on hardware needs no state migration |
+| — (Nocturne) | chord_learn | 0/1 | 0 | on = collect keys, off = store them as the chord | stands in for the hardware capture gesture (U-UNI-3); forced off when a session is restored |
 | vel_curve | vel_curve | 0–7 | 3 | Curve 1–8; y = v^g, g = 2^((k−3)/2) (0.35 … 4), 3 linear | global (OM p.16); applied at note-on; shapes INFERRED (U-VEL-1); NRPN 1041 range 0–3 vs 8 curves open; NOC-MOD-EXP-001 |
 | at_curve | at_curve | 0–7 | 3 | as vel_curve, on channel pressure | global (ADD p.5, OS 1.6.7); before amount x pressure; shapes INFERRED (U-AT-1); NOC-MOD-EXP-001 |
 | stereo_mono | stereo_mono | 0–1 | 0 | 0 Stereo, 1 Mono | global (OM p.17); Mono defeats Pan Spread, the voices centred (bit-exact mono sum); a 5 ms width glide on switching; effects stay stereo (INFERRED, U-OUT-4); NOC-STEREO-001 |

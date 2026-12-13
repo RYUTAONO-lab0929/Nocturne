@@ -151,6 +151,13 @@ struct HardwareValues
     // response before they existed. Shapes INFERRED (U-VEL-1, U-AT-1).
     float velCurve = 3.0f;
     float atCurve = 3.0f;
+    // NOC-VOICE-002 part 2 (#32): Unison chord memory (OM p.51-52). Size 0-6
+    // (0 = no chord: Chord mode plays as 6 voices, the sound before chord
+    // memory existed) and six MIDI notes 0-127 in capture order; notes past
+    // the size are ignored. Chord Learn is the Nocturne capture switch.
+    float chordSize = 0.0f;
+    float chordNotes[6] = { 60.0f, 60.0f, 60.0f, 60.0f, 60.0f, 60.0f };
+    bool chordLearn = false;
 };
 
 /** Glide Rate 0-127 -> seconds (INFERRED, U-GLD-1): 0 = instant, otherwise
@@ -261,6 +268,14 @@ inline SynthParams toSynthParams (const HardwareValues& h, float pitchBendSemis 
         const int m = std::isfinite (h.unisonMode) ? static_cast<int> (std::round (clamp (h.unisonMode, 0.0f, 6.0f))) : 5;
         p.unison.chord = m == 6;
         p.unison.voices = m == 6 ? 6 : m + 1;
+    }
+    {
+        auto& c = p.unison.chordMemory;
+        c.size = std::isfinite (h.chordSize) ? static_cast<int> (std::round (clamp (h.chordSize, 0.0f, 6.0f))) : 0;
+        for (int i = 0; i < 6; ++i)
+            c.notes[(size_t) i] = std::isfinite (h.chordNotes[i])
+                                      ? static_cast<int> (std::round (clamp (h.chordNotes[i], 0.0f, 127.0f)))
+                                      : 60;
     }
     p.unison.keyMode = std::isfinite (h.keyMode) ? static_cast<int> (std::round (clamp (h.keyMode, 0.0f, 5.0f))) : 5;
     p.monoOutput = std::isfinite (h.stereoMono) && h.stereoMono >= 0.5f;

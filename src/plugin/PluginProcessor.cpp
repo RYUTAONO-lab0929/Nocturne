@@ -13,6 +13,7 @@ NocturneProcessor::NocturneProcessor()
     // Before prepareToPlay the rate is unknown: report the 2x latency (47),
     // which is right below 176.4 kHz; prepareToPlay sets the real one.
     setLatencySamples (dsp::NewtonLowpass::latencySamples());
+    chordTimer.startTimerHz (30);
 }
 
 void NocturneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
@@ -42,7 +43,10 @@ bool NocturneProcessor::isBusesLayoutSupported (const BusesLayout& layouts) cons
 void NocturneProcessor::handleMidi (const juce::MidiMessage& m) noexcept
 {
     if (m.isNoteOn())
+    {
+        chordCapture.noteOn (m.getNoteNumber()); // only while Chord Learn is on
         engine.noteOn (m.getNoteNumber(), m.getFloatVelocity());
+    }
     else if (m.isNoteOff())
         engine.noteOff (m.getNoteNumber());
     else if (m.isSustainPedalOn())
@@ -99,6 +103,9 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         }
     clock.beginBlock (transport, numSamples);
 
+    // Chord Learn (NOC-VOICE-002 part 2): on starts an empty capture, off
+    // publishes the keys pressed meanwhile for the message thread to store.
+    chordCapture.setLearning (snapshot.chordLearn());
     pitchBendSemis = pitchWheel * snapshot.pitchBendRange(); // the range may have changed
     engine.setParams (snapshot.read (pitchBendSemis));
     snapshot.applyEffects (effects); // chain setters run here, on the audio thread
@@ -175,6 +182,24 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         buffer.clear (ch, 0, numSamples);
 }
 
+bool NocturneProcessor::applyCapturedChord()
+{
+    dsp::Chord chord;
+    if (! chordCapture.take (chord))
+        return false;
+    auto store = [this] (const char* id, float v) {
+        auto* prm = apvts.getParameter (id);
+        prm->beginChangeGesture();
+        prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+        prm->endChangeGesture();
+    };
+    // Notes first, then the size, so the engine never sees the new size with old notes.
+    for (int i = 0; i < chord.size; ++i)
+        store (pid::chordNotes[i], (float) chord.notes[(size_t) i]);
+    store (pid::chordSize, (float) chord.size);
+    return true;
+}
+
 juce::AudioProcessorEditor* NocturneProcessor::createEditor()
 {
     // Every parameter on the Nocturne LookAndFeel (NOC-GUI-001); the concept
@@ -213,9 +238,11 @@ void NocturneProcessor::setStateInformation (const void* data, int sizeInBytes)
             continue; // not a number: keep the default
         entries.push_back ({ child->getStringAttribute ("id").toStdString(), text.getDoubleValue() });
     }
-    const auto loaded = state::fromEntries (version, entries, state::Strictness::lenient);
+    auto loaded = state::fromEntries (version, entries, state::Strictness::lenient);
     if (! loaded.ok)
         return; // version < 1: unusable, keep the current state
+    // Chord Learn is an action, not part of a sound: a session never reopens learning.
+    loaded.values[*state::indexOf (pid::chordLearn)] = 0.0f;
 
     juce::ValueTree tree (apvts.state.getType());
     for (std::size_t i = 0; i < state::kParamCount; ++i)

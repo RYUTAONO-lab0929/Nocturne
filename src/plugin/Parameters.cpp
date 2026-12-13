@@ -89,8 +89,11 @@ ParameterSnapshot::ParameterSnapshot (juce::AudioProcessorValueTreeState& s)
       glOn (raw (s, pid::glideOn)), glRate (raw (s, pid::glideRate)), glMode (raw (s, pid::glideMode)),
       pan (raw (s, pid::panSpread)), uniOn (raw (s, pid::unisonOn)), uniMode (raw (s, pid::unisonMode)),
       keyMode (raw (s, pid::keyMode)), stereoMono (raw (s, pid::stereoMono)),
-      velCurve (raw (s, pid::velCurve)), atCurve (raw (s, pid::atCurve))
+      velCurve (raw (s, pid::velCurve)), atCurve (raw (s, pid::atCurve)),
+      chordSize (raw (s, pid::chordSize)), learn (raw (s, pid::chordLearn))
 {
+    for (std::size_t i = 0; i < chordNotes.size(); ++i)
+        chordNotes[i] = raw (s, pid::chordNotes[i]);
 }
 
 dsp::SynthParams ParameterSnapshot::read (float pitchBendSemis) const noexcept
@@ -159,6 +162,10 @@ dsp::SynthParams ParameterSnapshot::read (float pitchBendSemis) const noexcept
     h.stereoMono = stereoMono->load();
     h.velCurve = velCurve->load();
     h.atCurve = atCurve->load();
+    h.chordSize = chordSize->load();
+    for (std::size_t i = 0; i < chordNotes.size(); ++i)
+        h.chordNotes[i] = chordNotes[i]->load();
+    h.chordLearn = on (learn);
     return hw::toSynthParams (h, pitchBendSemis);
 }
 
