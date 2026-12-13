@@ -18,12 +18,16 @@
 //   performance cores (QoS user-interactive): relative cost 3.3-4.5 (absolute ratio 0.30-0.33)
 //   efficiency cores (`taskpolicy -c background`): relative cost 5.8-6.1 (absolute 0.42-0.85)
 // Limit 9: 1.5x above the worst efficiency-core value seen, 2-2.7x above the
-// performance-core value. The best of 7 repetitions is checked, so one run hit by a
+// performance-core values. The best of 7 repetitions is checked, so one run hit by a
 // burst of contention (which slows the cache-heavy render more than the reference)
 // does not fail it. That is what was observed on one machine, not a proof: a host that
 // slows the render far more than the reference could still trip it. It fails when the
-// patch gets about 2x (P cores) to 1.5x (E cores) more expensive: a busy loop of 2000
-// float adds per sample read 10.0-10.4 (P) and 11.0 (E).
+// patch gets about 2.7x (P cores, 9 / 3.3) to 1.5x (E cores, 9 / 5.8) more expensive.
+// Data points: rendering every block twice (exactly 2x, reviewer's mutant) read 6.64 on
+// P cores (passes) and 11.33 on E cores (fails); a busy loop of 2000 float adds per
+// sample (about 3x) read 10.0-10.4 (P) and 11.0 (E), both failing.
+// CI prints this test's output on every run (ci.yml); collect ~10 CI values before
+// treating the limit as settled.
 //
 // Only enforced in optimised builds without sanitizers (NOCTURNE_PERF_GUARD_ENFORCE,
 // set by CMake); elsewhere it exits 77 at once, which ctest records as skipped.
@@ -36,13 +40,14 @@
 namespace
 {
 volatile double sink = 0.0;
+volatile double seed = 0.1; // read each call, so the compiler cannot hoist or fold the reference
 
 /** Fixed reference workload: a dependent chain of libm tanh / exp2 and FMAs, the
-    same kinds of operations that dominate the voice filter. About 200 us on the
-    dev M2's performance cores. Never change it without re-calibrating kLimit. */
+    same kinds of operations that dominate the voice filter. About 150-200 us on
+    the dev M2's performance cores (145 us at low load). Never change it without re-calibrating kLimit. */
 double referenceWork() noexcept
 {
-    double x = 0.1, y = 0.2;
+    double x = seed, y = 0.2;
     for (int i = 0; i < 4000; ++i)
     {
         x = std::tanh (x * 1.7 + 0.3 * y);

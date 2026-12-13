@@ -108,14 +108,16 @@ In Instruments use *Invert Call Tree* and *Hide System Libraries* off (libm's `t
 
 ## CPU guard (ctest)
 
-`perf.cpu_guard_48k_128_6voices` is a **floor against dropout-level regressions** (the patch
-getting about 2x more expensive), not a detector for 30–50 % regressions. Those need A/B runs
+`perf.cpu_guard_48k_128_6voices` is a **floor against dropout-level regressions**: it fails
+when the patch gets about 2.7x more expensive on performance cores (9 / 3.3) or about 1.5x on
+efficiency cores (9 / 5.8). An exact 2x regression passes on performance cores. It is not a
+detector for 30–50 % regressions. Those need A/B runs
 of `nocturne_bench` (mean / p50, same machine, back to back).
 
 What it does: it renders the `full` scenario (Normal quality, chorus + hall, distortion 0.6,
 flush-to-zero on) at 48 kHz / 128 for 1 s of audio. After every block it runs a fixed
-reference workload (a dependent chain of libm `tanh` / `exp2` and FMAs, about 200 µs on the
-M2's performance cores) on the same thread. Per repetition it computes the **relative cost** =
+reference workload (a dependent chain of libm `tanh` / `exp2` and FMAs, about 150–200 µs on
+the M2's performance cores, 145 µs at low load) on the same thread. Per repetition it computes the **relative cost** =
 render thread-CPU time / reference thread-CPU time. It repeats this 7 times and fails if the
 best relative cost is **9 or more**. The absolute real-time ratio is printed but not checked.
 
@@ -133,15 +135,20 @@ Calibration (dev M2, 2026-12-13, load average 25–120 from parallel builds of o
 |---|---|---|---|
 | performance (QoS user-interactive, default) | 3.3–4.5 | 0.30–0.33 | pass |
 | efficiency (`taskpolicy -c background`) | 5.8–6.1 | 0.42–0.85 | pass |
-| mutant, performance: +2000 float adds per sample | 10.0–10.4 | — | **fail** |
-| mutant, efficiency | 11.0 | — | **fail** |
+| mutant, performance: every block rendered twice (exactly 2x, reviewer) | 6.64 | — | pass |
+| mutant, efficiency: every block rendered twice | 11.33 | — | **fail** |
+| mutant, performance: +2000 float adds per sample (about 3x) | 10.0–10.4 | — | **fail** |
+| mutant, efficiency: +2000 float adds per sample | 11.0 | — | **fail** |
 
 The limit of 9 is 1.5x above the worst efficiency-core value seen and 2–2.7x above the
-performance-core value. The best of 7 drops a repetition hit by contention, which slows the
+performance-core values, so detection depends on the core: about 2.7x on performance cores,
+about 1.5x on efficiency cores. The busy-loop mutant shows detection at about 3x. The best of 7 drops a repetition hit by contention, which slows the
 cache-heavy render more than the register-only reference. This is what was observed on one
 machine under heavy load; it is not a proof. A host that slows the render much more than the
 reference could still trip it. If that happens on CI, read the printed relative costs before
-touching the limit. The 2026-12-13 mutation check used a temporary busy loop of 2000 float
+touching the limit. CI runs the guard binary directly after the test script, so its
+relative cost appears in every "DSP unit tests" log (step *CPU guard (relative cost)*).
+Collect about 10 CI values before treating the limit as settled. The 2026-12-13 mutation check used a temporary busy loop of 2000 float
 adds per sample in the rig's render path: ctest reported **Failed** on performance and
 efficiency cores, and it passed again once the loop was removed.
 
