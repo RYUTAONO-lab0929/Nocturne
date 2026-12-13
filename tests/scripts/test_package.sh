@@ -222,6 +222,20 @@ for o in "$RR" "$RR/scripts/.." "$WORK/repo-link"; do
 done
 ok 'cmp -s "$RR/LICENSE" "$ROOT/LICENSE" && cmp -s "$RR/THIRD_PARTY_NOTICES.md" "$ROOT/THIRD_PARTY_NOTICES.md" && [ ! -e "$RR/SHA256SUMS" ]' "repository LICENSE and notices untouched, nothing written"
 ok '(cd "$WORK" && "$RR/scripts/package.sh" --from "$FAKE" --out "$RR/dist" >"$WORK/out" 2>&1)' "the same copy packages into a subfolder"
+# The same folder spelled in another case (APFS is case-insensitive by default).
+if [ "$WORK/REPO" -ef "$RR" ]; then
+  ok '! (cd "$WORK" && "$RR/scripts/package.sh" --from "$FAKE" --out "$WORK/REPO" >"$WORK/out" 2>&1) && says "is the repository root"' "--out REPO (case variant of the repository root) refused"
+  ok 'cmp -s "$RR/LICENSE" "$ROOT/LICENSE" && cmp -s "$RR/THIRD_PARTY_NOTICES.md" "$ROOT/THIRD_PARTY_NOTICES.md"' "case variant: LICENSE and notices untouched"
+else
+  echo "note: case-sensitive volume, case-variant --out test skipped"
+fi
+# Relative --from/--out are taken from the caller's directory, not the repository root.
+mkdir -p "$WORK/caller"; cp -R "$FAKE" "$WORK/caller/fake-rel"
+ok '(cd "$WORK/caller" && "$RR/scripts/package.sh" --from fake-rel --out rel-out >"$WORK/out" 2>&1)' "relative --from/--out work from the caller's directory"
+ok '[ -f "$WORK/caller/rel-out/SHA256SUMS" ] && [ ! -e "$RR/rel-out" ]' "relative --out written under the caller's directory, not the repository"
+# A repository with no commits still gives a valid SBOM (commit recorded as unknown).
+GR="$WORK/repo-git"; cp -R "$RR" "$GR"; rm -rf "$GR/dist" "$GR/rel-out"; git -C "$GR" init -q
+ok '(cd "$WORK" && "$GR/scripts/package.sh" --from "$FAKE" --out "$GR/dist" >"$WORK/out" 2>&1) && plutil -convert xml1 -o /dev/null "$GR/dist/SBOM.spdx.json" && grep -q "Git commit | unknown" "$GR/dist/BUILD_REPORT.md"' "repository without commits: valid SBOM, commit unknown"
 
 echo "$checks checks, $fails failed"
 [ "$fails" -eq 0 ]

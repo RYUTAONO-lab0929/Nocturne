@@ -55,7 +55,9 @@ tests/scripts/test_package.sh [<artefacts>]                  # tests (fake bundl
 refused too), whose signature does not verify (it may have changed after the
 build), a font family in `assets/fonts/` that has font files (`.ttf`, `.otf`, `.ttc`,
 `.woff`, `.woff2`, any case) but no `OFL.txt`, font files loose in `assets/fonts/`, and
-an `--out` that resolves to the repository root (its `LICENSE` would be replaced).
+an `--out` that is the repository root folder (its `LICENSE` would be replaced; compared
+with `-ef`, so a path spelled in another case on a case-insensitive volume is caught too).
+Relative `--from`/`--out` paths are taken from the directory the script is run in.
 `--resign-adhoc` ad-hoc signs such a bundle in a staging copy instead;
 `release.yml` never passes it. It finishes by running `verify_package.sh` on its own output.
 

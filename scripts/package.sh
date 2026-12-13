@@ -15,6 +15,7 @@
 #                     every zip as licenses/fonts/<Family>/OFL.txt. Font files without an
 #                     OFL.txt in their family folder are refused.
 #   SHA256SUMS        checksums of every file above (all top-level: the release assets)
+# Relative --from/--out paths are taken from the directory you run the script in.
 # --out must not be the repository root (LICENSE there would be overwritten).
 # Every bundle must be an arm64-only binary whose signature verifies (the build signs
 # ad-hoc). A bundle that does not verify is refused, since it may have changed after
@@ -22,17 +23,19 @@
 # source is not changed). Nothing is Developer ID signed and nothing is notarized.
 # The result is checked with scripts/verify_package.sh before the script succeeds.
 source "$(dirname "$0")/lib.sh"
+caller="$PWD"
+abspath() { case "$1" in /*) printf '%s\n' "$1" ;; *) printf '%s\n' "$caller/$1" ;; esac; }
 cd "$NOCTURNE_ROOT"
 
-src=""; out="build/dist"; resign=0
+src=""; out="$NOCTURNE_ROOT/build/dist"; resign=0
 version="$(sed -n 's/^project(Nocturne VERSION \([0-9][0-9.]*\).*/\1/p' CMakeLists.txt)"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --from)    [ $# -ge 2 ] || die "--from needs a directory"; src="$2"; shift 2 ;;
-    --out)     [ $# -ge 2 ] || die "--out needs a directory"; out="$2"; shift 2 ;;
+    --from)    [ $# -ge 2 ] || die "--from needs a directory"; src="$(abspath "$2")"; shift 2 ;;
+    --out)     [ $# -ge 2 ] || die "--out needs a directory"; out="$(abspath "$2")"; shift 2 ;;
     --version) [ $# -ge 2 ] || die "--version needs a value"; version="$2"; shift 2 ;;
     --resign-adhoc) resign=1; shift ;;
-    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) die "unknown option '$1' (see --help)" ;;
   esac
 done
@@ -87,7 +90,9 @@ done
 # 2. Stage. Only the files this script writes are replaced in the output folder.
 mkdir -p "$out" || die "cannot create $out"
 out="$(cd "$out" && pwd -P)"
-[ "$out" != "$(cd "$NOCTURNE_ROOT" && pwd -P)" ] \
+# -ef compares the folders themselves (a path spelled in another case is the same
+# folder on a case-insensitive volume).
+[ ! "$out" -ef "$NOCTURNE_ROOT" ] \
   || die "--out is the repository root; its LICENSE and THIRD_PARTY_NOTICES.md would be replaced. Use e.g. build/dist"
 work="$(mktemp -d "${TMPDIR:-/tmp}/nocturne-package.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
@@ -173,7 +178,7 @@ cp LICENSE THIRD_PARTY_NOTICES.md "$out/"
 for fam in ${fams[@]+"${fams[@]}"}; do cp "$fonts_dir/$fam/OFL.txt" "$out/OFL-$fam.txt"; done
 
 # 3. Provenance.
-commit="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
+commit="$(git rev-parse --verify -q HEAD 2>/dev/null || echo unknown)"
 dirty="unknown"
 if [ "$commit" != unknown ]; then
   if [ -z "$(git status --porcelain --untracked-files=no 2>/dev/null)" ]; then dirty=no; else dirty=yes; fi
