@@ -52,11 +52,11 @@ struct StealRun
 };
 
 // Six held notes; at 0.5 s a seventh steals the oldest (48) at `velocity`.
-StealRun stealRun (int newNote, float velocity, int block = 480)
+StealRun stealRun (int newNote, float velocity, int block = 480, const SynthParams& params = patch())
 {
     SynthEngine e;
     e.prepare (kSr, 512);
-    e.setParams (patch());
+    e.setParams (params);
     for (int n = 0; n < 6; ++n)
         e.noteOn (48 + 2 * n, 1.0f);
     const int total = 48000, stealAt = 24000;
@@ -278,4 +278,119 @@ TEST_CASE ("Steal fade: the old note only gets quieter during the fade", "[steal
             ++checked;
         }
     CHECK (checked > 20);
+}
+
+TEST_CASE ("Steal fade: the chunked render paths (LFO, Pan Spread) are click-free and block-size independent", "[steal]")
+{
+    auto lfoPatch = patch();
+    lfoPatch.lfo.initialAmount = 0.2f; // LFO on: the voices render in 64-sample chunks
+    lfoPatch.lfo.rateHz = 3.0f;
+    lfoPatch.lfo.toFreq1 = true;
+    auto panPatch = patch();
+    panPatch.panSpread = 1.0f; // stereo: each voice into its own chunk
+    for (const auto* p : { &lfoPatch, &panPatch })
+    {
+        const auto ref = stealRun (72, 0.1f, 480, *p);
+        CAPTURE (ref.before, ref.atSteal);
+        REQUIRE (ref.before < -75.0);
+        CHECK (ref.atSteal < -60.0);
+        for (const int block : { 1, 37, 512 })
+        {
+            CAPTURE (block);
+            const auto run = stealRun (72, 0.1f, block, *p);
+            double diff = 0.0;
+            for (size_t i = 0; i < ref.l.size(); ++i)
+                diff = std::max (diff, (double) std::abs (run.l[i] - ref.l[i]));
+            CHECK (diff < 1.0e-6);
+        }
+    }
+}
+
+TEST_CASE ("Steal fade: a voice whose old note ends during the fade stays taken", "[steal]")
+{
+    // Five keys held, a sixth releasing near its end. Note 72 steals the
+    // releasing voice; its old note runs out during the fade; note 74 then
+    // arrives before the fade ends. The fading voice must not look free:
+    // 74 takes another voice (the oldest held), and 72 still sounds.
+    for (const bool pan : { false, true })
+    {
+        CAPTURE (pan);
+        auto p = patch();
+        p.ampEnv.release = 0.002f;
+        p.panSpread = pan ? 1.0f : 0.0f;
+        SynthEngine e;
+        e.prepare (kSr, 512);
+        e.setParams (p);
+        std::vector<float> l (480), r (480);
+        for (int n = 0; n < 6; ++n)
+            e.noteOn (48 + 2 * n, 1.0f);
+        e.render (l.data(), r.data(), 480);
+        e.noteOff (58); // the sixth note releases
+        int rel = -1;
+        for (int v = 0; v < SynthEngine::kNumVoices; ++v)
+            if (e.getVoice (v).getNote() == 58)
+                rel = v;
+        REQUIRE (rel >= 0);
+        while (e.getVoice (rel).getAmpLevel() > 2.0e-4f)
+            e.render (l.data(), r.data(), 1);
+        e.noteOn (72, 1.0f); // steals the releasing voice
+        REQUIRE (e.getVoice (rel).isStealFading());
+        // Render in 16-sample blocks until the old note has run out (amp
+        // envelope and filter tail); the fade (144 samples) is still running.
+        while (e.getVoice (rel).isStealFading() && e.getVoice (rel).sounding())
+            e.render (l.data(), r.data(), 16);
+        REQUIRE (e.getVoice (rel).isStealFading());
+        e.noteOn (74, 1.0f);
+        int with72 = 0, with74 = 0;
+        for (int v = 0; v < SynthEngine::kNumVoices; ++v)
+        {
+            with72 += e.getVoice (v).isGateOn() && e.getVoice (v).getNote() == 72 ? 1 : 0;
+            with74 += e.getVoice (v).isGateOn() && e.getVoice (v).getNote() == 74 ? 1 : 0;
+        }
+        CHECK (with72 == 1);
+        CHECK (with74 == 1);
+        CHECK (e.activeVoiceCount() == 6);
+        e.render (l.data(), r.data(), 480);
+        CHECK (e.getVoice (rel).getNote() == 72);
+        CHECK (e.getVoice (rel).getAmpLevel() > 0.5f); // 72 really started
+    }
+}
+
+TEST_CASE ("Steal fade: a start during the fade does not cut the fade short", "[steal]")
+{
+    // A plain start (unison, key modes) arriving within the fade replaces the
+    // pending note; the old note still fades to silence before anything starts.
+    const auto p = patch();
+    Voice v, twin;
+    v.prepare (kSr, 0x1234u);
+    twin.prepare (kSr, 0x1234u);
+    std::vector<float> y (9600, 0.0f), t (9600, 0.0f);
+    v.start (45, 1.0f, 1);
+    twin.start (45, 1.0f, 1);
+    v.render (p, y.data(), 9600);
+    twin.render (p, t.data(), 9600);
+    std::fill (y.begin(), y.end(), 0.0f);
+    std::fill (t.begin(), t.end(), 0.0f);
+    v.start (52, 1.0f, 2, false, {}, true, true);
+    v.render (p, y.data(), 48);
+    twin.render (p, t.data(), 48);
+    v.start (55, 1.0f, 3); // plain start mid-fade
+    CHECK (v.isStealFading());
+    CHECK (v.getNote() == 55);
+    const int fade = (int) std::lround (Voice::kStealFadeSeconds * kSr);
+    v.render (p, y.data() + 48, 9600 - 48);
+    twin.render (p, t.data() + 48, 9600 - 48);
+    double peakT = 0.0;
+    for (float s : t)
+        peakT = std::max (peakT, (double) std::abs (s));
+    double prev = 1.0 + 1e-3;
+    for (int i = 0; i < fade; ++i) // still the old note times a falling gain
+        if (std::abs (t[(size_t) i]) > 0.2 * peakT)
+        {
+            const double g = (double) y[(size_t) i] / t[(size_t) i];
+            CHECK (g <= prev + 1e-3);
+            prev = g;
+        }
+    CHECK_FALSE (v.isStealFading());
+    CHECK (v.getNote() == 55);
 }

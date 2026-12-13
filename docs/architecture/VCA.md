@@ -40,15 +40,15 @@ A session saved before these IDs existed therefore loads unchanged. The tests ch
 
 ## Steal fade (NOC-VOICE-004, #34)
 
-Snapping the velocity is what made a polyphonic steal click: on a dark patch, a sounding voice stolen at velocity 0.1 after velocity 1 measured about −41 dB re the signal peak on a 6 kHz, 4th-order high-pass detector. A pitch change alone did not click (about −85 dB).
+Snapping the velocity is what made a polyphonic steal click: on a dark patch, a sounding voice stolen at velocity 0.1 after velocity 1 gave, in simulation, about −41 dB re the signal peak on a 6 kHz, 4th-order high-pass detector. A pitch change alone did not click (about −85 dB).
 
 When the engine gives a sounding voice to a different note (allocation steps 3 and 4: the oldest released voice, then the oldest held voice), the voice works in two steps:
 1. **Fade out.** The old note fades out over 3 ms (raised cosine), keeping its pitch and key tracking. The fade is applied to the VCA gain before its latency delay, so it stays aligned with the audio.
 2. **Start the new note.** When the fade ends, the new note starts with its amp envelope from zero and its velocity applied at that moment.
 
-The voice reports the new note and gate during the fade, so a note-off sent within the fade releases the new note right after it starts. The fade splits a block where it ends, so the result does not depend on the block size.
+The voice reports the new note, gate and active state during the fade (so the allocator never takes it as free), a start that arrives during the fade replaces the pending one without cutting the fade short, and a note-off sent within the fade releases the new note right after it starts. The fade splits a block where it ends, so the result does not depend on the block size.
 
-Measured on the same detector after the change: −82 dB for the velocity steal, about −73 dB for steals with a pitch change (the new note's attack), under the −60 dB acceptance.
+Simulated (unit tests, not a hardware measurement) on the same detector after the change: −82 dB for the velocity steal, about −73 dB for steals with a pitch change (the new note's attack), under the −60 dB acceptance.
 
 What does not fade:
 - a same-note retrigger;

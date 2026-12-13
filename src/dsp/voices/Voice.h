@@ -142,7 +142,9 @@ public:
         // audio); the new note then starts from silence, its amp envelope from
         // zero and its velocity applied at that moment. The voice reports the
         // new note and gate at once, so the engine's note-off finds it.
-        if (steal && retrigger && isActive() && (note != midiNote || stealPending))
+        // Any start during a fade replaces the pending one: the fade always
+        // finishes, so the old note never jumps back to full gain.
+        if (stealPending || (steal && retrigger && sounding() && note != midiNote))
         {
             if (! stealPending)
             {
@@ -156,13 +158,6 @@ public:
             gate = true;
             startedAt = timestamp;
             return;
-        }
-        if (stealPending) // a plain start replaces a pending one: take the pitch being heard
-        {
-            stealPending = false;
-            pendingRelease = false;
-            fadeLeft = 0;
-            note = fadeNote;
         }
         startNow (midiNote, vel, timestamp, glide, g, retrigger);
     }
@@ -225,7 +220,7 @@ public:
 
     /** Active while the amp envelope runs and for the LPF latency after it
         ends: the delayed VCA gain still holds the end of the release. */
-    bool isActive() const noexcept { return ampEnv.isActive() || tailSamples > 0; }
+    bool isActive() const noexcept { return stealPending || sounding(); }
     bool isGateOn() const noexcept { return gate; }
     int getNote() const noexcept { return note; }
     uint64_t getStartTime() const noexcept { return startedAt; }
@@ -237,7 +232,7 @@ public:
     /** Adds this voice's output into out[0..n). */
     void render (const SynthParams& p, float* out, int n, const LfoBlock& lfo = {}) noexcept
     {
-        if (stealPending && (fadeLeft == 0 || ! isActive()))
+        if (stealPending && (fadeLeft == 0 || ! sounding()))
             commitSteal();
         if (stealPending && fadeLeft < n)
         {
@@ -256,6 +251,8 @@ public:
 
     /** True while a stolen voice fades its old note out (tests and metering). */
     bool isStealFading() const noexcept { return stealPending; }
+    /** The old note's audio is still running (amp envelope or the filter-delay tail). */
+    bool sounding() const noexcept { return ampEnv.isActive() || tailSamples > 0; }
 
 private:
     void commitSteal() noexcept
