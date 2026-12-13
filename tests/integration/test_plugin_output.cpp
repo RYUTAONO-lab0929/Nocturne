@@ -186,6 +186,30 @@ TEST_CASE ("Plug-in Pan Spread places voices in the stereo output; one channel s
         REQUIRE (m.getSample (0, i) == c.getSample (0, i));
 }
 
+namespace
+{
+/** Frequency of channel 0 from upward zero crossings after the first 0.2 s. */
+double zeroCrossingHz (const juce::AudioBuffer<float>& out)
+{
+    double first = -1.0, last = -1.0;
+    int count = 0;
+    for (int i = 9601; i < out.getNumSamples(); ++i)
+    {
+        const float a = out.getSample (0, i - 1), b = out.getSample (0, i);
+        if (a < 0.0f && b >= 0.0f)
+        {
+            const double t = (double) (i - 1) + a / (double) (a - b);
+            if (first < 0.0)
+                first = t;
+            else
+                ++count;
+            last = t;
+        }
+    }
+    return count > 10 ? 48000.0 * count / (last - first) : 0.0;
+}
+} // namespace
+
 TEST_CASE ("Plug-in Unison: a 1-voice unison plays only the newest key of a chord", "[plugin][output][unison]")
 {
     // NOC-VOICE-002: the processor's MIDI reaches the engine's unison stack.
@@ -215,4 +239,19 @@ TEST_CASE ("Plug-in Unison: a 1-voice unison plays only the newest key of a chor
     const double hz = 48000.0 * count / (last - first);
     CAPTURE (hz);
     CHECK (std::abs (hz - 329.63) < 1.0);
+}
+
+TEST_CASE ("Plug-in Key Mode: Low plays the lowest held key in unison", "[plugin][output][keymode]")
+{
+    // NOC-VOICE-004: 57 (220 Hz) then 64 in one block; Last Retrig (the
+    // default) would play 64, Low plays 57.
+    JuceSession session;
+    NocturneProcessor p;
+    setParam (p, pid::masterVolume, 0.3f);
+    setParam (p, pid::unisonOn, 1.0f);
+    setParam (p, pid::unisonMode, 0.0f); // 1 voice
+    setParam (p, pid::keyMode, 0.0f);    // Low
+    const double hz = zeroCrossingHz (renderHeld (p, 1, { 57, 64 }, 1));
+    CAPTURE (hz);
+    CHECK (std::abs (hz - 220.0) < 1.0);
 }

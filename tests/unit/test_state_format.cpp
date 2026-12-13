@@ -47,7 +47,7 @@ TEST_CASE ("Schema: unique well-formed IDs, sane ranges, defaults from HardwareV
             for (int c = 0; c <= (int) p.max; ++c)
                 CHECK (p.choices[c] != nullptr);
     }
-    CHECK (kParamCount == 82); // 48 original, + lfo_sync, + 11 effects IDs, + 3 VCA-001 IDs, + osc_quality, + 3 HPF IDs, + distortion, + 8 MOD-EXP IDs, + 3 glide IDs, + pan_spread, + 2 unison IDs (all appended)
+    CHECK (kParamCount == 83); // 48 original, + lfo_sync, + 11 effects IDs, + 3 VCA-001 IDs, + osc_quality, + 3 HPF IDs, + distortion, + 8 MOD-EXP IDs, + 3 glide IDs, + pan_spread, + 2 unison IDs, + key_mode (all appended)
     CHECK (std::string (kParams[48].id) == "lfo_sync"); // earlier IDs keep their positions
     CHECK (std::string (kParams[49].id) == "fx_on");
     CHECK (std::string (kParams[59].id) == "fx_b_sync");
@@ -72,7 +72,10 @@ TEST_CASE ("Schema: unique well-formed IDs, sane ranges, defaults from HardwareV
     CHECK (std::string (kParams[79].id) == "pan_spread");
     CHECK (std::string (kParams[80].id) == "unison_on");
     CHECK (std::string (kParams[81].id) == "unison_mode");
-    CHECK (std::string (kParams[kParamCount - 1].id) == "unison_mode"); // new IDs only at the end
+    CHECK (std::string (kParams[82].id) == "key_mode");
+    CHECK (std::string (kParams[kParamCount - 1].id) == "key_mode"); // new IDs only at the end
+    CHECK (defaultValue (*indexOf (pid::keyMode)) == 5.0f); // Last Retrig: unison as before
+    CHECK (kParams[*indexOf (pid::keyMode)].max == 5.0f);
     CHECK (defaultValue (*indexOf (pid::unisonOn)) == 0.0f); // off: old states keep their sound
     CHECK (defaultValue (*indexOf (pid::unisonMode)) == 5.0f); // 6 voices
     CHECK (kParams[*indexOf (pid::unisonMode)].max == 6.0f);

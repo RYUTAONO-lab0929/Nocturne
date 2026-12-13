@@ -72,6 +72,12 @@ struct SynthParams
         bool on = false;
         int voices = 6;     // 1..6
         bool chord = false; // Chord mode selected: chord memory not implemented yet (plays as 6 voices)
+        // Key mode, NOC-VOICE-004 (OM p.52, p.59): 0 LO, 1 LOr, 2 Hi, 3 Hir,
+        // 4 LAS, 5 LAr. Low / high / last note priority; "r" retriggers the
+        // envelopes when the sounding note changes, the others play legato.
+        int keyMode = 5;
+        int priority() const noexcept { return keyMode / 2; } // 0 low, 1 high, 2 last
+        bool retrigger() const noexcept { return keyMode % 2 != 0; }
     } unison;
     // Pan Spread, NOC-STEREO-001 (OM p.59): 0..1, voices alternate left and right.
     float panSpread = 0.0f;

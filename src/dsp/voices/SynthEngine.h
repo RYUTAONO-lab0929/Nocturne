@@ -45,6 +45,7 @@ public:
         panSide.fill (false);
         nextPanSide = false;
         heldCount = 0;
+        unisonNote = -1;
         unisonState = -1;
     }
 
@@ -91,8 +92,20 @@ public:
             lfo.reset();
         if (params.unison.on)
         {
+            // Key modes (OM p.52): the first key starts the stack; a key added
+            // while others are held moves it only if it becomes the priority
+            // note, legato or retriggered per the mode. INFERRED (U-UNI-1): a
+            // key that does not change the sounding note retriggers nothing,
+            // except the sounding key pressed again (a repeated note-on),
+            // which the r modes retrigger.
+            const bool keysHeld = heldCount > 0;
             pushHeld (note, velocity);
-            startUnison (note, velocity, anyHeld);
+            const int target = priorityIndex();
+            const bool repeat = keysHeld && note == unisonNote && held[(size_t) target].note == note;
+            if (! keysHeld || held[(size_t) target].note != unisonNote
+                || (repeat && params.unison.retrigger()))
+                startUnison (held[(size_t) target].note, held[(size_t) target].velocity, anyHeld,
+                             ! keysHeld || params.unison.retrigger());
             return;
         }
         const int v = pickVoice (note);
@@ -117,19 +130,22 @@ public:
     {
         if (params.unison.on)
         {
-            // Unison (last-note priority, INFERRED until the key modes, #34):
-            // releasing the newest key returns to the newest key still held,
-            // and the last key up releases the stack (or leaves it to the pedal).
-            const bool wasTop = heldCount > 0 && held[(size_t) heldCount - 1].note == note;
+            // Unison: releasing a key moves the stack to the priority note of
+            // the keys still held, if that changed (legato or retriggered per
+            // the key mode); the last key up releases the stack (or leaves it
+            // to the pedal).
+            const int before = heldCount;
             removeHeld (note);
-            if (! wasTop)
-                return;
+            if (heldCount == before)
+                return; // not a held key
             if (heldCount > 0)
             {
-                const auto& h = held[(size_t) heldCount - 1];
-                startUnison (h.note, h.velocity, true);
+                const auto& h = held[(size_t) priorityIndex()];
+                if (h.note != unisonNote)
+                    startUnison (h.note, h.velocity, true, params.unison.retrigger());
                 return;
             }
+            unisonNote = -1;
             for (int v = 0; v < kNumVoices; ++v)
             {
                 auto& voice = voices[(size_t) v];
@@ -191,6 +207,7 @@ public:
     void allNotesOff() noexcept
     {
         heldCount = 0;
+        unisonNote = -1;
         sustained.fill (false);
         for (auto& v : voices)
             if (v.isGateOn())
@@ -200,6 +217,7 @@ public:
     void allSoundOff() noexcept
     {
         heldCount = 0;
+        unisonNote = -1;
         sustained.fill (false);
         for (auto& v : voices)
             v.reset();
@@ -370,13 +388,15 @@ public:
 private:
     /** Unison: voices 0..n-1 all start the note (n = the Unison voice count,
         OM p.50-53). Each voice keeps its own Slop drift, which detunes the
-        stack. Envelopes restart on every new note (retrigger, INFERRED until
-        the key modes, #34); `legato` tells the auto glide modes a key was held.
+        stack. retrigger restarts the envelopes; otherwise voices whose gate is
+        on only change pitch (legato key modes, #34). `legato` tells the auto
+        glide modes a key was held.
         Pan Spread: voice v sits on side v % 2 (even left, odd right), so the
         stack is spread evenly whatever the voices played before (INFERRED,
         U-OUT-1, U-UNI-1). */
-    void startUnison (int note, float velocity, bool legato) noexcept
+    void startUnison (int note, float velocity, bool legato, bool retrigger) noexcept
     {
+        unisonNote = note;
         const int n = std::clamp (params.unison.voices, 1, kNumVoices);
         const auto& g = params.glide;
         const bool glide = g.on && (! g.legatoOnly() || legato);
@@ -385,17 +405,36 @@ private:
         {
             sustained[(size_t) v] = false;
             panSide[(size_t) v] = (v % 2) != 0;
-            voices[(size_t) v].start (note, velocity, clock, glide, g);
+            voices[(size_t) v].start (note, velocity, clock, glide, g, retrigger);
         }
     }
 
-    // Keys held down in unison, oldest first. A full stack drops its oldest key.
+    /** Index in `held` of the key the stack plays: lowest, highest or newest
+        held key, per the key mode (heldCount > 0). */
+    int priorityIndex() const noexcept
+    {
+        const int prio = params.unison.priority();
+        if (prio == 2)
+            return heldCount - 1;
+        int best = 0;
+        for (int i = 1; i < heldCount; ++i)
+            if (prio == 0 ? held[(size_t) i].note < held[(size_t) best].note
+                          : held[(size_t) i].note > held[(size_t) best].note)
+                best = i;
+        return best;
+    }
+
+    // Keys held down in unison, oldest first. A full stack drops its oldest
+    // key that is not sounding (in LO / Hi the oldest key may be the one heard).
     void pushHeld (int note, float velocity) noexcept
     {
         removeHeld (note);
         if (heldCount == kMaxHeld)
         {
-            for (int i = 1; i < kMaxHeld; ++i)
+            int drop = 0;
+            while (drop < kMaxHeld - 1 && held[(size_t) drop].note == unisonNote)
+                ++drop;
+            for (int i = drop + 1; i < kMaxHeld; ++i)
                 held[(size_t) i - 1] = held[(size_t) i];
             --heldCount;
         }
@@ -487,6 +526,7 @@ private:
     static constexpr int kMaxHeld = 16;
     std::array<HeldKey, kMaxHeld> held {};
     int heldCount = 0;
+    int unisonNote = -1; // the note the unison stack plays, -1 when released
     int unisonState = -1; // 0 = off, else voice count; -1 before the first setParams
 };
 } // namespace nocturne::dsp

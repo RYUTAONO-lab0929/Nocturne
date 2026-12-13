@@ -30,6 +30,7 @@ Plug-in parameters use the **Prophet-6 program value ranges** (DOCUMENTED, OM p.
 | glide_mode | glide_mode | 0–3 | 0 | FR, FRA, FT, FTA | modes DOCUMENTED (OM p.49-50); "auto" = glide only while another key is held (a sustained note counts, INFERRED); index order INFERRED |
 | unison_on | unison_on | 0–1 | 0 | toggle | NOC-VOICE-002 |
 | unison_mode | unison_mode | 0–6 | 5 | 0–5 → 1–6 voices, 6 → Chord (plays as 6 voices until chord memory) | index meaning INFERRED (U-MIDI-1, U-UNI-1); NOC-VOICE-002 |
+| key_mode | key_mode | 0–5 | 5 | 0 LO, 1 LOr, 2 Hi, 3 Hir, 4 LAS, 5 LAr | unison only; priority = index / 2 (low, high, last), retrigger = odd index; order INFERRED (U-MIDI-1); NOC-VOICE-004 |
 | pan_spread | pan_spread | 0–127 | 0 | width w = v/127 | notes alternate left/right; far channel × (1 − w), near × 1; 0 = centred mono sum (bit-exact); law and linearity INFERRED (U-OUT-1); NOC-STEREO-001 |
 | distortion | distortion | 0–127 | 0 | amount = v/127; drive g = 5 · amount | curve tanh(g x)/tanh(g); 0 = bit-exact bypass; range and curve INFERRED (U-DIST-1); NOC-DSP-DIST-001, `docs/architecture/DISTORTION.md` |
 | hpf_velocity | hpf_velocity | 0/1 | 0 (off) | HPF env amount × velocity when on | as LPF Velocity (curve INFERRED), docs/architecture/VCA.md |

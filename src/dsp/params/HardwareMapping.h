@@ -141,6 +141,9 @@ struct HardwareValues
     // 6 = Chord (index meaning INFERRED, U-MIDI-1); default all six voices.
     bool unisonOn = false;
     float unisonMode = 5.0f;
+    // NOC-VOICE-004 (OM p.52, p.59): Key Mode 0-5 = LO, LOr, Hi, Hir, LAS, LAr
+    // (index order INFERRED, U-MIDI-1); default LAr.
+    float keyMode = 5.0f;
 };
 
 /** Glide Rate 0-127 -> seconds (INFERRED, U-GLD-1): 0 = instant, otherwise
@@ -252,6 +255,7 @@ inline SynthParams toSynthParams (const HardwareValues& h, float pitchBendSemis 
         p.unison.chord = m == 6;
         p.unison.voices = m == 6 ? 6 : m + 1;
     }
+    p.unison.keyMode = std::isfinite (h.keyMode) ? static_cast<int> (std::round (clamp (h.keyMode, 0.0f, 5.0f))) : 5;
     p.pitchBendSemis = pitchBendSemis;
     return p;
 }
