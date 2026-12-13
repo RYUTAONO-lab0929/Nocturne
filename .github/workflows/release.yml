@@ -90,5 +90,9 @@ jobs:
             echo
             echo "Release notes: to be written by the owner before publishing."
           } > notes.md
+          # Upload exactly the files SHA256SUMS lists (flat, unique names) plus SHA256SUMS,
+          # so `shasum -a 256 -c SHA256SUMS` works on the downloaded assets.
+          files=(dist/SHA256SUMS)
+          while read -r _ name; do files+=("dist/${name#\*}"); done < dist/SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-            --title "Nocturne $GITHUB_REF_NAME" --notes-file notes.md dist/*
+            --title "Nocturne $GITHUB_REF_NAME" --notes-file notes.md "${files[@]}"

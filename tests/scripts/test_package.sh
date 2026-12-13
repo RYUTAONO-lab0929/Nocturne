@@ -15,7 +15,15 @@ source "$ROOT/tests/scripts/fake_bundles.sh"   # make_bundle, make_artefacts
 pkg()    { "$ROOT/scripts/package.sh" --from "$1" --out "$2" >"$WORK/out" 2>&1; }
 verify() { "$ROOT/scripts/verify_package.sh" "$@" >"$WORK/out" 2>&1; }
 says()   { grep -q "$1" "$WORK/out"; }
-resum()  { (cd "$1" && shasum -a 256 Nocturne-macOS-arm64-{VST3,AU,Standalone}.zip BUILD_REPORT.md SBOM.spdx.json LICENSE THIRD_PARTY_NOTICES.md $(find licenses -name OFL.txt 2>/dev/null | sort) > SHA256SUMS); }
+# The release uploads the files SHA256SUMS lists, flat (release.yml). Copy them the same
+# way into a fresh folder and run the user's checksum command there.
+flat_download() { # dist
+  local R="$WORK/download" n; rm -rf "$R"; mkdir -p "$R"
+  cp "$1/SHA256SUMS" "$R/" || return 1
+  while read -r _ n; do cp "$1/${n#\*}" "$R/${n#\*}" || return 1; done < "$1/SHA256SUMS"
+  (cd "$R" && shasum -a 256 -c SHA256SUMS >/dev/null 2>&1)
+}
+resum()  { (cd "$1" && shasum -a 256 Nocturne-macOS-arm64-{VST3,AU,Standalone}.zip BUILD_REPORT.md SBOM.spdx.json LICENSE THIRD_PARTY_NOTICES.md $(ls OFL-*.txt 2>/dev/null) > SHA256SUMS); }
 VER="$(sed -n 's/^project(Nocturne VERSION \([0-9][0-9.]*\).*/\1/p' "$ROOT/CMakeLists.txt")"
 # Rebuild one zip from a folder that is laid out like the real one: tamper with $T, then call rezip.
 unpack() { # dist format -> sets T to the extracted top folder
@@ -37,7 +45,10 @@ cp "$WORK/out" "$WORK/package.log"
 ok 'says "Package verified"' "package runs the verifier on its own output"
 for f in VST3 AU Standalone; do ok '[ -f "$D/Nocturne-macOS-arm64-$f.zip" ]' "$f zip written"; done
 ok '(cd "$D" && shasum -a 256 -c SHA256SUMS >/dev/null)' "SHA256SUMS matches"
-ok '[ "$(wc -l < "$D/SHA256SUMS" | tr -d " ")" = 7 ]' "SHA256SUMS covers 3 zips + 4 documents"
+# 3 zips + 4 documents + one OFL-<Family>.txt per font family in this checkout.
+NFONTS="$(find "$ROOT/assets/fonts" -mindepth 2 -maxdepth 2 -name OFL.txt 2>/dev/null | wc -l | tr -d " ")"
+ok '[ "$(wc -l < "$D/SHA256SUMS" | tr -d " ")" = $((7 + NFONTS)) ]' "SHA256SUMS covers 3 zips + 4 documents + $NFONTS font licence(s)"
+ok 'flat_download "$D"' "flat release download passes shasum -c SHA256SUMS"
 ok 'verify "$D"' "verify_package passes on a fresh package"
 ok '[ "$(grep -c "bundle version $VER matches $VER" "$WORK/out")" = 3 ]' "bundle version checked for all 3 bundles"
 ok '! says FAIL' "no failed checks reported"
@@ -45,11 +56,15 @@ ok 'grep -q "lipo -archs.: arm64" "$D/BUILD_REPORT.md"' "build report records li
 ok '[ "$(grep -c "Signature=adhoc" "$D/BUILD_REPORT.md")" = 3 ]' "build report records 3 ad-hoc signatures"
 ok 'grep -q "Not notarized" "$D/BUILD_REPORT.md" && ! grep -qi "developer id signed\|is notarized" "$D/BUILD_REPORT.md"' "build report makes no signing claims beyond ad-hoc"
 ok '[ "$(plutil -extract packages.1.name raw -o - "$D/SBOM.spdx.json")" = JUCE ]' "SBOM lists JUCE"
+ok '[ "$(plutil -extract packages.0.licenseDeclared raw -o - "$D/SBOM.spdx.json")" = AGPL-3.0-only ]' "SBOM: Nocturne is AGPL-3.0-only"
+ok '[ "$(plutil -extract packages.1.licenseDeclared raw -o - "$D/SBOM.spdx.json")" = "AGPL-3.0-only OR LicenseRef-JUCE-Commercial" ] && [ "$(plutil -extract packages.1.licenseConcluded raw -o - "$D/SBOM.spdx.json")" = AGPL-3.0-only ]' "SBOM: JUCE declared AGPL-3.0-only OR commercial, concluded AGPL-3.0-only"
 ok '[ "$(plutil -extract packages.3.checksums.0.checksumValue raw -o - "$D/SBOM.spdx.json")" = "$(shasum -a 256 "$D/Nocturne-macOS-arm64-VST3.zip" | cut -d" " -f1)" ]' "SBOM archive checksum matches the VST3 zip"
 unpack "$D" AU
 ok '[ -f "$T/README.txt" ] && grep -q "NOT notarized" "$T/README.txt" && grep -q "ad-hoc signed only" "$T/README.txt"' "zip README states ad-hoc / not notarized"
 ok 'cmp -s "$ROOT/LICENSE" "$T/LICENSE"' "zip carries the AGPL LICENSE"
 ok 'grep -q "^Requirements: macOS 12.0 or newer" "$T/README.txt"' "README states the CMake deployment target (macOS 12.0)"
+ok 'grep -qxF "  xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/Nocturne.component" "$T/README.txt"' "README removes quarantine from the one AU bundle"
+ok '[ "$(grep -c xattr "$T/README.txt")" = 1 ] && ! grep -Eqi "spctl|master-disable" "$T/README.txt"' "README has no other xattr and never mentions spctl/master-disable"
 
 # 2. Repackaging into the same folder is clean and other files there are kept.
 echo keep > "$D/unrelated.txt"
@@ -125,6 +140,14 @@ fresh "$V"; unpack "$V" AU; mv "$T" "$WORK/x/Nocturne-0.0.0-macOS-arm64-AU"; T="
 ok '! verify "$V" && says "FAIL: AU: archive holds only"' "archive for another version detected"
 fresh "$V"; echo '{ "spdxVersion": ' > "$V/SBOM.spdx.json"; resum "$V"
 ok '! verify "$V" && says "FAIL: SBOM is valid JSON"' "broken SBOM JSON detected"
+fresh "$V"; unpack "$V" VST3; echo "extra clause" >> "$T/LICENSE"; rezip "$V" VST3
+ok '! verify "$V" && says "FAIL: VST3: LICENSE matches the release LICENSE"' "altered LICENSE inside a zip detected"
+fresh "$V"; echo "extra clause" >> "$V/LICENSE"; resum "$V"
+ok '! verify "$V" && says "FAIL: LICENSE is the repository.s AGPL text"' "altered top-level LICENSE detected"
+fresh "$V"; unpack "$V" AU; printf 'Or run: sudo spctl --master-disable\n' >> "$T/README.txt"; rezip "$V" AU
+ok '! verify "$V" && says "FAIL: AU: README never suggests turning Gatekeeper off"' "README suggesting spctl --master-disable detected"
+fresh "$V"; unpack "$V" Standalone; sed -i '' 's#xattr -dr com.apple.quarantine .*#xattr -dr com.apple.quarantine ~/Applications#' "$T/README.txt"; rezip "$V" Standalone
+ok '! verify "$V" && says "FAIL: Standalone: README removes quarantine from the one bundle only"' "README removing quarantine from a whole folder detected"
 ok 'verify "$GOOD"' "untampered copy still verifies (tamper cases did not touch it)"
 
 # 7. macOS 15 plutil prints -extract errors on stdout (macOS 26 uses stderr). Emulate it
@@ -142,32 +165,63 @@ ok '! PATH="$PSHIM:$PATH" verify "$V" && says "FAIL: Standalone: has a bundle id
 fresh "$V"; unpack "$V" AU; plutil -remove CFBundleShortVersionString "$T/Nocturne.component/Contents/Info.plist"; codesign --force --sign - "$T/Nocturne.component" >/dev/null 2>&1; rezip "$V" AU
 ok '! PATH="$PSHIM:$PATH" verify "$V" && says "FAIL: AU: Info.plist has CFBundleShortVersionString"' "macOS 15 plutil behaviour: missing version still detected"
 
-# 8. Embedded OFL fonts (GUI, #50): each family's OFL.txt ships in the folder and in
-#    every zip. NOCTURNE_FONTS_DIR points both scripts at a fake fonts folder.
-FD="$WORK/fonts"; mkdir -p "$FD/Alpha" "$FD/Beta"
-for fam in Alpha Beta; do printf 'SIL Open Font License 1.1 (test copy for %s)\n' "$fam" > "$FD/$fam/OFL.txt"; echo ttf > "$FD/$fam/$fam-Regular.ttf"; done
+# 8. Embedded OFL fonts (GUI, #50 / #177). Each family's OFL.txt ships as OFL-<Family>.txt
+#    in the folder (release assets are flat) and as licenses/fonts/<Family>/OFL.txt in
+#    every zip. NOCTURNE_FONTS_DIR points both scripts at a fake fonts folder shaped like
+#    the one #177 adds; an empty folder gives the no-fonts state.
+NOF="$WORK/nofonts"; mkdir -p "$NOF"; N="$WORK/d-nofonts"
+ok 'NOCTURNE_FONTS_DIR="$NOF" pkg "$FAKE" "$N"' "package without fonts succeeds"
+ok '[ "$(wc -l < "$N/SHA256SUMS" | tr -d " ")" = 7 ] && [ -z "$(ls "$N" | grep OFL)" ] && flat_download "$N"' "no fonts: 7 checksummed assets, no OFL files, flat download checks"
+FD="$WORK/fonts"; mkdir -p "$FD/PinyonScript" "$FD/TenorSans"
+for fam in PinyonScript TenorSans; do printf 'SIL Open Font License 1.1 (test copy for %s)\n' "$fam" > "$FD/$fam/OFL.txt"; echo ttf > "$FD/$fam/$fam-Regular.ttf"; done
 echo 'fonts readme' > "$FD/README.md"
 F="$WORK/d-fonts"
 ok 'NOCTURNE_FONTS_DIR="$FD" pkg "$FAKE" "$F"' "package with fonts succeeds (and verifies itself)"
-ok 'cmp -s "$F/licenses/fonts/Alpha/OFL.txt" "$FD/Alpha/OFL.txt" && cmp -s "$F/licenses/fonts/Beta/OFL.txt" "$FD/Beta/OFL.txt"' "dist carries both OFL.txt files"
-ok '[ "$(wc -l < "$F/SHA256SUMS" | tr -d " ")" = 9 ] && (cd "$F" && shasum -a 256 -c SHA256SUMS >/dev/null)' "SHA256SUMS also covers the 2 font licences"
+ok 'cmp -s "$F/OFL-PinyonScript.txt" "$FD/PinyonScript/OFL.txt" && cmp -s "$F/OFL-TenorSans.txt" "$FD/TenorSans/OFL.txt"' "dist carries both licences as flat OFL-<Family>.txt"
+ok '[ ! -e "$F/licenses" ]' "dist has no licenses/ folder (not uploadable)"
+ok '[ "$(wc -l < "$F/SHA256SUMS" | tr -d " ")" = 9 ] && ! awk "{print \$2}" "$F/SHA256SUMS" | grep -q /' "SHA256SUMS: 9 flat names"
+ok 'flat_download "$F"' "fonts: flat release download passes shasum -c SHA256SUMS"
+SB="$F/SBOM.spdx.json"
+ok '[ "$(plutil -extract packages.6.SPDXID raw -o - "$SB")" = SPDXRef-Font-PinyonScript ] && [ "$(plutil -extract packages.6.licenseDeclared raw -o - "$SB")" = OFL-1.1 ] && [ "$(plutil -extract packages.7.SPDXID raw -o - "$SB")" = SPDXRef-Font-TenorSans ] && [ "$(plutil -extract packages.7.licenseConcluded raw -o - "$SB")" = OFL-1.1 ]' "SBOM: one OFL-1.1 package per font family"
+ok '[ "$(plutil -extract relationships.3.relationshipType raw -o - "$SB")" = CONTAINS ] && [ "$(plutil -extract relationships.3.relatedSpdxElement raw -o - "$SB")" = SPDXRef-Font-PinyonScript ] && [ "$(plutil -extract relationships.4.relatedSpdxElement raw -o - "$SB")" = SPDXRef-Font-TenorSans ]' "SBOM: Nocturne CONTAINS each font"
+ok '[ "$(plutil -extract packages.0.licenseDeclared raw -o - "$SB")" = AGPL-3.0-only ]' "SBOM with fonts: Nocturne still AGPL-3.0-only"
 for fmt in VST3 AU Standalone; do
   unpack "$F" "$fmt"
-  ok 'cmp -s "$T/licenses/fonts/Alpha/OFL.txt" "$FD/Alpha/OFL.txt" && cmp -s "$T/licenses/fonts/Beta/OFL.txt" "$FD/Beta/OFL.txt"' "$fmt zip carries both OFL.txt files"
+  ok 'cmp -s "$T/licenses/fonts/PinyonScript/OFL.txt" "$FD/PinyonScript/OFL.txt" && cmp -s "$T/licenses/fonts/TenorSans/OFL.txt" "$FD/TenorSans/OFL.txt"' "$fmt zip carries both OFL.txt files"
   ok 'grep -q "SIL Open Font License" "$T/README.txt"' "$fmt README names the font licence"
 done
-ok '! NOCTURNE_FONTS_DIR="$FD" verify "$GOOD" && says "FAIL: licenses/fonts/Alpha/OFL.txt present"' "package without the font licences fails once fonts exist"
+ok '! NOCTURNE_FONTS_DIR="$FD" verify "$N" && says "FAIL: OFL-PinyonScript.txt present"' "package without the font licences fails once fonts exist"
 GOODF="$WORK/goodf"; cp -R "$F" "$GOODF"
-rm -rf "$V"; cp -R "$GOODF" "$V"; unpack "$V" AU; rm "$T/licenses/fonts/Beta/OFL.txt"; rezip "$V" AU
-ok '! NOCTURNE_FONTS_DIR="$FD" verify "$V" && says "FAIL: AU: licenses/fonts/Beta/OFL.txt included"' "zip without a font licence detected"
-rm -rf "$V"; cp -R "$GOODF" "$V"; echo changed > "$V/licenses/fonts/Alpha/OFL.txt"; resum "$V"
-ok '! NOCTURNE_FONTS_DIR="$FD" verify "$V" && says "FAIL: licenses/fonts/Alpha/OFL.txt present and equal"' "altered font licence detected"
-rm -rf "$V"; cp -R "$GOODF" "$V"; grep -v "Beta/OFL" "$GOODF/SHA256SUMS" > "$V/SHA256SUMS"
-ok '! NOCTURNE_FONTS_DIR="$FD" verify "$V" && says "FAIL: SHA256SUMS lists licenses/fonts/Beta/OFL.txt"' "font licence missing from SHA256SUMS detected"
+rm -rf "$V"; cp -R "$GOODF" "$V"; unpack "$V" AU; rm "$T/licenses/fonts/TenorSans/OFL.txt"; rezip "$V" AU
+ok '! NOCTURNE_FONTS_DIR="$FD" verify "$V" && says "FAIL: AU: licenses/fonts/TenorSans/OFL.txt included"' "zip without a font licence detected"
+rm -rf "$V"; cp -R "$GOODF" "$V"; echo changed > "$V/OFL-PinyonScript.txt"; resum "$V"
+ok '! NOCTURNE_FONTS_DIR="$FD" verify "$V" && says "FAIL: OFL-PinyonScript.txt present and equal"' "altered font licence detected"
+rm -rf "$V"; cp -R "$GOODF" "$V"; grep -v "OFL-TenorSans" "$GOODF/SHA256SUMS" > "$V/SHA256SUMS"
+ok '! NOCTURNE_FONTS_DIR="$FD" verify "$V" && says "FAIL: SHA256SUMS lists OFL-TenorSans.txt"' "font licence missing from SHA256SUMS detected"
+rm -rf "$V"; cp -R "$GOODF" "$V"; mkdir -p "$V/licenses/fonts/X"; echo x > "$V/licenses/fonts/X/OFL.txt"; (cd "$V" && shasum -a 256 licenses/fonts/X/OFL.txt >> SHA256SUMS)
+ok '! NOCTURNE_FONTS_DIR="$FD" verify "$V" && says "FAIL: SHA256SUMS names are unique top-level files"' "nested path in SHA256SUMS (not a flat asset) detected"
+rm -rf "$V"; cp -R "$GOODF" "$V"; plutil -remove packages.7 "$V/SBOM.spdx.json"; resum "$V"
+ok '! NOCTURNE_FONTS_DIR="$FD" verify "$V" && says "FAIL: SBOM lists font TenorSans"' "SBOM without a font package detected"
+rm -rf "$V"; cp -R "$GOODF" "$V"; plutil -replace packages.6.licenseDeclared -string MIT "$V/SBOM.spdx.json"; resum "$V"
+ok '! NOCTURNE_FONTS_DIR="$FD" verify "$V" && says "FAIL: SBOM lists font PinyonScript"' "SBOM with a wrong font licence detected"
 ok 'NOCTURNE_FONTS_DIR="$FD" verify "$GOODF"' "untampered font package still verifies"
-mkdir -p "$FD/Gamma"; echo ttf > "$FD/Gamma/Gamma-Regular.otf"
-ok '! NOCTURNE_FONTS_DIR="$FD" pkg "$FAKE" "$WORK/d-nolic" && says "font family Gamma has font files but no OFL.txt"' "font family without OFL.txt refused"
+for bad in "Gamma/Gamma-Regular.otf" "Delta/Delta-Bold.TTF" "Eps/Eps.woff2" "Zeta/Zeta.ttc"; do
+  FB="$WORK/fonts-bad"; rm -rf "$FB"; cp -R "$FD" "$FB"; mkdir -p "$FB/$(dirname "$bad")"; echo font > "$FB/$bad"
+  ok '! NOCTURNE_FONTS_DIR="$FB" pkg "$FAKE" "$WORK/d-nolic" && says "has font files but no OFL.txt"' "font family without OFL.txt refused ($bad)"
+done
 ok '[ ! -e "$WORK/d-nolic/Nocturne-macOS-arm64-VST3.zip" ]' "refused font family writes no zip"
+FB="$WORK/fonts-bad"; rm -rf "$FB"; cp -R "$FD" "$FB"; echo font > "$FB/Loose-Regular.OTF"
+ok '! NOCTURNE_FONTS_DIR="$FB" pkg "$FAKE" "$WORK/d-loose" && says "font files directly in"' "loose font file in the fonts folder refused"
+
+# 9. --out must not be the repository root (it would replace the tracked LICENSE). Run a
+#    copy of the scripts in a scratch "repository" so a broken guard cannot harm this one.
+RR="$WORK/repo"; mkdir -p "$RR"; cp -R "$ROOT/scripts" "$RR/"; cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.md" "$ROOT/CMakeLists.txt" "$RR/"
+ln -s "$RR" "$WORK/repo-link"
+for o in "$RR" "$RR/scripts/.." "$WORK/repo-link"; do
+  ok '! (cd "$WORK" && "$RR/scripts/package.sh" --from "$FAKE" --out "$o" >"$WORK/out" 2>&1) && says "is the repository root"' "--out $(basename "$o") (repository root) refused"
+done
+ok 'cmp -s "$RR/LICENSE" "$ROOT/LICENSE" && cmp -s "$RR/THIRD_PARTY_NOTICES.md" "$ROOT/THIRD_PARTY_NOTICES.md" && [ ! -e "$RR/SHA256SUMS" ]' "repository LICENSE and notices untouched, nothing written"
+ok '(cd "$WORK" && "$RR/scripts/package.sh" --from "$FAKE" --out "$RR/dist" >"$WORK/out" 2>&1)' "the same copy packages into a subfolder"
 
 echo "$checks checks, $fails failed"
 [ "$fails" -eq 0 ]

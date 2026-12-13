@@ -28,10 +28,10 @@ if it does not, or if a bundle's signature is anything other than ad-hoc.
 | `Nocturne-macOS-arm64-AU.zip` | the same with `Nocturne.component` |
 | `Nocturne-macOS-arm64-Standalone.zip` | the same with `Nocturne.app` |
 | `BUILD_REPORT.md` | version, git commit, uncommitted-changes flag, host, Xcode, compiler, CMake, SDK, JUCE pin; per bundle: identifier, version, `lipo -archs`, `file`, minimum macOS, executable SHA-256, signature |
-| `SBOM.spdx.json` | SPDX 2.3: Nocturne (AGPL-3.0-only), JUCE (used under AGPL-3.0-only), VST3 SDK (MIT, bundled with JUCE), and the three zips with their SHA-256 |
+| `SBOM.spdx.json` | SPDX 2.3: Nocturne (AGPL-3.0-only), JUCE (used under AGPL-3.0-only), VST3 SDK (MIT, bundled with JUCE), the three zips with their SHA-256, and one OFL-1.1 package per embedded font family (Nocturne `CONTAINS` it) |
 | `LICENSE`, `THIRD_PARTY_NOTICES.md` | copies from the repository |
-| `licenses/fonts/<Family>/OFL.txt` | one per embedded font family in `assets/fonts/<Family>/` (SIL OFL 1.1); the same files are in every zip, and the zip README names the licence. None until the GUI fonts (#50) land |
-| `SHA256SUMS` | SHA-256 of every file above (`shasum -a 256 -c SHA256SUMS`) |
+| `OFL-<Family>.txt` | one per embedded font family in `assets/fonts/<Family>/` (SIL OFL 1.1). Inside every zip the same file is `licenses/fonts/<Family>/OFL.txt`, and the zip README names the licence. None until the GUI fonts (#50/#177) land |
+| `SHA256SUMS` | SHA-256 of every file above (`shasum -a 256 -c SHA256SUMS`). Every listed name is a plain top-level file: the release uploads exactly these files, flat, so the check works on the downloaded assets |
 
 Zips are made with `ditto -c -k --norsrc --keepParent`, which keeps the bundle
 structure and its signature and writes no AppleDouble (`._*`) files.
@@ -53,14 +53,20 @@ tests/scripts/test_package.sh [<artefacts>]                  # tests (fake bundl
 `package.sh` refuses a bundle that is missing, has no executable, is not
 **arm64-only** (`lipo -archs` must print exactly `arm64`; universal binaries are
 refused too), whose signature does not verify (it may have changed after the
-build), or a font family in `assets/fonts/` that has font files but no `OFL.txt`.
+build), a font family in `assets/fonts/` that has font files (`.ttf`, `.otf`, `.ttc`,
+`.woff`, `.woff2`, any case) but no `OFL.txt`, font files loose in `assets/fonts/`, and
+an `--out` that resolves to the repository root (its `LICENSE` would be replaced).
 `--resign-adhoc` ad-hoc signs such a bundle in a staging copy instead;
 `release.yml` never passes it. It finishes by running `verify_package.sh` on its own output.
 
 `verify_package.sh` checks, and reports every failure:
 
-- every release file exists, is listed in `SHA256SUMS`, and every checksum matches;
-- the SBOM is valid SPDX-2.3 JSON naming Nocturne and the version;
+- every release file exists, is listed in `SHA256SUMS` under a unique top-level name,
+  and every checksum matches; `LICENSE` is the repository's AGPL text;
+- the SBOM is valid SPDX-2.3 JSON naming Nocturne (AGPL-3.0-only) and the version, with
+  an OFL-1.1 package, contained in Nocturne, for each font family;
+- each README removes the quarantine from its one bundle only and never mentions
+  `spctl` or `--master-disable`;
 - each zip holds only `Nocturne-<version>-macOS-arm64-<format>/`, with no `._*`,
   `__MACOSX` or `.DS_Store` entries, and includes README, LICENSE and notices;
 - each bundle: valid `Info.plist`, `CFBundleExecutable` = `Nocturne` present and
@@ -73,8 +79,12 @@ build), or a font family in `assets/fonts/` that has font files but no `OFL.txt`
   so the binaries needed macOS 26. The fix sets it before `project()`;
 - each bundle passes `codesign --verify --deep --strict`, with `Signature=adhoc` and
   no team identifier;
-- every `assets/fonts/<Family>/OFL.txt` of the checkout is in the folder and in each
-  zip under `licenses/fonts/<Family>/`, unchanged and listed in `SHA256SUMS`.
+- every `assets/fonts/<Family>/OFL.txt` of the checkout is in the folder as
+  `OFL-<Family>.txt` (listed in `SHA256SUMS`) and in each zip under
+  `licenses/fonts/<Family>/`, unchanged.
+
+`TeamIdentifier=not set` is checked too, but the tests can only produce ad-hoc
+signatures, so only the `Signature=adhoc` half is exercised by a tamper case.
 
 `Info.plist` and SBOM values are read with `plutil -extract` and judged by its exit
 status only: on macOS 15, `plutil` prints its "Could not extract" error on stdout, so
@@ -88,10 +98,15 @@ zip, an x86_64 or universal binary inside a re-checksummed zip, a missing
 signature, a README without the not-notarized statement, a zip without LICENSE,
 AppleDouble junk, a zip for another version, broken SBOM JSON, an unsigned bundle
 (ad-hoc check), a missing or wrong bundle version, a missing bundle identifier, and
-missing or altered font licences. It repeats the key plist cases with a `plutil` shim
+missing, altered or unlisted font licences, a nested path in `SHA256SUMS`, an SBOM
+without a font package or with a wrong font licence, an altered LICENSE (in a zip or at
+the top), and a README that suggests `spctl --master-disable` or removes the quarantine
+from a whole folder. It simulates the flat release download and runs `shasum -c`
+there, with no fonts and with two fake families shaped like #177's. It repeats the key plist cases with a `plutil` shim
 that prints errors on stdout like macOS 15. Packaging must refuse x86_64, universal,
 missing and executable-less sources, a source whose signature does not verify (unless
-`--resign-adhoc`), and a font family without `OFL.txt`.
+`--resign-adhoc`), a font family without `OFL.txt`, loose font files, and an `--out`
+that is the repository root (tested on a scratch copy of the scripts).
 
 ## CI
 
@@ -103,7 +118,7 @@ missing and executable-less sources, a source whose signature does not verify (u
   `CMakeLists.txt`, runs the unit tests, builds and packages, runs pluginval
   (strictness 10) and the plug-in integration tests, verifies and test-installs the
   package, uploads it as a workflow artifact, and creates a **draft** GitHub release
-  with the files. The owner writes the notes and publishes the draft.
+  with exactly the files `SHA256SUMS` lists, plus `SHA256SUMS`. The owner writes the notes and publishes the draft.
 
 ## Making a release (owner)
 

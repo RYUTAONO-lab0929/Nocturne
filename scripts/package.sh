@@ -11,9 +11,11 @@
 #   BUILD_REPORT.md   toolchain, commit, per-binary arch / signature / checksums
 #   SBOM.spdx.json    SPDX 2.3 bill of materials (Nocturne, JUCE, VST3 SDK)
 #   LICENSE, THIRD_PARTY_NOTICES.md
-#   licenses/fonts/<Family>/OFL.txt   one per embedded font family (assets/fonts/<Family>/),
-#                     also inside every zip; a family with font files but no OFL.txt is refused
-#   SHA256SUMS        checksums of every file above
+#   OFL-<Family>.txt  one per embedded font family (assets/fonts/<Family>/OFL.txt); inside
+#                     every zip as licenses/fonts/<Family>/OFL.txt. Font files without an
+#                     OFL.txt in their family folder are refused.
+#   SHA256SUMS        checksums of every file above (all top-level: the release assets)
+# --out must not be the repository root (LICENSE there would be overwritten).
 # Every bundle must be an arm64-only binary whose signature verifies (the build signs
 # ad-hoc). A bundle that does not verify is refused, since it may have changed after
 # the build; with --resign-adhoc it is ad-hoc signed in a staging copy instead (the
@@ -30,30 +32,39 @@ while [ $# -gt 0 ]; do
     --out)     [ $# -ge 2 ] || die "--out needs a directory"; out="$2"; shift 2 ;;
     --version) [ $# -ge 2 ] || die "--version needs a value"; version="$2"; shift 2 ;;
     --resign-adhoc) resign=1; shift ;;
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     *) die "unknown option '$1' (see --help)" ;;
   esac
 done
 min_macos="$(sed -n 's/.*CMAKE_OSX_DEPLOYMENT_TARGET "\([0-9][0-9.]*\)".*/\1/p' CMakeLists.txt)"
 [ -n "$min_macos" ] || die "cannot read CMAKE_OSX_DEPLOYMENT_TARGET from CMakeLists.txt"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]] || die "bad version '$version'"
-for t in ditto lipo file codesign shasum plutil; do need "$t" "It ships with macOS / the Xcode command line tools."; done
+for t in ditto lipo file codesign shasum plutil otool; do need "$t" "It ships with macOS / the Xcode command line tools."; done
 
 # Embedded fonts (OFL): every family folder must carry its licence, which ships with
 # the release. NOCTURNE_FONTS_DIR overrides the folder (tests only).
 fonts_dir="${NOCTURNE_FONTS_DIR:-assets/fonts}"
-font_lics=()   # paths relative to the package root: licenses/fonts/<Family>/OFL.txt
+fams=()   # family folder names that carry an OFL.txt
+font_files() { # dir: font files directly in it (any case)
+  find "$1" -maxdepth 1 -type f \( -iname '*.ttf' -o -iname '*.otf' -o -iname '*.ttc' \
+    -o -iname '*.woff' -o -iname '*.woff2' \) 2>/dev/null
+}
 if [ -d "$fonts_dir" ]; then
+  [ -z "$(font_files "$fonts_dir")" ] \
+    || die "font files directly in $fonts_dir; put each family in its own folder with its OFL.txt"
   for fam in "$fonts_dir"/*/; do
     [ -d "$fam" ] || continue
     fam="$(basename "$fam")"
     if [ -f "$fonts_dir/$fam/OFL.txt" ]; then
-      font_lics+=("licenses/fonts/$fam/OFL.txt")
-    elif compgen -G "$fonts_dir/$fam/*.[ot]tf" >/dev/null; then
+      # The name becomes a file name and an SPDX identifier.
+      [[ "$fam" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] || die "font family folder '$fam': use letters, digits, '.' and '-' only"
+      fams+=("$fam")
+    elif [ -n "$(font_files "$fonts_dir/$fam")" ]; then
       die "font family $fam has font files but no OFL.txt in $fonts_dir/$fam"
     fi
   done
 fi
+font_lics=(); for fam in ${fams[@]+"${fams[@]}"}; do font_lics+=("OFL-$fam.txt"); done
 
 if [ -z "$src" ]; then
   "$NOCTURNE_ROOT/scripts/build.sh" release
@@ -75,13 +86,15 @@ done
 
 # 2. Stage. Only the files this script writes are replaced in the output folder.
 mkdir -p "$out" || die "cannot create $out"
-out="$(cd "$out" && pwd)"
+out="$(cd "$out" && pwd -P)"
+[ "$out" != "$(cd "$NOCTURNE_ROOT" && pwd -P)" ] \
+  || die "--out is the repository root; its LICENSE and THIRD_PARTY_NOTICES.md would be replaced. Use e.g. build/dist"
 work="$(mktemp -d "${TMPDIR:-/tmp}/nocturne-package.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 names=(); for f in "${formats[@]}"; do names+=("Nocturne-macOS-arm64-$f.zip"); done
 docs=(BUILD_REPORT.md SBOM.spdx.json LICENSE THIRD_PARTY_NOTICES.md)
 for n in "${names[@]}" "${docs[@]}" SHA256SUMS; do rm -f "$out/$n"; done
-rm -rf "${out:?}/licenses/fonts"
+rm -f "$out"/OFL-*.txt
 
 readme() { # format bundle
   local dest   # literal ~ on purpose: these lines are shown to the user in README.txt
@@ -92,7 +105,7 @@ readme() { # format bundle
     Standalone) dest='~/Applications' ;;
   esac
   local fontnote=""
-  [ ${#font_lics[@]} -eq 0 ] || fontnote="
+  [ ${#fams[@]} -eq 0 ] || fontnote="
 Embedded fonts are under the SIL Open Font License 1.1: licenses/fonts/."
   cat <<EOF
 Nocturne $version — $1 for macOS on Apple silicon (arm64)
@@ -148,19 +161,16 @@ for i in 0 1 2; do
   readme "$f" "$b" > "$top/README.txt"
   cp LICENSE "$top/LICENSE"
   cp THIRD_PARTY_NOTICES.md "$top/THIRD_PARTY_NOTICES.md"
-  for l in ${font_lics[@]+"${font_lics[@]}"}; do
-    fam="${l#licenses/fonts/}"; fam="${fam%/OFL.txt}"
-    mkdir -p "$top/${l%/OFL.txt}"; cp "$fonts_dir/$fam/OFL.txt" "$top/$l"
+  for fam in ${fams[@]+"${fams[@]}"}; do
+    mkdir -p "$top/licenses/fonts/$fam"; cp "$fonts_dir/$fam/OFL.txt" "$top/licenses/fonts/$fam/OFL.txt"
   done
   # --norsrc: no AppleDouble (._*) files; bundle signatures live in the bundle itself.
   ditto -c -k --norsrc --keepParent "$top" "$out/${names[$i]}" || die "zip of $f failed"
   info "Packaged ${names[$i]}"
 done
 cp LICENSE THIRD_PARTY_NOTICES.md "$out/"
-for l in ${font_lics[@]+"${font_lics[@]}"}; do
-  fam="${l#licenses/fonts/}"; fam="${fam%/OFL.txt}"
-  mkdir -p "$out/${l%/OFL.txt}"; cp "$fonts_dir/$fam/OFL.txt" "$out/$l"
-done
+# Release assets are uploaded flat, so the top-level copies get unique names.
+for fam in ${fams[@]+"${fams[@]}"}; do cp "$fonts_dir/$fam/OFL.txt" "$out/OFL-$fam.txt"; done
 
 # 3. Provenance.
 commit="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
@@ -261,11 +271,20 @@ EOF
     printf '      "licenseConcluded": "AGPL-3.0-only", "licenseDeclared": "AGPL-3.0-only",\n'
     printf '      "copyrightText": "NOASSERTION", "primaryPackagePurpose": "ARCHIVE" }\n'
   done
+  for fam in ${fams[@]+"${fams[@]}"}; do
+    printf '    ,{ "SPDXID": "SPDXRef-Font-%s", "name": "%s (font)", "versionInfo": "NOASSERTION",\n' "$fam" "$fam"
+    printf '      "downloadLocation": "NOASSERTION", "filesAnalyzed": false,\n'
+    printf '      "licenseConcluded": "OFL-1.1", "licenseDeclared": "OFL-1.1",\n'
+    printf '      "copyrightText": "NOASSERTION", "primaryPackagePurpose": "OTHER" }\n'
+  done
   echo '  ],'
   echo '  "relationships": ['
   echo '    { "spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-Nocturne" },'
   echo '    { "spdxElementId": "SPDXRef-Nocturne", "relationshipType": "STATIC_LINK", "relatedSpdxElement": "SPDXRef-JUCE" },'
   echo '    { "spdxElementId": "SPDXRef-JUCE", "relationshipType": "CONTAINS", "relatedSpdxElement": "SPDXRef-VST3-SDK" },'
+  for fam in ${fams[@]+"${fams[@]}"}; do
+    printf '    { "spdxElementId": "SPDXRef-Nocturne", "relationshipType": "CONTAINS", "relatedSpdxElement": "SPDXRef-Font-%s" },\n' "$fam"
+  done
   for i in 0 1 2; do
     sep=","; [ "$i" = 2 ] && sep=""
     printf '    { "spdxElementId": "SPDXRef-Archive-%s", "relationshipType": "GENERATED_FROM", "relatedSpdxElement": "SPDXRef-Nocturne" }%s\n' "${formats[$i]}" "$sep"
