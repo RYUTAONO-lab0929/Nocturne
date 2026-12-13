@@ -7,6 +7,7 @@ the MASTER_PLAN tag MEASURED is kept for Prophet-6 measurements, and none exist.
 - Tool: `tools/benchmarking/nocturne_bench` (JUCE-free, built by every preset, never run by ctest).
 - Shared scenario code: `tools/benchmarking/BenchRig.h`.
 - Guard test: `tests/performance/test_cpu_guard.cpp` (ctest `perf.cpu_guard_48k_128_6voices`).
+- Long-run stress soak (correctness over time, not speed): [`SOAK.md`](SOAK.md).
 - Earlier engine-only results and history: [`docs/validation/PERFORMANCE_REPORT.md`](../validation/PERFORMANCE_REPORT.md).
 
 ## Scenarios

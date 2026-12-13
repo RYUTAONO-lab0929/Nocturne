@@ -1,0 +1,13 @@
+{
+  "seed": 64, "ftz": true, "inject": "none",
+  "passed": true, "check": "", "message": "", "failed_at_s": 0.000,
+  "simulated_s": 3600.001, "wall_s": 593.2, "load_avg_1m_end": 20.88,
+  "blocks": 7407716, "events": 5115511, "param_changes": 8932429, "probes": 221, "prepares": 148,
+  "block_min": 1, "block_max": 4096,
+  "seconds_per_rate": {"44100": 448, "48000": 505, "88200": 499, "96000": 603, "176400": 688, "192000": 854},
+  "peak": {"engine": 7.66716, "distortion": 7.66716, "effects": 5.84935, "master volume": 4.89123, "output stage": 1},
+  "subnormals": 0, "max_abs_dc_mean_10s": 0.00953016, "max_silence_wait_s": 2.708, "max_drain_s": 0.153, "min_probe_rms": 0.0242916,
+  "cpu_ratio": {"p50": 0.0604, "p99": 0.6105, "p999": 0.9535, "max": 2.4405, "max_all_blocks": 65.6321, "over_budget": 2553},
+  "wall_ratio": {"p50": 0.0605, "p99": 0.6934, "p999": 3.5465, "max": 342.7197, "max_all_blocks": 3272.0657, "over_budget": 13145},
+  "cpu_us_per_sample": {"workload": 1.2753, "tails": 0.2158}
+}
