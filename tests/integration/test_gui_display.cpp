@@ -74,8 +74,17 @@ juce::RangedAudioParameter& paramOf (NocturneProcessor& p, const char* id)
     return *param;
 }
 
-/** Runs the message loop briefly, so changes posted from other threads arrive. */
-void pumpMessages() { juce::MessageManager::getInstance()->runDispatchLoopUntil (50); }
+/** Pumps the message loop until `done()` holds or a generous deadline passes.
+    An update posted from another thread is delivered asynchronously; a fixed
+    50 ms pump is too short on a loaded CI runner (#214). The caller still
+    CHECKs the expected state afterwards, so a control that never follows fails. */
+template <typename Pred>
+void pumpUntil (Pred done, int timeoutMs = 2000)
+{
+    const auto deadline = juce::Time::getMillisecondCounter() + (juce::uint32) timeoutMs;
+    while (! done() && juce::Time::getMillisecondCounter() < deadline)
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+}
 
 /** Sets a parameter from another thread, as a host's automation would. */
 void automateFromOtherThread (juce::RangedAudioParameter& p, float normalised)
@@ -277,7 +286,7 @@ TEST_CASE ("LED bound to a parameter follows it, including host automation from 
     // From another thread: nothing touches the LED there; it follows on the message thread.
     automateFromOtherThread (unison, 1.0f);
     CHECK (led.getState() == Led::State::off);
-    pumpMessages();
+    pumpUntil ([&] { return led.getState() == Led::State::on; });
     CHECK (led.getState() == Led::State::on);
 
     // A choice: one LED per choice, lit only for the selected one.
@@ -370,7 +379,7 @@ TEST_CASE ("Every editor switch has an LED that follows its parameter", "[gui][l
 
         // Host automation from another thread.
         automateFromOtherThread (param, 0.0f);
-        pumpMessages();
+        pumpUntil ([&] { return led->getState() == Led::State::off; });
         CHECK (led->getState() == Led::State::off);
     }
 }
@@ -445,7 +454,7 @@ TEST_CASE ("Editor read-out shows the parameter that changed last and follows au
     // Automation from another thread reaches the read-out via the message thread only.
     automateFromOtherThread (cutoff, cutoff.convertTo0to1 (64.0f));
     CHECK (display.getText() == "On");
-    pumpMessages();
+    pumpUntil ([&] { return display.getText() == "64"; });
     CHECK (readout.getShownParameter() == &cutoff);
     CHECK (display.getText() == "64");
 
