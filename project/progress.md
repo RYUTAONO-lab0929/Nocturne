@@ -440,3 +440,32 @@ Resume: open the repo in Claude Code and run
 - Orca: both workers still blocked by macOS privacy (waiting on the owner).
 - Next: #173 pressure reset (small), then #32 chord memory.
 
+
+## Iteration 46 — 2026-12-13
+- Owner decision: all work is done by Claude. The Orca workers are dropped, and their ~/orca worktrees are left untouched. Each issue gets its own worker subagent and worktree, running in parallel, and each PR gets an independent reviewer subagent that runs its own mutants.
+- Merged in this batch (15 PRs, one at a time, each on current main, each through the statusCheckRollup JSON gate):
+  - #175 (closes #173): held pressure reset on prepare, All Sound Off and CC 121.
+  - #176 (closes #61): Python analysis toolkit (FFT, STFT, f0, THD, envelopes, drift, IR, reports), run in a new CI pytest job with hash-pinned requirements. #183 (closes #182) followed up on it.
+  - #177 (closes #50): GUI design system and Nocturne LookAndFeel with OFL fonts. #131 / #129 (Orca) are superseded.
+  - #178 (closes #32): unison chord memory with Chord Learn capture.
+  - #179 (closes #68): arm64 packaging, verification and a tag-driven release workflow. No release has been tagged yet.
+  - #180 (NOC-PERF-001): full-chain CPU benchmark, profiling guide and a ctest CPU guard. Measured on M2, not M1.
+  - #184 (closes #8): documented research inconsistencies resolved, with a test of the decisions.
+  - #185 (closes #52): gold knob component; ParameterText display units and text entry.
+  - #186 (closes #62): non-circular audio regression tests (16).
+  - #187 (closes #64): stress tools and a long-run soak. test_soak_equivalence compares the soak rig with the processor bit for bit. New unit test test_nonfinite_guard.
+  - #189 (closes #67): scripts/update.sh, HTTPS-only with SHA256SUMS, arm64, version and codesign checks. Adds --from-source and an opt-in git hook. 100 checks.
+  - #190 (closes #69): README refresh, docs/manual/USER_MANUAL.md covering all 94 parameters, and docs/architecture/DSP_ARCHITECTURE.md. A doc test fails if a control or choice list drifts. FEATURE_PARITY is back in sync with the code.
+  - #191 (closes #53): red 7-segment display, LED components bound to parameters, and a footer readout of the last-changed parameter.
+  - #188 (closes #57): receive the documented CC/NRPN map (33 CCs, 14-bit NRPN, CC 96/97, CC 121 clears the NRPN selection). Received values play sample-accurately on the audio thread and reach the host through a 30 Hz mailbox, without gestures. The soak rig follows the same path.
+- Review: every PR had an independent review, and several took two or three rounds. Review findings that were fixed before merge, for example:
+  - the doc test's prefix-only range check;
+  - FEATURE_PARITY's stale rows and backwards hard-sync label;
+  - the soak rig not being tied to the processor;
+  - pending-MIDI precedence untested;
+  - update.sh path and protocol checks.
+- Process: CI is 3 checks: DSP + ASan/UBSan, Python analysis (pytest), and plug-in build + pluginval. Two rebases hit conflicts in the CMakeLists test list; each was resolved by keeping both sides, and CI was re-run before merge.
+- Follow-up issues filed: #192 (soak nits), #193 (MIDI transmit, CC 7/74, MIDI settings page, arp/seq NRPNs), #194 (equivalence test mailbox drain), #195 (matrix rows for osc1_fine/master_volume), #196 (update.sh --rollback / skip-if-current), #181 (pluginval with GUI).
+- Not verified: listening, auval, Ableton Live loading, M1 CPU, a real GitHub release, and any hardware comparison (no hardware data).
+- Disk: about 5.8 GB free. New workers will start in smaller numbers and delete their build dirs.
+- Next: #48 arp, #49 seq, #54 panel layout, #55 preset browser, #56 MIDI learn/undo/resize, #60 factory presets, #58 MPE, #65 Ableton checklist, #25, #170, #181, and the follow-ups above.
