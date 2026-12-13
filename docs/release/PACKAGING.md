@@ -11,10 +11,13 @@ with an Apple Developer ID and they are **not notarized**. Both need the owner's
 Apple Developer account; this is recorded as an owner item, not worked around.
 
 What that means for users: after downloading, macOS may refuse to open the bundles
-("cannot verify the developer"). The supported route is `scripts/install.sh` from the
-source repository. Removing the quarantine attribute from the one Nocturne bundle
-(`xattr -dr com.apple.quarantine Nocturne.vst3`) also works. Never turn Gatekeeper
-off system-wide. Each zip's `README.txt` says the same, and `verify_package.sh` fails
+("cannot verify the developer"). Each zip's README gives the exact commands: copy the
+bundle into the user's own Library with `ditto`, then remove the quarantine attribute
+from that one bundle only (`xattr -dr com.apple.quarantine …/Nocturne.vst3`). From a
+source checkout, `scripts/install.sh` installs all three formats. On macOS 15 and
+newer, right-click → Open no longer bypasses the warning for the Standalone app; the
+README points to System Settings → Privacy & Security → "Open Anyway". Never turn
+Gatekeeper off system-wide. Each zip's `README.txt` says the same, and `verify_package.sh` fails
 if it does not, or if a bundle's signature is anything other than ad-hoc.
 
 ## Files
@@ -27,6 +30,7 @@ if it does not, or if a bundle's signature is anything other than ad-hoc.
 | `BUILD_REPORT.md` | version, git commit, uncommitted-changes flag, host, Xcode, compiler, CMake, SDK, JUCE pin; per bundle: identifier, version, `lipo -archs`, `file`, minimum macOS, executable SHA-256, signature |
 | `SBOM.spdx.json` | SPDX 2.3: Nocturne (AGPL-3.0-only), JUCE (used under AGPL-3.0-only), VST3 SDK (MIT, bundled with JUCE), and the three zips with their SHA-256 |
 | `LICENSE`, `THIRD_PARTY_NOTICES.md` | copies from the repository |
+| `licenses/fonts/<Family>/OFL.txt` | one per embedded font family in `assets/fonts/<Family>/` (SIL OFL 1.1); the same files are in every zip, and the zip README names the licence. None until the GUI fonts (#50) land |
 | `SHA256SUMS` | SHA-256 of every file above (`shasum -a 256 -c SHA256SUMS`) |
 
 Zips are made with `ditto -c -k --norsrc --keepParent`, which keeps the bundle
@@ -48,8 +52,9 @@ tests/scripts/test_package.sh [<artefacts>]                  # tests (fake bundl
 
 `package.sh` refuses a bundle that is missing, has no executable, is not
 **arm64-only** (`lipo -archs` must print exactly `arm64`; universal binaries are
-refused too), or whose signature does not verify (it may have changed after the
-build). `--resign-adhoc` ad-hoc signs such a bundle in a staging copy instead;
+refused too), whose signature does not verify (it may have changed after the
+build), or a font family in `assets/fonts/` that has font files but no `OFL.txt`.
+`--resign-adhoc` ad-hoc signs such a bundle in a staging copy instead;
 `release.yml` never passes it. It finishes by running `verify_package.sh` on its own output.
 
 `verify_package.sh` checks, and reports every failure:
@@ -67,7 +72,13 @@ build). `--resign-adhoc` ad-hoc signs such a bundle in a staging copy instead;
   This check found that the target had been ignored: it was set after `project()`,
   so the binaries needed macOS 26. The fix sets it before `project()`;
 - each bundle passes `codesign --verify --deep --strict`, with `Signature=adhoc` and
-  no team identifier.
+  no team identifier;
+- every `assets/fonts/<Family>/OFL.txt` of the checkout is in the folder and in each
+  zip under `licenses/fonts/<Family>/`, unchanged and listed in `SHA256SUMS`.
+
+`Info.plist` and SBOM values are read with `plutil -extract` and judged by its exit
+status only: on macOS 15, `plutil` prints its "Could not extract" error on stdout, so
+an output-based test would accept a missing key (the CI failure in #131).
 
 `tests/scripts/test_package.sh` packages and verifies, installs the packaged bundles
 with the existing `tests/scripts/test_install.sh` (temporary HOME), and checks that
@@ -75,8 +86,12 @@ the verifier fails on: a modified zip, a file missing from `SHA256SUMS`, a missi
 zip, an x86_64 or universal binary inside a re-checksummed zip, a missing
 `Info.plist`, a binary needing a newer macOS than the README says, an AU without `AudioComponents`, a wrong package type, a broken
 signature, a README without the not-notarized statement, a zip without LICENSE,
-AppleDouble junk, a zip for another version, and broken SBOM JSON. Packaging must
-refuse x86_64, universal, missing and executable-less sources.
+AppleDouble junk, a zip for another version, broken SBOM JSON, an unsigned bundle
+(ad-hoc check), a missing or wrong bundle version, a missing bundle identifier, and
+missing or altered font licences. It repeats the key plist cases with a `plutil` shim
+that prints errors on stdout like macOS 15. Packaging must refuse x86_64, universal,
+missing and executable-less sources, a source whose signature does not verify (unless
+`--resign-adhoc`), and a font family without `OFL.txt`.
 
 ## CI
 
