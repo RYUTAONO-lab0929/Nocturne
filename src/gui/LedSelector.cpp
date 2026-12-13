@@ -26,6 +26,8 @@ public:
     }
     void setValueAsString (const juce::String& text) override
     {
+        if (isReadOnly())
+            return;
         const auto t = text.trim();
         const auto byName = selector.names.indexOf (t, true);
         if (byName >= 0)
@@ -50,6 +52,10 @@ LedSelector::LedSelector (juce::RangedAudioParameter& p, juce::UndoManager* um, 
                       {
                           selected = i;
                           repaint();
+                          // Screen readers hear the new choice, as with JUCE's ComboBox.
+                          ++accessibleValueNotifications;
+                          if (auto* handler = getAccessibilityHandler())
+                              handler->notifyAccessibilityEvent (juce::AccessibilityEvent::valueChanged);
                       }
                   },
                   um)
@@ -84,7 +90,7 @@ float LedSelector::getNormalisedValue() const noexcept
 
 void LedSelector::selectIndex (int index)
 {
-    if (getNumChoices() == 0)
+    if (getNumChoices() == 0 || ! isEnabled())
         return;
     attachment.setValueAsCompleteGesture ((float) juce::jlimit (0, getNumChoices() - 1, index));
 }
@@ -199,6 +205,10 @@ void LedSelector::mouseDown (const juce::MouseEvent& e)
 
 bool LedSelector::keyPressed (const juce::KeyPress& key)
 {
+    // Cmd/Ctrl/Alt + arrow belongs to the host (e.g. its own shortcuts).
+    const auto mods = key.getModifiers();
+    if (mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown() || ! isEnabled())
+        return false;
     const auto code = key.getKeyCode();
     if (code == juce::KeyPress::upKey || code == juce::KeyPress::leftKey)
         selectIndex (selected - 1);

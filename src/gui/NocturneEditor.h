@@ -52,6 +52,9 @@ public:
 
     /** The 7-segment read-out in the footer (#53). */
     ParameterReadout& getReadout() noexcept { return *readout; }
+    /** The small "VALUE" title over the read-out, like the footer groups' titles. */
+    juce::Label& getReadoutTitle() noexcept { return *readoutTitle; }
+    static constexpr const char* readoutTitleId = "readout.title";
 
     /** The cached background (#51); paint() only blits its image. */
     PanelRenderer& getPanelRenderer() noexcept { return panel; }
@@ -96,6 +99,7 @@ private:
     std::vector<std::unique_ptr<ButtonAttachment>> buttonAttachments;
     std::vector<std::unique_ptr<ComboAttachment>> comboAttachments;
     std::unique_ptr<ParameterReadout> readout;
+    std::unique_ptr<juce::Label> readoutTitle;
     std::vector<std::vector<int>> rows; // section indices per row (not the footer)
     std::vector<int> footerSections;    // section indices in the footer strip
     int sectionHeight = 0;

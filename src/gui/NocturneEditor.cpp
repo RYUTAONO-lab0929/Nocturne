@@ -14,7 +14,7 @@ std::unique_ptr<juce::Label> makeCaption (const char* text)
 {
     auto l = std::make_unique<juce::Label> (juce::String(), juce::String (text).toUpperCase());
     l->setJustificationType (juce::Justification::centredTop);
-    l->setBorderSize ({ 2, 0, 0, 0 });
+    l->setBorderSize ({ 2, metrics::captionInset, 0, metrics::captionInset }); // wraps where cellWidthFor measured
     l->setMinimumHorizontalScale (1.0f); // wrap to a second line, never squeeze
     l->setInterceptsMouseClicks (false, false);
     return l;
@@ -198,8 +198,6 @@ NocturneEditor::NocturneEditor (juce::AudioProcessor& owner,
         // As many "More" sections as needed, each no wider than one row, so
         // every control stays inside the (fixed-size) editor.
         Section* more = nullptr;
-        for (const auto* hidden : kHiddenParams) // deliberately not shown (PanelSections.h)
-            placed.insert (hidden);
         for (const auto& spec : state::kParams)
             if (placed.count (spec.id) == 0)
             {
@@ -212,6 +210,15 @@ NocturneEditor::NocturneEditor (juce::AudioProcessor& owner,
 
     readout = std::make_unique<ParameterReadout> (owner);
     addAndMakeVisible (*readout);
+    readoutTitle = std::make_unique<juce::Label> (juce::String(), "VALUE");
+    readoutTitle->setComponentID (readoutTitleId);
+    readoutTitle->setFont (lnf.labelFont (type::footerTitleHeight, type::sectionTitleTracking));
+    readoutTitle->setColour (juce::Label::textColourId, palette::brassGold);
+    readoutTitle->setJustificationType (juce::Justification::centredLeft);
+    readoutTitle->setBorderSize ({});
+    readoutTitle->setInterceptsMouseClicks (false, false);
+    readoutTitle->setAccessible (false); // the read-out itself announces name and value
+    addAndMakeVisible (*readoutTitle);
 
     // Flow the sections into rows no wider than metrics::maxRowWidth; a section
     // marked Place::newRow starts a row. Footer sections go to the footer strip.
@@ -329,5 +336,6 @@ void NocturneEditor::resized()
     readout->setBounds (x, controlBandTop + (controlBandHeight - metrics::displayHeight) / 2,
                         ParameterReadout::numDigits * metrics::displayDigitWidth + 28 + metrics::displayNameWidth,
                         metrics::displayHeight);
+    readoutTitle->setBounds (x, groupTop, readout->getWidth(), metrics::footerTitleBand);
 }
 } // namespace nocturne::gui

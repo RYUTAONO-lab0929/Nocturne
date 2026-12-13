@@ -55,14 +55,10 @@ struct PanelSection
     Place place = Place::next;
 };
 
-/** Parameters the panel deliberately does not show. Only parameters that are not
-    automatable (program data or actions) may be listed here, and a listed
-    parameter must not also be in kPanelSections (test_gui_layout.cpp). Empty:
-    every one of the 103 parameters has a control. The candidates were the
-    actions (Chord Learn, Sequencer Record, Rest/Tie, Step Back) and the stored
-    chord notes, but the panel is their only user interface, so they stay. */
-inline const std::vector<const char*> kHiddenParams = {};
-
+// Every parameter has a place here: none is deliberately hidden. The
+// non-automatable ones (the chord memory, Chord Learn and the sequencer's
+// Record / Rest-Tie / Back) are exactly those whose only interface is this
+// panel (#54 review), so a hidden list would point the wrong way.
 inline const std::vector<PanelSection> kPanelSections = {
     // Row 1
     { "Poly Mod",

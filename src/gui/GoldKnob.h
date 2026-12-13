@@ -76,6 +76,11 @@ public:
     bool isReadoutShowing() const noexcept;
     juce::String getReadoutText() const;
 
+    /** How many times the knob has told assistive technology that its value
+        changed (AccessibilityEvent::valueChanged): once per change of value, from
+        any source (#54 review). */
+    int getAccessibleValueNotifications() const noexcept { return accessibleValueNotifications; }
+
     /** True while a drag gesture is open on the parameter. */
     bool isDragging() const noexcept { return dragGestureOpen; }
 
@@ -124,6 +129,7 @@ private:
     float dragNormalised = 0.0f; // unsnapped drag position, so slow drags still move stepped values
     float lastDragY = 0.0f;
     float wheelResidual = 0.0f; // smooth-scroll remainder below one step of a stepped parameter
+    int accessibleValueNotifications = 0;
 
     std::unique_ptr<Readout> readout;
     juce::ParameterAttachment attachment; // last: its callback uses the members above

@@ -110,23 +110,6 @@ float controlValue01 (juce::Component& c)
     return -1.0f;
 }
 
-bool isHidden (const char* id)
-{
-    for (const auto* h : gui::kHiddenParams)
-        if (juce::String (h) == id)
-            return true;
-    return false;
-}
-
-bool inTable (const char* id)
-{
-    for (const auto& s : gui::kPanelSections)
-        for (const auto& c : s.controls)
-            if (juce::String (c.paramId) == id)
-                return true;
-    return false;
-}
-
 /** Walnut: a dark, warm brown (as in test_gui_panel.cpp). */
 bool isWood (juce::Colour c)
 {
@@ -153,7 +136,7 @@ struct GestureCounter final : juce::AudioProcessorParameter::Listener
 };
 } // namespace
 
-TEST_CASE ("Every parameter has exactly one bound control, or is on the justified hidden list", "[gui][layout]")
+TEST_CASE ("Every parameter has exactly one bound control in its designed place", "[gui][layout]")
 {
     JuceSession s;
     NocturneProcessor p;
@@ -167,29 +150,13 @@ TEST_CASE ("Every parameter has exactly one bound control, or is on the justifie
     for (const auto& spec : state::kParams)
     {
         INFO ("parameter " << spec.id << " (" << spec.name << ")");
-        if (isHidden (spec.id))
-            CHECK (count[spec.id] == 0);
-        else
-            CHECK (count[spec.id] == 1);
+        CHECK (count[spec.id] == 1); // nothing is hidden (PanelSections.h)
     }
     // No control for anything that is not a parameter.
     for (const auto& [id, n] : count)
     {
         INFO ("control id " << id);
         CHECK (state::indexOf (id.toStdString()).has_value());
-    }
-
-    // The hidden list may only hold real, non-automatable parameters (program data
-    // or actions) that the table does not also place, each once.
-    std::set<juce::String> hidden;
-    for (const auto* id : gui::kHiddenParams)
-    {
-        INFO ("hidden " << id);
-        const auto index = state::indexOf (id);
-        REQUIRE (index.has_value());
-        CHECK_FALSE (state::kParams[*index].automatable);
-        CHECK_FALSE (inTable (id));
-        CHECK (hidden.insert (id).second);
     }
 
     // With the full table every parameter has its designed place: nothing falls
@@ -212,8 +179,6 @@ TEST_CASE ("Moving each control changes its parameter, and changing the paramete
     int checked = 0;
     for (const auto& spec : state::kParams)
     {
-        if (isHidden (spec.id))
-            continue;
         INFO ("parameter " << spec.id);
         auto* c = byId[spec.id];
         REQUIRE (c != nullptr);
@@ -239,7 +204,7 @@ TEST_CASE ("Moving each control changes its parameter, and changing the paramete
         }
         ++checked;
     }
-    CHECK (checked == (int) (state::kParamCount - gui::kHiddenParams.size()));
+    CHECK (checked == (int) state::kParamCount);
 }
 
 TEST_CASE ("Sections follow the approved concept's rows, with Glide and Voice in the footer strip", "[gui][layout]")
@@ -324,6 +289,7 @@ TEST_CASE ("No two controls or captions overlap, and everything sits on the face
             juce::Rectangle<int> r;
         };
         std::vector<Item> items;
+        std::map<juce::String, std::map<juce::String, int>> captionLines; // section -> caption -> lines
         const auto font = editor.getNocturneLookAndFeel().labelFont (gui::type::controlLabelHeight,
                                                                     gui::type::controlLabelTracking);
         for (auto* c : controlsOf (editor))
@@ -338,28 +304,50 @@ TEST_CASE ("No two controls or captions overlap, and everything sits on the face
                              << group->getBounds().toString());
             CHECK (group->getLocalBounds().withTrimmedTop (titleBand).contains (c->getBounds()));
 
-            // The caption: inside the section too, and its text fits its cell in at
-            // most two lines without squeezing, with captionInset clear either side.
+            // The caption: inside the section too; it is drawn in a band that holds
+            // two lines, captionInset in from either side of the cell, and its text
+            // fits that width in at most two lines without squeezing.
             juce::String text;
-            int captionWidth = 0;
+            int captionWidth = 0, bandHeight = 0;
             if (auto* cap = captionOf (*c))
             {
                 items.push_back ({ c->getComponentID() + ".caption", inEditor (editor, *cap) });
                 CHECK (group->getLocalBounds().withTrimmedTop (titleBand).contains (cap->getBounds()));
                 CHECK (cap->getMinimumHorizontalScale() == 1.0f);
+                const auto border = cap->getBorderSize();
+                CHECK (border.getLeft() == gui::metrics::captionInset);
+                CHECK (border.getRight() == gui::metrics::captionInset);
                 text = cap->getText();
-                captionWidth = cap->getWidth();
+                captionWidth = cap->getWidth() - border.getLeftAndRight();
+                bandHeight = cap->getHeight() - border.getTopAndBottom();
             }
             else if (auto* b = dynamic_cast<juce::Button*> (c)) // a switch draws its own caption
             {
                 text = b->getButtonText();
-                captionWidth = b->getWidth();
+                const auto area = gui::NocturneLookAndFeel::switchCaptionArea (b->getLocalBounds().toFloat());
+                CHECK (area.getWidth() == (float) (b->getWidth() - 2 * gui::metrics::captionInset));
+                captionWidth = (int) area.getWidth();
+                bandHeight = (int) area.getHeight();
             }
-            INFO ("caption '" << text << "' in " << captionWidth << " px");
+            INFO ("caption '" << text << "' in " << captionWidth << " x " << bandHeight << " px");
             CHECK (text.isNotEmpty());
-            CHECK (gui::NocturneEditor::captionLines (font, text, captionWidth - 2 * gui::metrics::captionInset) <= 2);
+            const auto lines = gui::NocturneEditor::captionLines (font, text, captionWidth);
+            CHECK (lines <= 2);
+            CHECK ((float) bandHeight >= 2.0f * font.getHeight()); // room for the second line
+            captionLines[group->getText()][text.toUpperCase()] = lines;
         }
+        // The same caption wraps the same way within a section, and two-word
+        // captions that differ in one letter wrap alike ("LP FILTER" / "HP FILTER").
+        for (auto& [section, byText] : captionLines)
+            if (byText.count ("LP FILTER") != 0 && byText.count ("HP FILTER") != 0)
+            {
+                INFO ("section " << section);
+                CHECK (byText["LP FILTER"] == byText["HP FILTER"]);
+            }
         items.push_back ({ "readout", editor.getReadout().getBounds() });
+        items.push_back ({ "readout title", editor.getReadoutTitle().getBounds() });
+        CHECK (editor.getReadoutTitle().getText() == "VALUE");
+        CHECK (editor.getReadoutTitle().getBottom() <= editor.getReadout().getY());
         items.push_back ({ "logo", gui::PanelRenderer::logoArea (editor.getWidth(), editor.getHeight(),
                                                                  { editor.getNocturneLookAndFeel().scriptFont (gui::type::logoHeight) }) });
 
@@ -467,6 +455,27 @@ TEST_CASE ("Every control is announced by its parameter's name and its place on 
     NocturneProcessor p;
     gui::NocturneEditor editor (p, p.getState());
     auto& apvts = p.getState();
+    // On the desktop (a native peer, not shown) so that getAccessibilityHandler()
+    // works as it does in a host; without a window server that part is skipped.
+    editor.addToDesktop (0);
+    const bool live = editor.getPeer() != nullptr;
+    if (! live)
+        WARN ("no native peer: the live accessibility handlers are not checked");
+    struct RemoveFromDesktop
+    {
+        juce::Component& c;
+        ~RemoveFromDesktop() { c.removeFromDesktop(); }
+    } removeFromDesktop { editor };
+
+    const auto expectedRole = [] (juce::Component& c)
+    {
+        if (dynamic_cast<gui::GoldKnob*> (&c) != nullptr)
+            return juce::AccessibilityRole::slider;
+        if (dynamic_cast<juce::ToggleButton*> (&c) != nullptr)
+            return juce::AccessibilityRole::toggleButton;
+        return juce::AccessibilityRole::comboBox; // ComboBox and LedSelector
+    };
+    int checked = 0;
     for (const auto& section : gui::kPanelSections)
         for (const auto& ctl : section.controls)
         {
@@ -484,7 +493,54 @@ TEST_CASE ("Every control is announced by its parameter's name and its place on 
             REQUIRE (handler != nullptr);
             CHECK (handler->getTitle() == param->getName (64));
             CHECK (handler->getDescription() == juce::String (section.title) + ": " + ctl.caption);
+            CHECK (handler->getRole() == expectedRole (*c));
+
+            // Reachable by assistive technology: accessible, and (with a peer) with a
+            // live handler of the right role whose title is the parameter's name.
+            CHECK (c->isAccessible());
+            if (live)
+            {
+                auto* liveHandler = c->getAccessibilityHandler();
+                REQUIRE (liveHandler != nullptr);
+                CHECK (liveHandler->getRole() == expectedRole (*c));
+                CHECK (liveHandler->getTitle() == param->getName (64));
+                CHECK_FALSE (liveHandler->isIgnored());
+            }
+            ++checked;
         }
+    CHECK (checked == (int) state::kParamCount);
+}
+
+TEST_CASE ("Knobs and LED selectors tell assistive technology when their value changes", "[gui][layout]")
+{
+    // As JUCE's Slider and ComboBox do: one valueChanged notification per change of
+    // value, whatever its source (the control itself, automation), none for a
+    // write of the same value.
+    JuceSession s;
+    NocturneProcessor p;
+    auto& apvts = p.getState();
+
+    auto& shape = *apvts.getParameter (pid::lfoShape);
+    gui::LedSelector sel (shape);
+    sel.setBounds (0, 0, 48, 66);
+    CHECK (sel.getAccessibleValueNotifications() == 0);
+    sel.selectIndex (2);
+    CHECK (sel.getAccessibleValueNotifications() == 1);
+    shape.setValueNotifyingHost (shape.convertTo0to1 (4.0f)); // automation
+    CHECK (sel.getAccessibleValueNotifications() == 2);
+    shape.setValueNotifyingHost (shape.convertTo0to1 (4.0f)); // unchanged
+    CHECK (sel.getAccessibleValueNotifications() == 2);
+
+    auto& cutoff = *apvts.getParameter (pid::lpfCutoff);
+    gui::GoldKnob knob (cutoff);
+    knob.setBounds (0, 0, 58, 58);
+    CHECK (knob.getAccessibleValueNotifications() == 0);
+    knob.keyPressed (juce::KeyPress (juce::KeyPress::homeKey));
+    CHECK (knob.getAccessibleValueNotifications() == 1);
+    cutoff.setValueNotifyingHost (0.5f);
+    CHECK (knob.getAccessibleValueNotifications() == 2);
+    cutoff.setValueNotifyingHost (0.5f);
+    CHECK (knob.getAccessibleValueNotifications() == 2);
 }
 
 TEST_CASE ("LED selector: clicks, keys and accessibility select a choice as one gesture each", "[gui][layout][led]")
@@ -518,10 +574,14 @@ TEST_CASE ("LED selector: clicks, keys and accessibility select a choice as one 
         CHECK (g.ends == 1);
     }
     // Rows do not overlap and stack top to bottom inside the component.
-    for (int k = 0; k + 1 < sel.getNumChoices(); ++k)
+    for (int k = 0; k < sel.getNumChoices(); ++k)
     {
-        CHECK (sel.rowArea (k).getBottom() <= sel.rowArea (k + 1).getY());
-        CHECK (sel.getLocalBounds().contains (sel.rowArea (k)));
+        INFO ("row " << k);
+        CHECK_FALSE (sel.rowArea (k).isEmpty());
+        CHECK (sel.getLocalBounds().contains (sel.rowArea (k))); // the last row too
+        CHECK (sel.getLocalBounds().contains (sel.getLed (k).getBounds()));
+        if (k + 1 < sel.getNumChoices())
+            CHECK (sel.rowArea (k).getBottom() <= sel.rowArea (k + 1).getY());
     }
 
     sel.keyPressed (juce::KeyPress (juce::KeyPress::downKey));
@@ -535,6 +595,22 @@ TEST_CASE ("LED selector: clicks, keys and accessibility select a choice as one 
     sel.keyPressed (juce::KeyPress (juce::KeyPress::endKey));
     CHECK (index() == 4);
     CHECK_FALSE (sel.keyPressed (juce::KeyPress ('x')));
+    // Left / right step like up / down.
+    CHECK (sel.keyPressed (juce::KeyPress (juce::KeyPress::leftKey)));
+    CHECK (index() == 3);
+    CHECK (sel.keyPressed (juce::KeyPress (juce::KeyPress::leftKey)));
+    CHECK (index() == 2);
+    CHECK (sel.keyPressed (juce::KeyPress (juce::KeyPress::rightKey)));
+    CHECK (index() == 3);
+    // Cmd / Ctrl / Alt + arrow goes to the host untouched.
+    for (auto mod : { juce::ModifierKeys::commandModifier, juce::ModifierKeys::ctrlModifier, juce::ModifierKeys::altModifier })
+    {
+        CHECK_FALSE (sel.keyPressed (juce::KeyPress (juce::KeyPress::downKey, juce::ModifierKeys (mod), 0)));
+        CHECK_FALSE (sel.keyPressed (juce::KeyPress (juce::KeyPress::rightKey, juce::ModifierKeys (mod), 0)));
+        CHECK (index() == 3);
+    }
+    sel.keyPressed (juce::KeyPress (juce::KeyPress::endKey));
+    CHECK (index() == 4);
 
     // Automation moves the selector and its LEDs.
     param.setValueNotifyingHost (param.convertTo0to1 (1.0f));
@@ -562,11 +638,16 @@ TEST_CASE ("LED selector: clicks, keys and accessibility select a choice as one 
         CHECK (g.ends == 1);
     }
 
-    // Disabled: clicks do nothing.
+    // Disabled: clicks, keys, accessible text and the press action do nothing.
     sel.setEnabled (false);
     sel.mouseDown (mouseAt (sel, sel.rowArea (0).getCentre()));
     CHECK (index() == 2);
     CHECK (value->isReadOnly());
+    CHECK_FALSE (sel.keyPressed (juce::KeyPress (juce::KeyPress::homeKey)));
+    value->setValueAsString ("Triangle");
+    handler->getActions().invoke (juce::AccessibilityActionType::press);
+    sel.selectIndex (0);
+    CHECK (index() == 2);
 }
 
 TEST_CASE ("LED selector legends are short upper-case words", "[gui][layout][led]")

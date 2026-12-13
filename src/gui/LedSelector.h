@@ -43,7 +43,12 @@ public:
     /** The selected index as 0..1 over the choices (0 for the first, 1 for the last). */
     float getNormalisedValue() const noexcept;
 
-    /** Selects choice `index` (clamped) as the user would: one complete gesture. */
+    /** How many times the selector has told assistive technology that its value
+        changed (AccessibilityEvent::valueChanged): once per change of selection. */
+    int getAccessibleValueNotifications() const noexcept { return accessibleValueNotifications; }
+
+    /** Selects choice `index` (clamped) as the user would: one complete gesture.
+        Nothing happens while the selector is disabled. */
     void selectIndex (int index);
 
     juce::RangedAudioParameter& getParameter() const noexcept { return param; }
@@ -76,6 +81,7 @@ private:
     juce::StringArray names;
     int selected = 0;
     bool keyboardFocusShown = false;
+    int accessibleValueNotifications = 0;
     std::vector<std::unique_ptr<Led>> leds;
     juce::ParameterAttachment attachment; // last: its callback uses the members above
 

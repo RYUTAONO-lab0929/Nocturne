@@ -209,6 +209,13 @@ juce::Rectangle<float> NocturneLookAndFeel::switchLedArea (juce::Rectangle<float
         .withCentre ({ bounds.getCentreX(), band.getY() + band.getHeight() * 0.30f });
 }
 
+juce::Rectangle<float> NocturneLookAndFeel::switchCaptionArea (juce::Rectangle<float> bounds) noexcept
+{
+    // The caption band, less captionInset either side: the same width the editor's
+    // caption labels wrap in, so switch and knob captions wrap by one rule (#54).
+    return bounds.withTop (bounds.getBottom() - (float) metrics::labelHeight).reduced ((float) metrics::captionInset, 0.0f);
+}
+
 void NocturneLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool highlighted, bool down)
 {
     using namespace palette;
@@ -236,7 +243,7 @@ void NocturneLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButto
 
     g.setColour (findColour (juce::ToggleButton::textColourId).withMultipliedAlpha (alpha));
     g.setFont (labelFont (type::controlLabelHeight, type::controlLabelTracking));
-    g.drawFittedText (b.getButtonText().toUpperCase(), bounds.withTop (captionTop).toNearestInt(),
+    g.drawFittedText (b.getButtonText().toUpperCase(), switchCaptionArea (bounds).toNearestInt(),
                       juce::Justification::centredTop, 2, 1.0f); // wrap, never squeeze
 }
 

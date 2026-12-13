@@ -136,6 +136,9 @@ def parse_panel(panel_text, schema_text):
         else:
             assert sections, "a panel control before the first section"
             sections[-1][1].append((pids[m.group("pid")], m.group("cap")))
+    # Guard against the regex silently skipping a control it cannot read.
+    parsed = sum(len(controls) for _, controls in sections)
+    assert parsed == body.count("pid::"), f"parsed {parsed} panel controls, the table names {body.count('pid::')}"
     return sections
 
 
@@ -322,6 +325,15 @@ def test_schema_parser_resolves_named_ranges():
               "inline constexpr int kSlotATypeCount = static_cast<int> (Type::three); // Off + 2\n"
     parsed = parse_schema(schema_text, fx_text)
     assert parsed["fx_type"]["choices"] == ["Off", "One", "Two"]
+
+
+def test_panel_parser_refuses_an_unreadable_control():
+    schema_text = 'inline constexpr const char* a = "a_param";\ninline constexpr const char* b = "b_param";\n'
+    good = 'kPanelSections = {\n    { "Sec", { { pid::a, "A" }, { pid::b, "B", Widget::ledColumn } } },\n};\n'
+    assert parse_panel(good, schema_text) == [("Sec", [("a_param", "A"), ("b_param", "B")])]
+    bad = 'kPanelSections = {\n    { "Sec", { { pid::a, "A" }, { pid::b, "B", 3 } } },\n};\n'
+    with pytest.raises(AssertionError, match="panel controls"):
+        parse_panel(bad, schema_text)
 
 
 def test_schema_parser_refuses_an_unreadable_entry():
