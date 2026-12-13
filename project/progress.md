@@ -483,3 +483,18 @@ Resume: open the repo in Claude Code and run
 - Owner / hardware only: the Ableton checks M1-M22 in docs/validation/ABLETON.md; hardware calibration #19 and #70-#72; #196 item 3 (real-release run).
 - Not verified: listening, auval, Ableton Live loading, M1 CPU, a real GitHub release, and any hardware comparison (no hardware data).
 - Next: #51 panel renderer, #54 panel layout, #55 preset browser, #56 MIDI learn/undo/resize, #60 factory presets, #58 MPE, #170, #181, #200, and the follow-ups #192-#194, #202, #205.
+
+## Iteration 48 — 2026-12-14
+- Merged in this batch (4 PRs, one at a time, each on current main):
+  - #207 (closes #51): cached walnut frame and piano-black panel renderer (procedural grain, fixed seed, no photo assets).
+  - #209 (closes #54): panel layout per the approved concept, re-flowed into rows; every one of the 103 parameters bound to exactly one control.
+  - #210 (ci): `scripts/test.sh` runs ctest in parallel; the DSP job timeout goes from 30 to 45 minutes as headroom. The DSP + ASan/UBSan job took 23-27 minutes before (one run hit the 30-minute timeout); it took about 15.5 minutes on PR #210 and 16.8 minutes on main 38f4a79.
+  - #208 (refs #196): rollback source no longer depends on backup-set name order (`backups/.latest`), plus the remaining review nits. #196 item 3 (real-release run) stays owner-only.
+- Open: PR #212 (#56 MIDI learn, undo/redo, resizing/Retina), under review, not merged; its tests are not counted below.
+- Test totals on main, verified from main CI run 49147641177 (38f4a79): plug-in tests 128 cases, dsp ctest 499/499, pytest 168 passed.
+- CI on main: the run on 38f4a79 (#210) is red. The plug-in job failed 1 of 128 cases: "Every editor switch has an LED that follows its parameter", the cross-thread automation check for `polymod_dest_freq1` (tests/integration/test_gui_display.cpp:374, LED state 2, expected off). The same test passed on main 37247ac and on PR #210, and #210 does not touch the plug-in tests, so it looks timing-dependent; not yet tracked in an issue. The DSP job of the run on 37247ac (#209) was cancelled because no macOS arm64 runner was acquired (capacity), not by a test. The run on 78744b9 (#208) was still queued when this was written.
+- Issues filed: #211 (valueChanged a11y test does not detect a missing notifyAccessibilityEvent). Still open from earlier: #200, #202, #205.
+- Owner / hardware only: the Ableton checks M1-M22 in docs/validation/ABLETON.md; hardware calibration #19 and #70-#72; #196 item 3 (real-release run); freeing about 10 GB of disk would allow more parallel workers.
+- Evidence tags: still no MEASURED data.
+- Not verified: listening, auval, Ableton Live loading, M1 CPU, a real GitHub release, and any hardware comparison (no hardware data).
+- Next: #56 (PR #212), #55 preset browser, #58 MPE, #60 factory presets, #200, #211, #170, #181, #192-#194, and the follow-ups in #205 and #202.
