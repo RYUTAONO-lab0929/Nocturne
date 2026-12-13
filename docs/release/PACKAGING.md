@@ -117,14 +117,21 @@ without sudo.
 ```bash
 ./scripts/update.sh                      # latest published release
 ./scripts/update.sh --version 0.2.0      # a given release (tag v0.2.0)
+./scripts/update.sh --force              # reinstall even if that version is installed
+./scripts/update.sh --rollback           # put back what the last install/update replaced
 ./scripts/update.sh --from-source        # git fetch, main (fast-forward only), build, install
 ./scripts/update.sh --from-source --version 0.2.0   # build tag v0.2.0 instead
 ./scripts/update.sh --install-hook       # opt-in reminder after git pull (--remove-hook undoes it)
 ```
 
 Release mode finds the tag through the GitHub API (`releases/latest`, which never
-returns drafts or pre-releases) and downloads `SHA256SUMS` and the three zips with
-`curl` (HTTPS only). Before anything installed is touched it checks, and aborts with a
+returns drafts or pre-releases). **Already current:** if the installed VST3, AU and app
+all have that release's version (`CFBundleShortVersionString`, compared as an exact
+string: `0.10.0` is not `0.1.0`, and there is no "newer than" logic, so `--version`
+can also go back), it says so, exits 0 and changes nothing: no download, no backup set,
+the bundles are not touched. If one bundle is missing or they differ, it updates as
+usual. `--force` reinstalls anyway (release mode only). Otherwise it downloads
+`SHA256SUMS` and the three zips with `curl` (HTTPS only). Before anything installed is touched it checks, and aborts with a
 non-zero exit and "nothing was changed" on any failure:
 
 - every zip's SHA-256 equals its single `SHA256SUMS` entry (a failed download, a missing
@@ -154,9 +161,43 @@ item).
 
 **Rolling back.** install.sh keeps the version it replaced in
 `~/Library/Application Support/Nocturne/backups/<time>/` (`0` = VST3, `1` = AU,
-`2` = Standalone app; the newest 3 sets are kept) and prints the folder. Either install
-the older release again (`./scripts/update.sh --version <old>`), or move those three
-bundles back by hand. There is no `--rollback` command yet.
+`2` = Standalone app; this run's set plus the 2 newest older install sets are kept) and
+prints the folder. `./scripts/update.sh --rollback` puts that version back:
+
+- It takes the **newest install backup set** by name (`<UTC time>-<pid>`, so ordered to
+  the second; sets from `uninstall.sh`, named `…-uninstall`, are never used). With no
+  such set it stops with "no backup to roll back to" and changes nothing. A set that
+  lacks one of the three slots is refused (restore its slots by hand, below).
+- It runs `scripts/install.sh --no-resign --from-backup <set>`, the same transaction as
+  an install: the three bundles are **copied** to staging (the set itself is not moved),
+  their signatures must verify with `codesign --verify --deep --strict` and are never
+  re-signed, then each is swapped in; a failure or Ctrl-C/TERM/HUP part-way puts the
+  previous bundles back.
+- The bundles it replaces go into a new backup set, so a second `--rollback` undoes the
+  first (and a third undoes that). After `uninstall.sh` nothing is replaced, so no new
+  set is made.
+- Pruning runs only after the swap, and the set being restored is never pruned by its
+  own run.
+- No download, no network, no `--version`, `--force` or `--from-source` with it. There
+  is no `--dry-run` (update.sh has none).
+
+*Why in update.sh:* rollback is a "change the installed version" command, like the
+release and source updates, and update.sh already tells you how to go back; the swap
+itself is install.sh's existing transaction, given a backup set as its source
+(`--from-backup`), so there is one swap and rollback implementation, not two.
+uninstall.sh stays a plain remove.
+
+By hand (fallback; replace `<time>` with the folder; skip a slot that does not exist):
+
+```bash
+B="$HOME/Library/Application Support/Nocturne/backups/<time>"
+mv "$B/0" "$HOME/Library/Audio/Plug-Ins/VST3/Nocturne.vst3"
+mv "$B/1" "$HOME/Library/Audio/Plug-Ins/Components/Nocturne.component"
+mv "$B/2" "$HOME/Applications/Nocturne.app"
+```
+
+(move or delete the installed bundles first). Or install the older release again with
+`./scripts/update.sh --version <old>`.
 
 **Signing.** Releases are ad-hoc signed only, not Developer ID, not notarized, and
 update.sh says so. `curl` does not set the `com.apple.quarantine` attribute (only
@@ -203,15 +244,23 @@ is also set; update.sh then prints a TEST MODE warning. It is a base URL
 real path is untested: the `api.github.com` JSON for `releases/latest`, the redirect from
 `github.com/…/releases/download/` to the download CDN under `--proto =https`, and
 GitHub's unauthenticated API rate limit (60 requests an hour per IP; `--version` skips
-the API call). A manual run of `./scripts/update.sh` against the first real release is
-pending and should be recorded here.
+the API call). **Pending (manual, #196 item 3):** after the first tagged release, run
+`./scripts/update.sh` against it once (with an older or no Nocturne installed), then
+run it again to see the "already installed" skip, then `--rollback`, and record the
+date, release and output here. This has not been done yet.
 `tests/scripts/test_update.sh` builds fake releases with `package.sh` from small signed
 fake bundles and serves them this way (no network, temporary HOME). It covers good
 updates, `--version`, checksum mismatches (the old install must stay intact), a missing
 `SHA256SUMS` or entry, universal / x86_64 bundles and a non-arm64 Mac, an altered
 bundle, a wrong bundle version, a zip with stray or `..` paths, failed downloads, an
 `http://` source, test mode without `NOCTURNE_TESTING`, bad metadata,
-`install.sh --no-resign` (and that update.sh passes it), `--from-source` (in a scratch
+`install.sh --no-resign` (and that update.sh passes it), skip-if-current (no download,
+no change in inode/mtime/ctime or backup sets; mixed or missing bundles and
+`0.1.0`/`0.10.0`/`0.2.0` are not skipped) and `--force`, `--rollback` (byte-identical
+restore, the source set left intact, rollback after rollback, no backup set, uninstall
+sets ignored, an incomplete or altered set refused, Ctrl-C while staging, right after a
+move-aside and right after the last bundle was placed, pruning, after `uninstall.sh`),
+`--from-source` (in a scratch
 clone with a stub `build.sh` and a submodule whose pin moves: tag, main, dirty tree,
 failed build with the way back, unknown tag, submodule drift via a no-op
 `submodule update` and via `update = none`, a deinit'ed submodule), the hook (install, idempotence, reminder on `git pull`, keeping and

@@ -62,9 +62,14 @@ Contents: [Scope and safety](#1-scope-and-safety) ·
   `./scripts/uninstall.sh`. It moves the bundles into a backup set
   (`…/backups/<time>-uninstall/`) rather than deleting them. If you had an older
   Nocturne installed before, it is in the backup folder `install.sh` printed (or in your
-  copy). The slots are numbered, not named: `0` is the VST3, `1` the AU, `2` the app.
-  After `uninstall.sh`, put them back with (replace `<time>` with the printed folder;
-  skip a line whose slot does not exist):
+  copy). If you installed only once during this session, `./scripts/update.sh --rollback`
+  puts that older version back: it restores the newest install backup set (never an
+  uninstall set), verifies the signatures and refuses an incomplete set
+  ([PACKAGING.md](../release/PACKAGING.md), "Rolling back"). After several installs the
+  newest set holds an earlier test build instead, so check the version it prints, or
+  restore by hand. The slots are numbered, not named: `0` is the VST3, `1` the AU, `2`
+  the app. After `uninstall.sh`, put them back by hand with (replace `<time>` with the
+  printed folder; skip a line whose slot does not exist):
 
   ```bash
   B="$HOME/Library/Application Support/Nocturne/backups/<time>"
