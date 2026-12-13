@@ -300,6 +300,12 @@ TEST_CASE ("LED bound to a parameter follows it, including host automation from 
     led.unbind();
     unison.setValueNotifyingHost (0.0f);
     CHECK (led.getState() == Led::State::on); // no longer follows
+
+    // Binding shows the parameter's current value at once.
+    unison.setValueNotifyingHost (1.0f);
+    Led late;
+    late.bindToParameter (unison);
+    CHECK (late.getState() == Led::State::on);
 }
 
 TEST_CASE ("Every editor switch has an LED that follows its parameter", "[gui][led]")
