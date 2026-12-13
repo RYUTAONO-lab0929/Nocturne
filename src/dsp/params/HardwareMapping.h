@@ -157,7 +157,7 @@ struct HardwareValues
     // the size are ignored. Chord Learn is the Nocturne capture switch.
     float chordSize = 0.0f;
     float chordNotes[6] = { 60.0f, 60.0f, 60.0f, 60.0f, 60.0f, 60.0f };
-    bool chordLearn = false;
+    bool chordLearn = false; // capture switch for the plug-in only: toSynthParams does not read it
 };
 
 /** Glide Rate 0-127 -> seconds (INFERRED, U-GLD-1): 0 = instant, otherwise

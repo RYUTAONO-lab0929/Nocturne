@@ -202,6 +202,9 @@ inline LoadResult fromEntries (int version, const std::vector<Entry>& entries, S
             v = std::round (v);
         r.values[*idx] = static_cast<float> (v);
     }
+    // Chord Learn is an action, not part of a sound: no session, undo or
+    // preset ever reopens learning.
+    r.values[*indexOf (pid::chordLearn)] = 0.0f;
     r.ok = true;
     return r;
 }
@@ -327,8 +330,9 @@ inline std::string writePresetText (const ParamValues& values, std::string_view 
         out += (c < 0x20 || c == 0x7f) ? ' ' : ch;
     }
     out += "\n";
-    for (std::size_t i = 0; i < kParamCount; ++i)
-        out += std::string (kParams[i].id) + " " + detail::formatNumber (values[i]) + "\n";
+    const auto learn = indexOf (pid::chordLearn);
+    for (std::size_t i = 0; i < kParamCount; ++i) // Chord Learn always written off (an action)
+        out += std::string (kParams[i].id) + " " + detail::formatNumber (learn && i == *learn ? 0.0f : values[i]) + "\n";
     return out;
 }
 

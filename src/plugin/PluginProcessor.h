@@ -17,7 +17,7 @@ class NocturneProcessor final : public juce::AudioProcessor
 {
 public:
     NocturneProcessor();
-    ~NocturneProcessor() override = default;
+    ~NocturneProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -57,7 +57,10 @@ public:
     void setEffectFactory (dsp::fx::Factory f) { fxFactory = std::move (f); }
     /** Chord Learn (NOC-VOICE-002 part 2): message thread. Writes a chord the
         audio thread captured into the chord parameters; returns true when it
-        did. A timer calls it about 30 times a second. */
+        did. A message-thread timer calls it about 30 times a second, so a
+        capture is applied only while the host runs a message loop. Each
+        parameter that changes gets its own gesture (JUCE has no grouped
+        gesture), so a host may record up to 7 undo steps for one capture. */
     bool applyCapturedChord();
 
 

@@ -14,9 +14,10 @@ using Attr = juce::AudioParameterFloatAttributes;
 constexpr int kVersion = 1;
 
 std::unique_ptr<APF> makeFloat (const char* id, const char* name, NormalisableRange<float> range, float def,
-                                const char* unit = "")
+                                const char* unit = "", bool automatable = true)
 {
-    return std::make_unique<APF> (juce::ParameterID { id, kVersion }, name, range, def, Attr().withLabel (unit));
+    return std::make_unique<APF> (juce::ParameterID { id, kVersion }, name, range, def,
+                                  Attr().withLabel (unit).withAutomatable (automatable));
 }
 
 std::atomic<float>* raw (juce::AudioProcessorValueTreeState& s, const char* id)
@@ -40,21 +41,23 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         switch (p.kind)
         {
             case state::Kind::toggle:
-                layout.add (std::make_unique<juce::AudioParameterBool> (id, p.name, def >= 0.5f));
+                layout.add (std::make_unique<juce::AudioParameterBool> (
+                    id, p.name, def >= 0.5f, juce::AudioParameterBoolAttributes().withAutomatable (p.automatable)));
                 break;
             case state::Kind::choice:
             {
                 juce::StringArray names;
                 for (int c = 0; c <= (int) p.max; ++c)
                     names.add (p.choices[c]);
-                layout.add (std::make_unique<juce::AudioParameterChoice> (id, p.name, names, (int) def));
+                layout.add (std::make_unique<juce::AudioParameterChoice> (
+                    id, p.name, names, (int) def, juce::AudioParameterChoiceAttributes().withAutomatable (p.automatable)));
                 break;
             }
             case state::Kind::stepped:
-                layout.add (makeFloat (p.id, p.name, NormalisableRange<float> (p.min, p.max, 1.0f), def));
+                layout.add (makeFloat (p.id, p.name, NormalisableRange<float> (p.min, p.max, 1.0f), def, "", p.automatable));
                 break;
             case state::Kind::continuous:
-                layout.add (makeFloat (p.id, p.name, NormalisableRange<float> (p.min, p.max), def));
+                layout.add (makeFloat (p.id, p.name, NormalisableRange<float> (p.min, p.max), def, "", p.automatable));
                 break;
         }
     }

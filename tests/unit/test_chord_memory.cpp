@@ -338,3 +338,79 @@ TEST_CASE ("Chord memory survives a preset file round trip", "[chord][state]")
     text.replace (at, 21, "unison_chord_note2 128");
     CHECK_FALSE (state::parsePresetText (text).ok);
 }
+
+TEST_CASE ("Chord capture: a discard (state restore) drops the capture in progress and any not taken", "[chord][capture]")
+{
+    Chord c;
+    SECTION ("discard while learning: learning then ends without a publish")
+    {
+        ChordCapture cap;
+        cap.setLearning (true);
+        cap.noteOn (70);
+        cap.noteOn (74);
+        cap.discard();          // message thread: the state was restored ...
+        cap.setLearning (false); // ... and loaded Chord Learn off
+        CHECK_FALSE (cap.take (c));
+    }
+    SECTION ("discard after a publish the message thread has not taken yet")
+    {
+        ChordCapture cap;
+        cap.setLearning (true);
+        cap.noteOn (70);
+        cap.setLearning (false); // published with the old epoch
+        cap.discard();
+        CHECK_FALSE (cap.take (c));
+    }
+    SECTION ("discard while learning continues: keys from before are forgotten")
+    {
+        ChordCapture cap;
+        cap.setLearning (true);
+        cap.noteOn (70);
+        cap.discard();
+        cap.setLearning (true); // next block, still learning
+        cap.noteOn (48);
+        cap.setLearning (false);
+        REQUIRE (cap.take (c));
+        CHECK (c.size == 1);
+        CHECK (c.notes[0] == 48);
+    }
+    SECTION ("captures after a discard work as before")
+    {
+        ChordCapture cap;
+        cap.discard();
+        cap.setLearning (true);
+        cap.noteOn (60);
+        cap.noteOn (64);
+        cap.setLearning (false);
+        REQUIRE (cap.take (c));
+        CHECK (c.size == 2);
+        CHECK_FALSE (cap.take (c));
+    }
+}
+
+TEST_CASE ("Chord Learn is never loaded on and always written off", "[chord][state]")
+{
+    using namespace nocturne;
+    const auto learn = *state::indexOf (pid::chordLearn);
+    CHECK_FALSE (state::kParams[learn].automatable);
+    CHECK_FALSE (state::kParams[*state::indexOf (pid::chordSize)].automatable);
+    for (const char* id : pid::chordNotes)
+        CHECK_FALSE (state::kParams[*state::indexOf (id)].automatable);
+    CHECK (state::kParams[*state::indexOf (pid::unisonMode)].automatable);
+    for (const auto s : { state::Strictness::lenient, state::Strictness::strict })
+    {
+        const auto r = state::fromEntries (state::kCurrentVersion, { { pid::chordLearn, 1.0 }, { pid::chordSize, 2.0 } }, s);
+        REQUIRE (r.ok);
+        CHECK (r.values[learn] == 0.0f);
+        CHECK (r.values[*state::indexOf (pid::chordSize)] == 2.0f); // the chord itself loads
+    }
+    auto v = state::defaults();
+    v[learn] = 1.0f;
+    auto text = state::writePresetText (v, "Learning");
+    CHECK (text.find ("\nchord_learn 0\n") != std::string::npos);
+    const auto at = text.find ("chord_learn 0");
+    text.replace (at, 13, "chord_learn 1"); // a hand-edited file
+    const auto r = state::parsePresetText (text);
+    REQUIRE (r.ok);
+    CHECK (r.values[learn] == 0.0f);
+}

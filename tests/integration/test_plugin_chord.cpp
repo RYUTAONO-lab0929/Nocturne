@@ -120,3 +120,62 @@ TEST_CASE ("Plug-in state saves the chord and never reopens Chord Learn", "[plug
     CHECK (gatedNotes (b) == std::vector<int> { 60, 67 });
     b.releaseResources();
 }
+
+TEST_CASE ("Plug-in state restore during Chord Learn keeps the loaded chord", "[plugin][chord][state]")
+{
+    // Review of #178: the restore turns Chord Learn off; the keys collected
+    // before it must not then be stored over the chord just loaded.
+    JuceSession session;
+    NocturneProcessor src;
+    setParam (src, pid::chordSize, 2.0f);
+    setParam (src, pid::chordNote1, 48.0f);
+    setParam (src, pid::chordNote2, 55.0f);
+    juce::MemoryBlock mb;
+    src.getStateInformation (mb);
+
+    NocturneProcessor p;
+    prepare (p);
+    block (p);
+    setParam (p, pid::chordLearn, 1.0f);
+    block (p, { 70, 74 });
+    p.setStateInformation (mb.getData(), (int) mb.getSize());
+    CHECK (value (p, pid::chordLearn) == 0.0f);
+    block (p);
+    CHECK_FALSE (p.applyCapturedChord());
+    CHECK (value (p, pid::chordSize) == 2.0f);
+    CHECK (value (p, pid::chordNote1) == 48.0f);
+    CHECK (value (p, pid::chordNote2) == 55.0f);
+
+    // A capture published (learning ended) but not yet applied when the state
+    // is restored is dropped too.
+    setParam (p, pid::chordLearn, 1.0f);
+    block (p, { 70 });
+    setParam (p, pid::chordLearn, 0.0f);
+    block (p); // published
+    p.setStateInformation (mb.getData(), (int) mb.getSize());
+    CHECK_FALSE (p.applyCapturedChord());
+    CHECK (value (p, pid::chordNote1) == 48.0f);
+
+    // Learning after the restore works.
+    setParam (p, pid::chordLearn, 1.0f);
+    block (p, { 62 });
+    setParam (p, pid::chordLearn, 0.0f);
+    block (p);
+    REQUIRE (p.applyCapturedChord());
+    CHECK (value (p, pid::chordSize) == 1.0f);
+    CHECK (value (p, pid::chordNote1) == 62.0f);
+    p.releaseResources();
+}
+
+TEST_CASE ("Plug-in chord parameters and Chord Learn are not host-automatable", "[plugin][chord]")
+{
+    JuceSession session;
+    NocturneProcessor p;
+    for (const char* id : { pid::chordLearn, pid::chordSize, pid::chordNote1, pid::chordNote6 })
+    {
+        INFO (id);
+        CHECK_FALSE (p.getState().getParameter (id)->isAutomatable());
+    }
+    CHECK (p.getState().getParameter (pid::unisonMode)->isAutomatable());
+    CHECK (p.getState().getParameter (pid::lpfCutoff)->isAutomatable());
+}

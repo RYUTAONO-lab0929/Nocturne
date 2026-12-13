@@ -16,6 +16,11 @@ NocturneProcessor::NocturneProcessor()
     chordTimer.startTimerHz (30);
 }
 
+NocturneProcessor::~NocturneProcessor()
+{
+    chordTimer.stopTimer(); // first, on the message thread, before anything it calls goes
+}
+
 void NocturneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, samplesPerBlock);
@@ -193,10 +198,17 @@ bool NocturneProcessor::applyCapturedChord()
         prm->setValueNotifyingHost (prm->convertTo0to1 (v));
         prm->endChangeGesture();
     };
-    // Notes first, then the size, so the engine never sees the new size with old notes.
+    // Only values that change are written (fewer host undo steps). The audio
+    // thread may read the parameters between two writes and see a mixed
+    // chord for a block; that only releases the chord sounding (a changed
+    // chord does), and the next block plays the complete new chord.
+    auto storeIfChanged = [&] (const char* id, float v) {
+        if (apvts.getRawParameterValue (id)->load() != v)
+            store (id, v);
+    };
     for (int i = 0; i < chord.size; ++i)
-        store (pid::chordNotes[i], (float) chord.notes[(size_t) i]);
-    store (pid::chordSize, (float) chord.size);
+        storeIfChanged (pid::chordNotes[i], (float) chord.notes[(size_t) i]);
+    storeIfChanged (pid::chordSize, (float) chord.size);
     return true;
 }
 
@@ -238,11 +250,9 @@ void NocturneProcessor::setStateInformation (const void* data, int sizeInBytes)
             continue; // not a number: keep the default
         entries.push_back ({ child->getStringAttribute ("id").toStdString(), text.getDoubleValue() });
     }
-    auto loaded = state::fromEntries (version, entries, state::Strictness::lenient);
+    const auto loaded = state::fromEntries (version, entries, state::Strictness::lenient);
     if (! loaded.ok)
         return; // version < 1: unusable, keep the current state
-    // Chord Learn is an action, not part of a sound: a session never reopens learning.
-    loaded.values[*state::indexOf (pid::chordLearn)] = 0.0f;
 
     juce::ValueTree tree (apvts.state.getType());
     for (std::size_t i = 0; i < state::kParamCount; ++i)
@@ -253,6 +263,11 @@ void NocturneProcessor::setStateInformation (const void* data, int sizeInBytes)
         tree.appendChild (param, nullptr);
     }
     apvts.replaceState (tree);
+    // fromEntries loads Chord Learn off. Keys collected before this restore
+    // must not overwrite the chord it loads: drop them, and any capture not
+    // yet applied. After replaceState: a block that sees learning end before
+    // this publishes with the old epoch, which take() then refuses.
+    chordCapture.discard();
 }
 } // namespace nocturne
 

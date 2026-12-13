@@ -151,6 +151,9 @@ struct ParamSpec
     const char* const* choices; // choice only, max + 1 names
     float (*get) (const HardwareValues&);
     void (*set) (HardwareValues&, float);
+    /** False: hidden from host automation (program data or an action, not a
+        sound control). Still saved and settable by the plug-in itself. */
+    bool automatable = true;
 };
 
 namespace detail
@@ -269,16 +272,19 @@ inline constexpr ParamSpec kParams[] = {
     { pid::velCurve, "Velocity Curve", 0, 7, Kind::choice, detail::kCurves, NOCTURNE_FIELD (velCurve) },
     { pid::atCurve, "Aftertouch Curve", 0, 7, Kind::choice, detail::kCurves, NOCTURNE_FIELD (atCurve) },
     // Chord memory: saved with the program; the notes are MIDI note numbers in capture order.
-    { pid::chordSize, "Unison Chord Size", 0, 6, Kind::stepped, nullptr, NOCTURNE_FIELD (chordSize) },
-    { pid::chordNote1, "Unison Chord Note 1", 0, 127, Kind::stepped, nullptr, NOCTURNE_FIELD (chordNotes[0]) },
-    { pid::chordNote2, "Unison Chord Note 2", 0, 127, Kind::stepped, nullptr, NOCTURNE_FIELD (chordNotes[1]) },
-    { pid::chordNote3, "Unison Chord Note 3", 0, 127, Kind::stepped, nullptr, NOCTURNE_FIELD (chordNotes[2]) },
-    { pid::chordNote4, "Unison Chord Note 4", 0, 127, Kind::stepped, nullptr, NOCTURNE_FIELD (chordNotes[3]) },
-    { pid::chordNote5, "Unison Chord Note 5", 0, 127, Kind::stepped, nullptr, NOCTURNE_FIELD (chordNotes[4]) },
-    { pid::chordNote6, "Unison Chord Note 6", 0, 127, Kind::stepped, nullptr, NOCTURNE_FIELD (chordNotes[5]) },
+    // Not automatable: they are stored program data with no hardware NRPN (U-UNI-2), and every
+    // change releases the chord sounding, so automating them would only cut notes off.
+    { pid::chordSize, "Unison Chord Size", 0, 6, Kind::stepped, nullptr, NOCTURNE_FIELD (chordSize), false },
+    { pid::chordNote1, "Unison Chord Note 1", 0, 127, Kind::stepped, nullptr, NOCTURNE_FIELD (chordNotes[0]), false },
+    { pid::chordNote2, "Unison Chord Note 2", 0, 127, Kind::stepped, nullptr, NOCTURNE_FIELD (chordNotes[1]), false },
+    { pid::chordNote3, "Unison Chord Note 3", 0, 127, Kind::stepped, nullptr, NOCTURNE_FIELD (chordNotes[2]), false },
+    { pid::chordNote4, "Unison Chord Note 4", 0, 127, Kind::stepped, nullptr, NOCTURNE_FIELD (chordNotes[3]), false },
+    { pid::chordNote5, "Unison Chord Note 5", 0, 127, Kind::stepped, nullptr, NOCTURNE_FIELD (chordNotes[4]), false },
+    { pid::chordNote6, "Unison Chord Note 6", 0, 127, Kind::stepped, nullptr, NOCTURNE_FIELD (chordNotes[5]), false },
     // Chord Learn (Nocturne capture switch, stands in for the hardware gesture): on = collect the
-    // keys pressed, off = store them as the chord (PluginProcessor). Not a sound parameter.
-    { pid::chordLearn, "Chord Learn", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (chordLearn) },
+    // keys pressed, off = store them as the chord (PluginProcessor). An action, not a sound
+    // parameter: not automatable, always loaded off and written as 0 (StateFormat.h).
+    { pid::chordLearn, "Chord Learn", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (chordLearn), false },
 };
 #undef NOCTURNE_FIELD
 
