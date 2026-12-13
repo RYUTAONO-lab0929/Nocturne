@@ -410,3 +410,18 @@ Resume: open the repo in Claude Code and run
 - Orca: both workers still blocked by macOS privacy (waiting on the owner).
 - Next: #35 global Stereo/Mono, then #32 chord memory.
 
+## Iteration 44 — 2026-12-13
+- PR #169 merged (NOC-STEREO-001 part 2, closes #35): global Stereo/Mono.
+  - New plug-in parameter `stereo_mono`, appended (84 parameters). It is global, saved with the state like Vintage mode, and defaults to Stereo, so old states are unchanged.
+  - In Mono the voices are centred regardless of Pan Spread (OM p.17): bit for bit the mono sum. Switching glides the width over 5 ms.
+  - The distortion and effects stay stereo (INFERRED, U-OUT-4). Follow-up #170 asks whether Mono should fold them too.
+- Review:
+  - Round 1: APPROVE, with 2 should-fixes. The glide test's "gate" claim was untested: the test now compares the next block with the centred engine bit for bit. The effects fold is flagged and became #170.
+  - Round 1 nits, all done: the plug-in test checks L == R; presets carrying the global setting are documented; the comments are paraphrased.
+  - Round 2: APPROVE, no findings.
+  - Mutants: 6, all killed.
+- CI on 22ba373: both checks SUCCESS, verified via the statusCheckRollup JSON before merge.
+- Not done: listening and DAW check.
+- Orca: both workers still blocked by macOS privacy (waiting on the owner).
+- Next: #32 chord memory, then #29 curves.
+
