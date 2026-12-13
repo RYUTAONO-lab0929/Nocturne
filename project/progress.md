@@ -358,3 +358,21 @@ Resume: open the repo in Claude Code and run
 - Not done: listening and DAW check of legato vs retrigger; the steal fade.
 - Orca: both workers still blocked by macOS privacy (waiting on the owner).
 - Next: #34 part 2 (steal fade), then #150 and #145.
+
+## Iteration 41 — 2026-12-13
+- PR #163 merged (NOC-VOICE-004 part 2, closes #34): click-free voice stealing.
+  - Measured first: a pitch change on a steal did not click (about −85 dB on a 6 kHz, 4th-order high-pass detector). The velocity snap did: −41 dB for a velocity 1 → 0.1 steal on a dark patch.
+  - A sounding voice taken by a different note now fades the old note out over 3 ms. The fade is a raised cosine on the VCA gain before its 47-sample delay, and the old note keeps its pitch. Then the new note starts with its amp envelope from zero.
+  - The voice reports the new note, gate and active state during the fade, so note-offs and the allocator see it. The fade splits the block where it ends, so the result does not depend on the block size.
+  - Result: −82 dB for the velocity steal and about −73 dB with a pitch change (simulated). The acceptance target was below −60 dB.
+  - Same-note retrigger, idle starts and unison / key-mode moves are unchanged. The fade length and shape are INFERRED (U-ENV-4).
+- Review:
+  - Round 1: REQUEST CHANGES. Two blocking findings: a voice whose old note ran out mid-fade looked idle, which lost the held pending note and, with Pan Spread on, dropped the new note's first chunk (a click). Fixed with `isActive()` true while a steal is pending.
+  - Also fixed: a plain start cut the fade short; test gaps on the LFO and pan chunk paths; "simulated" wording.
+  - Round 2: APPROVE. Two nits done: the click test reads both channels, and a doc line covers a start during a fade.
+  - Mutants: 13 tried, all killed.
+- CI on 20b5d08: both checks SUCCESS, verified via the statusCheckRollup JSON before merge.
+- Not done: listening and DAW check of the steal fade.
+- Orca: both workers still blocked by macOS privacy (waiting on the owner).
+- Next: #150 (Master Volume after the distortion), then #145.
+
