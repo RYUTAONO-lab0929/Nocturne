@@ -38,6 +38,8 @@ STATUSES = {"VERIFIED", "PARTIAL", "MANUAL"}
 NONE = "—"
 TEST_ROOTS = ("tests/", ".github/workflows/", "scripts/", "tools/stress/", "CMakeLists.txt")
 MIN_NAME = 8
+RESULTS_BEGIN = "<!-- results:begin -->"
+RESULTS_END = "<!-- results:end -->"
 FORBIDDEN = [(re.compile(r"\bmeasured\b", re.I), "says 'measured'"),
              (re.compile(r"\bverified\s+in\s+live\b", re.I), "says 'verified in Live'")]
 LEAD = "Verify (without touching the user's projects):"
@@ -146,11 +148,25 @@ def problems(checklist_text, items, root=ROOT):
             out.append(f"§17 item '{item}' has no row")
     for s in sorted(sections - used_manual):
         out.append(f"manual check {s} is used by no row")
-    for n, line in enumerate(checklist_text.splitlines(), 1):
-        for pattern, what in FORBIDDEN:
-            if pattern.search(line):
-                out.append(f"line {n}: {what}: {line.strip()}")
+    for n, phrase, what in forbidden(checklist_text):
+        out.append(f"line {n}: {what}: {phrase}")
     return out
+
+
+def forbidden(text):
+    """[(line, phrase, what)] for each banned phrase in the text, also when its
+    words are split across lines. The owner's Results section (between the
+    results markers, if present) is skipped: it holds free-form notes."""
+    if text.count(RESULTS_BEGIN) == 1 and text.count(RESULTS_END) == 1:
+        head, rest = text.split(RESULTS_BEGIN, 1)
+        results, tail = rest.split(RESULTS_END, 1)
+        # Keep line numbers: blank the section but keep its line breaks.
+        text = head + re.sub(r"[^\n]", " ", RESULTS_BEGIN + results + RESULTS_END) + tail
+    found = []
+    for pattern, what in FORBIDDEN:
+        for m in pattern.finditer(text):
+            found.append((text.count("\n", 0, m.start()) + 1, " ".join(m.group(0).split()), what))
+    return sorted(found)
 
 
 @pytest.fixture(scope="module")
@@ -218,11 +234,32 @@ def swap(i, old, new):
         ("lowercase measured", swap(1, "| Knobs |", "| Knobs (measured) |"), None, "'measured'"),
         ("verified in Live", swap(1, "| Knobs |", "| Knobs (verified in Live 12.1) |"), None, "'verified in Live'"),
         ("verified in Live in prose", None, TOY_SECTIONS + ["All of this was Verified in  Live."], "'verified in Live'"),
+        ("verified in Live across lines", None, TOY_SECTIONS + ["Everything was verified in", "Live 12.1."], "'verified in Live'"),
+        ("measured outside results", None, TOY_SECTIONS + [RESULTS_BEGIN, "| ok |", RESULTS_END, "CPU measured at 12 %."], "'measured'"),
     ],
 )
 def test_checker_catches(fault, rows, sections, expect):
     found = problems(toy(rows, sections), TOY_ITEMS)
     assert any(expect in p for p in found), f"{fault}: not caught, got {found}"
+
+
+def test_test_case_outside_the_test_roots_does_not_count(tmp_path):
+    # A real TEST_CASE line, but in a file outside tests/, workflows, scripts,
+    # tools/stress and CMakeLists.txt (say, a doc quoting one): no evidence.
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "notes.cpp").write_text('TEST_CASE ("A quoted test case name")\n', encoding="utf-8")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "real.cpp").write_text('TEST_CASE ("A quoted test case name")\n', encoding="utf-8")
+    row = '| Quoted | — | VERIFIED | `{}` "A quoted test case name" | — |'
+    rows, items = [TOY_ROWS[1]], ["knobs"]  # no row that needs the real repository
+    assert problems(toy(rows + [row.format("tests/real.cpp")], TOY_SECTIONS[1:]), items, root=tmp_path) == []
+    found = problems(toy(rows + [row.format("docs/notes.cpp")], TOY_SECTIONS[1:]), items, root=tmp_path)
+    assert any("(Quoted)" in p and "without naming a test" in p for p in found), found
+
+
+def test_results_section_is_free_text():
+    notes = [RESULTS_BEGIN, "| 2027-01-02 | 12.1 | 15.2 | VST3 | abc | M16 | PASS | measured CPU 12 %, verified in Live |", RESULTS_END]
+    assert problems(toy(sections=TOY_SECTIONS + notes), TOY_ITEMS) == []
 
 
 def test_plan_parser_refuses_a_reworded_section():

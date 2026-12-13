@@ -257,7 +257,9 @@ The CC and NRPN numbers are in the manual's control tables ("HW CC / NRPN").
    (so each lane changes once, one beat after the previous one). Play it once and look
    at Filter > Cutoff. Whether Live sends a lane value that does not change is
    UNVERIFIED: if nothing moves, draw each lane starting one value off (e.g. CC 98 at
-   44, then 45) and retry.
+   44, then 45) and retry. At the clip start Live may send every lane's start value at
+   once (UNVERIFIED), so another control or a stray NRPN may jump at beat 1: ignore
+   that, only the Cutoff reading after beat 4 counts.
    *Optional, needs a MIDI tool* (a MIDI sender app or Max for Live device that can send
    the four CCs in one burst): send the same four messages at the same instant.
 3. **#57 caveat.** In the Arrangement, arm Automation Arm and Arrangement Record while
@@ -442,12 +444,17 @@ A note that keeps sounding is a failure.
 
 ## Results
 
+<!-- results:begin -->
 Copy a row per run and per format. Result: PASS / FAIL / PARTIAL / NOT RUN. Leave a row
 NOT RUN rather than guessing.
 
 | Date | Live version | macOS | Format (VST3 / AU) | Nocturne commit | Checks | Result | Notes |
 |---|---|---|---|---|---|---|---|
 | | | | | | | | |
+<!-- results:end -->
+
+The doc test skips the lines between the results markers, so write your notes there
+freely (for example CPU readings).
 
 ## Reporting a failure
 
@@ -475,5 +482,6 @@ status is not VERIFIED, PARTIAL or MANUAL; if a VERIFIED or PARTIAL row names no
 step `name:` or a ctest `add_test` name in one of the cited files); if a cited file does
 not exist or a quoted name is too short or not found; if a PARTIAL or MANUAL row has no
 manual check, or names one that has no `### M<n>` section; if a manual section is not
-used by any row; or if anything in the file claims a measurement or a pass in Live. It does not check that the
+used by any row; or if anything outside the Results section claims a measurement or a
+pass in Live (the words may be split across lines). It does not check that the
 manual steps are right: that is what running them in Live is for.
