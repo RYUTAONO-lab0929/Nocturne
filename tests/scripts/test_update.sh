@@ -157,6 +157,9 @@ ok '! arg --install-hook --from-source && says "take no other options"' "hook op
 ok '! arg --remove-hook --version 1.2.3 && says "take no other options"' "hook option with --version rejected"
 ok '! arg --force-shared-hooks && says "goes with --install-hook"' "--force-shared-hooks alone rejected"
 ok 'arg --help && says "from-source" && says "install-hook"' "--help documents the modes"
+# --help prints the whole header comment and stops at the first code line.
+ok 'arg --help && [ "$(head -n 1 "$WORK/out")" = "# Update the installed Nocturne (no sudo). NOC-REL-002." ] && [ "$(tail -n 1 "$WORK/out")" = "# releases/download/<tag>/<asset> instead of GitHub." ]' "update.sh --help: whole header, nothing after it"
+ok '"$ROOT/scripts/install.sh" --help >"$WORK/out" 2>&1 && [ "$(head -n 1 "$WORK/out")" = "# Install Nocturne into the current user'"'"'s Library (no sudo). NOC-REL-001." ] && [ "$(tail -n 1 "$WORK/out")" = "# backups/.latest records the set a run made last (see step 5), for update.sh --rollback." ]' "install.sh --help: whole header, nothing after it"
 ROOTSHIM="$WORK/rootshim"; mkdir -p "$ROOTSHIM"
 printf '#!/bin/bash\n[ "$1" = "-u" ] && { echo 0; exit 0; }; exec /usr/bin/id "$@"\n' > "$ROOTSHIM/id"; chmod +x "$ROOTSHIM/id"
 ok '! PATH="$ROOTSHIM:$PATH" upd "$REL" && says "do not run as root"' "refuses root"
@@ -443,10 +446,10 @@ ok 'upd "$REL" --rollback && is_state "$WORK/before2" && installed r020' "second
 # the newest set by name is used again. Here that set holds the installed version, so
 # the rollback is refused, where the stale record would have restored 0.1.0.
 STALE="$BK/20991231T000000Z-0000000003"; ditto "$WORK/before2" "$STALE"; S0="$(snap)"
-ok '! upd "$REL" --rollback && says "does not match the backup sets there" && says "holds Nocturne 0.2.0, the version already installed" && [ "$(snap)" = "$S0" ] && clean' "stale backups/.latest ignored: newest set by name used"
+ok '! upd "$REL" --rollback && says "is out of date or unreadable" && says "holds Nocturne 0.2.0, the version already installed" && [ "$(snap)" = "$S0" ] && clean' "stale backups/.latest ignored: newest set by name used"
 rm -rf "$STALE"
 tick
-ok 'upd "$REL" --rollback && is_state "$WORK/s010" && ! says "does not match"' "record valid again once the set list matches"
+ok 'upd "$REL" --rollback && is_state "$WORK/s010" && ! says "out of date"' "record valid again once the set list matches"
 rm -rf "$FUT"
 
 # Pruning (normal installs): only folders named like a set count; others are never
@@ -501,6 +504,78 @@ ok 'srb && is_state "$WORK/s010" && installed r010' "same second: rollback from 
 ok '[ "$(set_names | head -n 1)" != "${WRAP##*/}" ] && [ "$(newest_set)" = "${WRAP##*/}" ] && [ "$(set_names | head -n 1 | cut -c1-16)" = 20300101T000000Z ]' "same-second setup: the new set sorts before its source"
 ok 'srb && is_state "$WORK/s020" && installed r020' "second rollback in the same second (pid wrapped) undoes the first"
 ok 'srb && is_state "$WORK/s010" && installed r010' "and a third one returns again"
+
+# The record is checked before it is trusted. Set A holds 0.1.0, set B (newer name)
+# holds the installed 0.2.0: a record naming A restores 0.1.0; any bad record is
+# ignored, so B is taken by name and refused as the installed version.
+ok 'upd "$REL" --version 0.2.0 && is_state "$WORK/s020"' "record checks setup: 0.2.0 installed"
+rm -rf "$BK"; RA=20100101T000000Z-0000000001; RB=20100101T000000Z-0000000002
+mkdir -p "$BK"; ditto "$WORK/s010" "$BK/$RA"; ditto "$WORK/s020" "$BK/$RB"
+rec() { printf '%s\n' "$1" "$RA" "$RB" > "$BK/.latest"; }   # line 1, then the matching list
+by_name() { ! upd "$REL" --rollback && says "is out of date or unreadable" && says "holds Nocturne 0.2.0, the version already installed" && is_state "$WORK/s020" && clean; }
+printf '%s\r\n' "$RA" "$RA" "$RB" > "$BK/.latest"
+ok 'by_name' "record with CRLF line ends ignored"
+rec "../backups/$RA"
+ok 'by_name' "record whose line 1 has .. ignored"
+rec "20100101T000000Z-0000000009"
+ok 'by_name' "record naming a set that does not exist (list matching) ignored"
+ln -s "$BK/$RA" "$BK/20100101T000000Z-0000000003"; rec "20100101T000000Z-0000000003"
+ok 'by_name' "record naming a symlinked set ignored"
+rm "$BK/20100101T000000Z-0000000003"
+rm -f "$BK/.latest"; printf '%s\n' "$RA" "$RA" "$RB" > "$WORK/rec-outside"; ln -s "$WORK/rec-outside" "$BK/.latest"
+ok 'by_name' "symlinked backups/.latest ignored"
+rm -f "$BK/.latest"; rec "$RA"
+tick
+ok 'upd "$REL" --rollback && is_state "$WORK/s010" && ! says "out of date"' "a valid record is used (control)"
+
+# install.sh keeps its record valid across pruning when it makes no set (fresh install
+# after uninstall.sh with 3 sets present): the list is renewed, line 1 kept.
+rm -rf "$BK"
+tick; ok 'upd "$REL" --version 0.2.0 && tick && upd "$REL" --version 0.10.0 && tick && upd "$REL" --version 0.1.0 && [ "$(stamps)" = 3 ]' "prune-record setup: 3 install sets"
+# shellcheck disable=SC2034  # P3 is read inside ok's eval string
+P3="$(newest_set)"
+ok 'HOME="$H" "$ROOT/scripts/uninstall.sh" >"$WORK/out" 2>&1 && [ ! -e "$VST" ]' "prune-record setup: uninstall"
+tick
+ok 'upd "$REL" --version 0.2.0 && installed r020 && [ "$(stamps)" = 2 ] && [ "$(head -n 1 "$BK/.latest")" = "$P3" ] && [ "$(tail -n +2 "$BK/.latest")" = "$(set_names)" ]' "fresh install that pruned a set renews the record (line 1 kept)"
+tick
+ok 'upd "$REL" --rollback && installed r0100 && ! says "out of date"' "the next --rollback uses the record, no out-of-date notice"
+
+# Writing the record: never through a symlink, never into a folder, no temporary file
+# left on failure or Ctrl-C, and a failed write removes the old record.
+tmps() { find "$BK" -maxdepth 1 -name '.latest.*' | grep -c .; }
+rm -f "$BK/.latest"; echo keep > "$WORK/outside-rec"; ln -s "$WORK/outside-rec" "$BK/.latest"
+tick
+ok 'upd "$REL" --version 0.2.0 && installed r020 && [ "$(cat "$WORK/outside-rec")" = keep ] && [ -f "$BK/.latest" ] && [ ! -L "$BK/.latest" ] && [ "$(head -n 1 "$BK/.latest")" = "$(newest_set)" ]' "symlinked .latest (to a file) replaced by a file, its target untouched"
+rm -f "$BK/.latest"; mkdir -p "$WORK/outside-dir"; ln -s "$WORK/outside-dir" "$BK/.latest"
+tick
+ok 'upd "$REL" --version 0.10.0 && installed r0100 && [ -z "$(ls -A "$WORK/outside-dir")" ] && [ -f "$BK/.latest" ] && [ ! -L "$BK/.latest" ] && [ "$(head -n 1 "$BK/.latest")" = "$(newest_set)" ]' "symlinked .latest (to a folder) replaced by a file, nothing written into the folder"
+rm -f "$BK/.latest"; mkdir "$BK/.latest"; echo x > "$BK/.latest/x"
+tick
+ok 'upd "$REL" --version 0.1.0 && installed r010 && says "could not write" && [ -f "$BK/.latest/x" ] && [ "$(tmps)" = 0 ]' "a folder named .latest is left alone (note printed, no temp file)"
+rm -rf "$BK/.latest"
+tick; ok 'upd "$REL" --version 0.10.0 && [ -f "$BK/.latest" ]' "record written again"
+MVF="$WORK/mvfail"; mkdir -p "$MVF"
+cat > "$MVF/mv" <<'SH'
+#!/bin/bash
+case "${@: -1}" in
+  */backups/.latest)
+    [ -n "${MV_REC_INT:-}" ] && { kill -INT "$PPID"; sleep 1; }
+    exit 1 ;;
+esac
+exec /bin/mv "$@"
+SH
+chmod +x "$MVF/mv"
+tick
+ok 'PATH="$MVF:$PATH" upd "$REL" --version 0.2.0 && installed r020 && says "could not write" && [ ! -e "$BK/.latest" ] && [ "$(tmps)" = 0 ]' "failed record write: old record removed, no temp file, note printed"
+tick; ok 'upd "$REL" --version 0.10.0 && [ -f "$BK/.latest" ]' "record written again"
+tick
+ok '! MV_REC_INT=1 PATH="$MVF:$PATH" upd "$REL" --version 0.2.0 && says "interrupted while writing" && [ ! -e "$BK/.latest" ] && [ "$(tmps)" = 0 ] && installed r020' "Ctrl-C while writing the record: temp file and record removed"
+# A run that makes no set never revives a record that was already out of date: it is
+# removed instead (here line 1 names a real set, but the list lacks the others).
+X="$(newest_set)"; printf '%s\n' "$X" "$X" > "$BK/.latest"
+ok '[ "$(stamps)" -ge 2 ] && HOME="$H" "$ROOT/scripts/uninstall.sh" >"$WORK/out" 2>&1 && [ ! -e "$VST" ]' "stale-record setup: uninstall with 2+ sets"
+tick
+ok 'upd "$REL" --version 0.2.0 && installed r020 && [ ! -e "$BK/.latest" ] && ! says "could not write"' "fresh install removes an out-of-date record instead of renewing it"
 ok 'userdata' "presets untouched by the rollback tests"
 
 echo "$checks checks, $fails failed"

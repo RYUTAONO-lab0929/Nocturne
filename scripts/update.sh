@@ -58,7 +58,7 @@ FORMATS=(VST3 AU Standalone)
 BUNDLES=(Nocturne.vst3 Nocturne.component Nocturne.app)
 HOOK_MARK="nocturne-update-hook"
 
-usage() { sed -n '2,53p' "$0"; }
+usage() { awk 'NR > 1 && !/^#/ { exit } NR > 1' "$0"; }   # the header comment
 
 # --- git hook -------------------------------------------------------------------
 canon() { # path (may not exist yet): absolute, symlinks of the existing part resolved
@@ -211,7 +211,7 @@ rollback() {
   set="$(recorded_set "$bk")"
   if [ -z "$set" ]; then
     if [ -e "$bk/.latest" ] || [ -L "$bk/.latest" ]; then
-      info "$bk/.latest does not match the backup sets there (a set was made or removed without it); using the newest set by name"
+      info "$bk/.latest is out of date or unreadable; using the newest set by name"
     fi
     set="$(install_sets "$bk" | tail -n 1)"
   fi
