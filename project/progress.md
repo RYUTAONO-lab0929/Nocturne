@@ -395,3 +395,18 @@ Resume: open the repo in Claude Code and run
 - Orca: both workers still blocked by macOS privacy (waiting on the owner).
 - Next: #145 (stale headroom pulse record), then #35 global Stereo/Mono.
 
+## Iteration 43 — 2026-12-13
+- PR #167 merged (NOC-DSP-MIX-002, closes #145): the headroom record for the pulse low voicing.
+  - The record said 1.15, but the test's window now simulates 1.270.
+  - Bisect: I built the test's patch against each DSP commit's `src/`. The value is 1.146 through #138 and 1.270 from #140 (the in-phase pulse of the Shape morph); nothing else moved it. The mechanism is INFERRED.
+  - Over twelve windows the level varies: 1.06–1.19 before #140 and 1.14–1.31 after, about +0.09 on average. The worst case is +2.35 dBFS.
+  - The test range is re-centred on the record ±10 %: (1.0, 1.3) → (1.15, 1.40). It is not a revert detector, and HEADROOM.md says so.
+  - HEADROOM.md, MIXER_MODEL.md and blockers.md are updated. blockers.md said "measured"; it now says "simulated".
+- Review:
+  - Round 1: REQUEST CHANGES (an overclaimed revert guard, a stale blockers.md, an output-stage note that contradicted itself). Fixed.
+  - Round 2: APPROVE, with the +0.09 correction and wording nits done.
+  - The reviewer reproduced the bisect independently.
+- CI on 9a8f4e7: both checks SUCCESS, verified via the statusCheckRollup JSON before merge.
+- Orca: both workers still blocked by macOS privacy (waiting on the owner).
+- Next: #35 global Stereo/Mono, then #32 chord memory.
+
