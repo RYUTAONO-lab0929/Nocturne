@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace nocturne::dsp
 {
@@ -25,7 +26,8 @@ inline float responseCurveExponent (int index) noexcept
 }
 
 /** x in 0..1 (clamped; NaN gives 0) through curve `index`. The linear curve
-    returns x unchanged, bit for bit. */
+    returns x unchanged, bit for bit. A positive x never gives 0 (a hard curve
+    on a tiny velocity would otherwise turn a note-on into a silent note). */
 inline float responseCurve (float x, int index) noexcept
 {
     if (! (x > 0.0f))
@@ -33,6 +35,6 @@ inline float responseCurve (float x, int index) noexcept
     x = std::min (x, 1.0f);
     if (std::clamp (index, 0, kNumResponseCurves - 1) == kLinearResponseCurve)
         return x;
-    return std::pow (x, responseCurveExponent (index));
+    return std::max (std::pow (x, responseCurveExponent (index)), std::numeric_limits<float>::min());
 }
 } // namespace nocturne::dsp

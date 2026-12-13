@@ -118,6 +118,7 @@ TEST_CASE ("Response curves: 0 and 1 fixed, linear is the identity, rising, orde
     CHECK (responseCurve (std::numeric_limits<float>::quiet_NaN(), 0) == 0.0f);
     CHECK (responseCurve (0.5f, 99) == responseCurve (0.5f, 7));
     CHECK (responseCurve (0.5f, -4) == responseCurve (0.5f, 0));
+    CHECK (responseCurve (1e-30f, 7) > 0.0f); // positive in, positive out (no silent note-on)
 }
 
 TEST_CASE ("Aftertouch curve shapes the pressure before amount x pressure", "[curves][aftertouch]")

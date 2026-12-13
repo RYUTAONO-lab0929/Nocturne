@@ -383,6 +383,7 @@ TEST_CASE ("Plug-in velocity and aftertouch curves shape the MIDI input", "[plug
     const float atLinear = atPeak (3.0f), atHard = atPeak (7.0f);
     CAPTURE (atLinear, atHard);
     REQUIRE (atLinear > 0.01f);
-    CHECK (atHard < 0.3f * atLinear); // (64/127)^4 = 0.064 of the linear pressure
-    CHECK (atHard > 0.0f);
+    // Amp Env Amount 0: the level follows the pressure, (64/127)^4 against 64/127.
+    const double pr = 64.0 / 127.0;
+    CHECK (atHard / atLinear == Catch::Approx (std::pow (pr, 4.0) / pr).epsilon (0.05));
 }

@@ -151,7 +151,7 @@ inline constexpr const char* kGlideModes[] = { "Fixed Rate", "Fixed Rate Auto", 
 inline constexpr const char* kUnisonModes[] = { "1 Voice", "2 Voices", "3 Voices", "4 Voices", "5 Voices", "6 Voices", "Chord (6 voices for now)" };
 inline constexpr const char* kKeyModes[] = { "Low", "Low Retrig", "High", "High Retrig", "Last", "Last Retrig" };
 inline constexpr const char* kStereoMono[] = { "Stereo", "Mono" };
-inline constexpr const char* kCurves[] = { "Curve 1", "Curve 2", "Curve 3", "Curve 4 (linear)", "Curve 5", "Curve 6", "Curve 7", "Curve 8" };
+inline constexpr const char* kCurves[] = { "Curve 1", "Curve 2", "Curve 3", "Curve 4", "Curve 5", "Curve 6", "Curve 7", "Curve 8" };
 inline constexpr const char* kLfoShapes[] = { "Triangle", "Sawtooth", "Reverse Sawtooth", "Square", "Random" };
 // Effect type names in fx::Type order (manual order, OM p.29-30); slot A uses the first 10.
 inline constexpr const char* kFxTypes[] = { "Off", "BBD Delay", "Digital Delay", "Chorus", "Phaser 1", "Phaser 2",
