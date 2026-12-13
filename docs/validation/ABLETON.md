@@ -45,8 +45,8 @@ Contents: [Scope and safety](#1-scope-and-safety) ·
 - **Back up an older Nocturne first.** If a Nocturne was installed before, its earlier
   backup sets are in `~/Library/Application Support/Nocturne/backups/`. `install.sh`
   keeps only the set it makes plus the 2 newest older install sets and deletes the
-  rest, so repeated reinstalls during testing can remove the backup of your original
-  version. Copy the folder somewhere safe before the first install:
+  rest (`update.sh --rollback` never deletes any), so repeated reinstalls during
+  testing can remove the backup of your original version. Copy the folder somewhere safe before the first install:
   `ditto "$HOME/Library/Application Support/Nocturne/backups" "$HOME/Music/Nocturne-QA/backups-copy"`.
 - **Write down Live's settings before you change them**: Settings → Plug-Ins (the Audio
   Units and VST3 switches), Settings → Audio (sample rate, buffer size) and Options →
@@ -62,9 +62,14 @@ Contents: [Scope and safety](#1-scope-and-safety) ·
   `./scripts/uninstall.sh`. It moves the bundles into a backup set
   (`…/backups/<time>-uninstall/`) rather than deleting them. If you had an older
   Nocturne installed before, it is in the backup folder `install.sh` printed (or in your
-  copy). The slots are numbered, not named: `0` is the VST3, `1` the AU, `2` the app.
-  After `uninstall.sh`, put them back with (replace `<time>` with the printed folder;
-  skip a line whose slot does not exist):
+  copy). If you installed only once during this session, `./scripts/update.sh --rollback`
+  puts that older version back: it restores the newest install backup set (never an
+  uninstall set), verifies the signatures and refuses an incomplete set
+  ([PACKAGING.md](../release/PACKAGING.md), "Rolling back"). After several installs the
+  newest set holds an earlier test build instead, so check the version it prints, or
+  restore by hand. The slots are numbered, not named: `0` is the VST3, `1` the AU, `2`
+  the app. After `uninstall.sh`, put them back by hand with (replace `<time>` with the
+  printed folder; skip a line whose slot does not exist):
 
   ```bash
   B="$HOME/Library/Application Support/Nocturne/backups/<time>"

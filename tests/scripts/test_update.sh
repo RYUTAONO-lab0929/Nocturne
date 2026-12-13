@@ -300,5 +300,176 @@ ok '[ -x "$WT/scripts/update.sh" ]' "test setup: linked worktree"
 ok 'HOME="$H" "$WT/scripts/update.sh" --install-hook >"$WORK/out" 2>&1 && grep -q nocturne-update-hook "$HOOK"' "--install-hook from a linked worktree uses the repository's hooks folder"
 ok 'HOME="$H" "$WT/scripts/update.sh" --remove-hook >"$WORK/out" 2>&1 && [ ! -e "$HOOK" ]' "--remove-hook from a linked worktree"
 
+# 10. Skip when already current, --force, and --rollback (#196), in a fresh HOME.
+H="$WORK/home-rb"; mkdir -p "$H"
+VST="$H/Library/Audio/Plug-Ins/VST3/Nocturne.vst3"
+AU="$H/Library/Audio/Plug-Ins/Components/Nocturne.component"
+APP="$H/Applications/Nocturne.app"
+BK="$H/Library/Application Support/Nocturne/backups"
+mkdir -p "$H/Library/Audio/Presets/Nocturne"; echo mine > "$H/Library/Audio/Presets/Nocturne/My Patch.nocturne"
+make_release "$REL" 0.10.0 r0100
+make_release "$REL" 0.2.0-rc.1 rrc
+tick() { sleep 1; }   # backup sets are named by UTC second; keep their order unambiguous
+# Inode, mtime and ctime of each bundle, its plist and executable, plus the backup list:
+# any reinstall, move or rewrite changes it.
+snap() { local b; for b in "$VST" "$AU" "$APP"; do stat -f '%i %m %c %N' "$b" "$b/Contents/Info.plist" "$b/Contents/MacOS/Nocturne" 2>&1; done; ls -1 "$BK" 2>/dev/null; }
+save() { rm -rf "$1"; mkdir -p "$1" && ditto "$VST" "$1/0" && ditto "$AU" "$1/1" && ditto "$APP" "$1/2"; }
+is_state() { # saved dir: installed bundles byte-identical to it (signatures included)
+  [ -d "$VST" ] && [ -d "$AU" ] && [ -d "$APP" ] \
+    && diff -r "$1/0" "$VST" >/dev/null 2>&1 && diff -r "$1/1" "$AU" >/dev/null 2>&1 && diff -r "$1/2" "$APP" >/dev/null 2>&1; }
+same_set() { diff -r "$1" "$2" >/dev/null 2>&1; }
+newest_set() { ls -1 "$BK" | grep -E '^[0-9]{8}T[0-9]{6}Z-[0-9]{10}$' | sort | tail -1; }
+
+# Rollback with no backup: clear error, nothing created or changed.
+ok '! upd "$REL" --rollback && says "no backup to roll back to"' "--rollback with no backup set fails"
+ok '[ ! -e "$VST" ] && [ ! -e "$AU" ] && [ ! -e "$APP" ] && [ ! -e "$BK" ] && clean' "--rollback with no backup changed nothing"
+ok 'upd "$REL" --version 0.1.0 && installed r010' "fresh install of 0.1.0"
+save "$WORK/s010"; S0="$(snap)"
+ok '! upd "$REL" --rollback && says "no backup to roll back to" && [ "$(snap)" = "$S0" ]' "--rollback after a fresh install (no backup set) fails and changes nothing"
+mkdir -p "$BK/20000101T000000Z-0000000009-uninstall"; ditto "$WORK/s010" "$BK/20000101T000000Z-0000000009-uninstall"; S0="$(snap)"
+ok '! upd "$REL" --rollback && says "no backup to roll back to" && [ "$(snap)" = "$S0" ]' "uninstall sets are not rollback sources"
+rm -rf "$BK"; S0="$(snap)"
+
+# Skip when already current.
+ok 'upd "$REL" --version 0.1.0 && says "already installed" && says "Use --force"' "same version: exits 0 with a message"
+ok '[ "$(snap)" = "$S0" ] && ! says "Downloading" && clean' "same version: nothing downloaded, moved or rewritten"
+tick
+ok 'upd "$REL" && installed r020 && ! says "already installed"' "update 0.1.0 -> 0.2.0 (latest) not skipped"
+save "$WORK/s020"; S0="$(snap)"
+ok 'upd "$REL" && says "Nocturne 0.2.0 is already installed" && [ "$(snap)" = "$S0" ] && clean' "latest already installed: skipped, nothing changed"
+ok 'upd "$REL" --version 0.2.0 && says "already installed" && [ "$(snap)" = "$S0" ]' "--version of the installed release: skipped"
+tick
+ok 'upd "$REL" --force && says "reinstalling it (--force)" && says "SHA-256 ok: Nocturne-macOS-arm64-VST3.zip"' "--force reinstalls the same version"
+ok 'installed r020 && [ "$(snap)" != "$S0" ] && [ "$(stat -f %i "$VST")" != "$(echo "$S0" | awk "NR==1{print \$1}")" ] && is_state "$WORK/s020" && clean' "--force put new copies in place (new inodes, same bytes)"
+ok 'same_set "$WORK/s020" "$BK/$(newest_set)"' "--force kept the replaced copy as a backup set"
+# Not one version installed: never skipped.
+rm -rf "$AU"; ditto "$WORK/s010/1" "$AU"
+ok 'upd "$REL" && ! says "already installed" && installed r020' "mixed versions (AU 0.1.0): not skipped, updated"
+rm -rf "$APP"
+ok 'upd "$REL" && ! says "already installed" && installed r020' "a missing bundle: not skipped, updated"
+# Version strings are compared exactly (no prefix, numeric order or "newer" logic).
+tick
+ok 'upd "$REL" --version 0.1.0 && installed r010 && upd "$REL" --version 0.10.0 && ! says "already installed" && installed r0100' "0.1.0 installed, target 0.10.0: installed"
+ok 'upd "$REL" --version 0.10.0 && says "already installed"' "0.10.0 installed, target 0.10.0: skipped"
+ok 'upd "$REL" --version 0.1.0 && ! says "already installed" && installed r010' "0.10.0 installed, target 0.1.0: installed (downgrade by --version)"
+ok 'upd "$REL" --version 0.10.0 && installed r0100 && upd "$REL" --version 0.2.0 && ! says "already installed" && installed r020' "0.10.0 installed, target 0.2.0: installed (not treated as older/newer)"
+ok 'upd "$REL" --version 0.2.0-rc.1 && ! says "already installed" && installed rrc' "0.2.0 installed, target 0.2.0-rc.1: installed (no prefix match)"
+ok 'upd "$REL" --version 0.2.0-rc.1 && says "already installed" && upd "$REL" --version 0.2.0 && ! says "already installed" && installed r020' "0.2.0-rc.1 installed: same skipped, 0.2.0 installed"
+
+# Rollback: exact previous bundles, undoable, rollback after rollback.
+rm -rf "$BK"
+tick; ok 'upd "$REL" --version 0.1.0 && installed r010' "rollback setup: 0.1.0"
+save "$WORK/s010"
+tick; ok 'upd "$REL" --version 0.2.0 && installed r020 && says "To go back: scripts/update.sh --rollback"' "rollback setup: 0.2.0 over 0.1.0 (way back printed)"
+save "$WORK/s020"; SRC="$(newest_set)"
+tick
+ok 'upd "$REL" --rollback && says "Rolling back to Nocturne 0.1.0"' "--rollback succeeds"
+ok 'is_state "$WORK/s010" && installed r010' "rollback restored the exact previous bundles (byte compare) and they verify"
+ok 'same_set "$WORK/s010" "$BK/$SRC"' "the restored-from backup set is left intact"
+ok '[ "$(newest_set)" != "$SRC" ] && same_set "$WORK/s020" "$BK/$(newest_set)" && says "run --rollback again"' "the bundles it replaced went to a new backup set"
+ok 'clean && userdata && ! says "Downloading" && ! says "TEST MODE"' "rollback: no download, no staging, presets untouched"
+tick
+ok 'upd "$REL" --rollback && is_state "$WORK/s020" && installed r020' "rollback after rollback returns to 0.2.0 exactly"
+tick
+ok 'upd "$REL" --rollback && is_state "$WORK/s010" && installed r010' "and a third rollback back to 0.1.0"
+ok '[ "$(sets)" = 5 ] && [ -d "$BK/$SRC" ] && clean' "rollbacks prune nothing: 2 install sets + 3 rollback sets kept"
+
+# A backup set that is incomplete or no longer verifies is refused; nothing changes.
+F="$BK/20991231T000000Z-0000000001"
+mkdir -p "$F"; ditto "$WORK/s020/0" "$F/0"; S0="$(snap)"
+ok '! upd "$REL" --rollback && says "is incomplete (missing slot 1 (AU) 2 (Standalone))" && [ "$(snap)" = "$S0" ] && clean' "incomplete newest set refused, nothing changed"
+# A symlinked slot (install.sh backs up a symlinked install as the link) would restore
+# whatever the link points to now: refused by update.sh and by install.sh itself.
+ditto "$WORK/s020/1" "$F/1"; ditto "$WORK/s020/2" "$F/2"; rm -rf "$F/0"; ln -s "$WORK/s020/0" "$F/0"; S0="$(snap)"
+ok '! upd "$REL" --rollback && says "symbolic link instead of a bundle in slot 0 (VST3)" && [ "$(snap)" = "$S0" ] && clean' "symlinked slot refused by --rollback, nothing changed"
+ok '! HOME="$H" "$ROOT/scripts/install.sh" --no-resign --from-backup "$F" >"$WORK/out" 2>&1 && says "is a symbolic link, not a bundle" && [ "$(snap)" = "$S0" ] && clean' "install.sh --from-backup refuses a symlinked slot too"
+rm "$F/0"; ditto "$WORK/s010/0" "$F/0"   # slot 0 from 0.1.0: the set is mixed
+echo extra >> "$F/1/Contents/Resources/marker.txt"; ditto "$F" "$WORK/sbad"; S0="$(snap)"
+ok '! upd "$REL" --rollback && says "signature does not verify and --no-resign" && [ "$(snap)" = "$S0" ] && clean' "altered bundle in the set refused (not re-signed), nothing changed"
+ok 'says "Rolling back to Nocturne mixed (0.1.0/0.2.0/0.2.0)"' "rollback message reads all three slots (mixed set)"
+ok 'same_set "$WORK/sbad" "$F"' "refused set left as it was"
+rm -rf "$F"
+
+# Interrupted rollback: Ctrl-C while staging, right after a move-aside, and right after
+# the last bundle was placed. Always the complete old state, never a mix.
+SHIM2="$WORK/shim2"; mkdir -p "$SHIM2"
+cat > "$SHIM2/mv" <<'SH'
+#!/bin/bash
+src="${@: -2:1}"; dst="${@: -1}"
+/bin/mv "$@"; rc=$?
+if [ -n "${MV_INT:-}" ] && [[ "$src" == *"$MV_INT" ]] && [[ "$dst" == *"/backups/"* ]]; then kill -INT "$PPID"; fi
+if [ -n "${MV_INT_PLACED:-}" ] && [[ "$src" == *"/staging-"*"/$MV_INT_PLACED" ]]; then kill -INT "$PPID"; fi
+exit $rc
+SH
+cat > "$SHIM2/ditto" <<'SH'
+#!/bin/bash
+/usr/bin/ditto "$@"; rc=$?
+if [ -n "${DITTO_INT:-}" ] && [[ "${@: -1}" == *"/staging-"*"/$DITTO_INT" ]]; then kill -INT "$PPID"; fi
+exit $rc
+SH
+chmod +x "$SHIM2/mv" "$SHIM2/ditto"
+irb() { PATH="$SHIM2:$PATH" upd "$REL" --rollback; }
+# These checks need SIGINT not ignored at entry: run as a background job of a
+# non-interactive shell (e.g. `sh -c '... &'`), bash starts with INT ignored, the traps
+# never fire and they fail. Run the script in the foreground (as CI does).
+SRC="$(newest_set)"; save "$WORK/before"; ditto "$BK/$SRC" "$WORK/srccopy"; N0="$(sets)"
+tick
+ok '! DITTO_INT=1 irb && says "interrupted; nothing was changed" && says "rollback failed"' "rollback interrupted while staging stops"
+ok 'is_state "$WORK/before" && installed r010 && same_set "$WORK/srccopy" "$BK/$SRC" && [ "$(sets)" = "$N0" ] && clean' "interrupted while staging: old state, source set intact"
+tick
+ok '! MV_INT="Components/Nocturne.component" irb && says "interrupted; previous installation restored"' "rollback interrupted after a move-aside stops"
+ok 'is_state "$WORK/before" && installed r010 && same_set "$WORK/srccopy" "$BK/$SRC" && [ "$(sets)" = "$N0" ] && clean' "interrupted mid-swap: old state exactly, source set intact"
+tick
+ok '! MV_INT_PLACED=2 irb && says "interrupted; previous installation restored"' "rollback interrupted after the last bundle was placed stops"
+ok 'is_state "$WORK/before" && installed r010 && same_set "$WORK/srccopy" "$BK/$SRC" && [ "$(sets)" = "$N0" ] && clean' "interrupted at the end: old state exactly, source set intact"
+tick
+ok 'upd "$REL" --rollback && is_state "$WORK/srccopy" && installed r020' "after the interrupts a plain rollback still works"
+
+# The new set is found by comparing listings, not by taking the newest name: restoring
+# from a future-named set (clock moved back) still reports the set just made.
+FUT="$BK/20991231T000000Z-0000000002"; ditto "$WORK/s010" "$FUT"; save "$WORK/before2"
+tick
+ok 'upd "$REL" --rollback && is_state "$WORK/s010" && says "run --rollback again"' "rollback from a set that sorts after the new one"
+NEW="$(grep -o "replaced is in .*; run" "$WORK/out" | sed "s/replaced is in //; s/; run$//")"
+ok '[ -n "$NEW" ] && [ "$NEW" != "$FUT" ] && same_set "$WORK/before2" "$NEW"' "the reported new set is the one just made, holding the replaced bundles"
+rm -rf "$FUT"
+
+# Pruning (normal installs): only folders named like a set count; others are never
+# deleted and never take one of the kept places. Rollback runs never prune.
+mkdir -p "$BK/zzz-1" "$BK/zzz-2" "$BK/zzz-3"
+stamps() { ls -1 "$BK" | grep -cE '^[0-9]{8}T[0-9]{6}Z-[0-9]{10}$'; }
+ok '[ "$(stamps)" -ge 4 ]' "test setup: at least 4 install sets"
+tick
+ok 'upd "$REL" --version 0.10.0 && installed r0100 && [ "$(stamps)" = 3 ] && [ -d "$BK/zzz-1" ] && [ -d "$BK/zzz-2" ] && [ -d "$BK/zzz-3" ]' "install prunes to 3 install sets and leaves other folders alone"
+rm -rf "$BK"/zzz-*
+
+# After uninstall.sh (docs/validation/ABLETON.md): --rollback puts back the newest
+# install set; with nothing installed no new set is made.
+SRC="$(newest_set)"; ditto "$BK/$SRC" "$WORK/srccopy3"; N0="$(sets)"
+ok 'HOME="$H" "$ROOT/scripts/uninstall.sh" >"$WORK/out" 2>&1 && [ ! -e "$VST" ]' "uninstall before rollback"
+tick
+ok 'upd "$REL" --rollback && is_state "$WORK/srccopy3" && says "no new backup set was made" && [ "$(sets)" = "$((N0 + 1))" ] && [ "$(newest_set)" = "$SRC" ]' "--rollback after uninstall restores the newest install set (only the uninstall set is new)"
+
+# Option combinations.
+ok '! arg --rollback --version 0.1.0 && says "takes no --version"' "--rollback with --version rejected"
+ok '! arg --rollback --from-source && says "only one of --from-source / --rollback"' "--rollback with --from-source rejected"
+ok '! arg --from-source --force && says "release mode or --rollback only"' "--from-source with --force rejected"
+ok '! arg --install-hook --force && says "take no other options"' "hook option with --force rejected"
+ok 'arg --help && grep -q -- "--rollback" "$WORK/out" && grep -q -- "--force" "$WORK/out"' "--help documents --rollback and --force"
+# Retention: after a same-version reinstall the newest set holds the installed version;
+# --rollback refuses it (no churn) and, with --force, prunes nothing, so the older
+# version's set survives any number of rollbacks.
+rm -rf "$BK"
+tick; ok 'upd "$REL" --version 0.1.0 && tick && upd "$REL" --version 0.2.0 && installed r020' "retention setup: 0.1.0 then 0.2.0"
+OLD="$(newest_set)"; ditto "$BK/$OLD" "$WORK/oldcopy"
+tick; ok 'upd "$REL" --force && installed r020' "retention setup: 0.2.0 reinstalled (--force)"
+S0="$(snap)"
+ok '! upd "$REL" --rollback && says "holds Nocturne 0.2.0, the version already installed" && [ "$(snap)" = "$S0" ] && clean' "--rollback to the installed version refused, nothing changed"
+tick
+ok 'upd "$REL" --rollback --force && says "restoring it anyway (--force)" && installed r020' "--rollback --force restores it anyway"
+tick; ok 'upd "$REL" --rollback --force && installed r020' "and again"
+ok '[ "$(sets)" = 4 ] && same_set "$WORK/oldcopy" "$BK/$OLD"' "no set pruned: the 0.1.0 set is still there, intact"
+ok 'userdata' "presets untouched by the rollback tests"
+
 echo "$checks checks, $fails failed"
 [ "$fails" -eq 0 ]
