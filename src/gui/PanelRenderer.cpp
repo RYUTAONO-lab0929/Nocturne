@@ -164,11 +164,11 @@ void drawFace (juce::Graphics& g, juce::Rectangle<float> f)
 
 PanelRenderer::PanelRenderer (Options o) : options (std::move (o)) {}
 
-float PanelRenderer::quantiseScale (float physicalScale) noexcept
+float PanelRenderer::sanitiseScale (float physicalScale) noexcept
 {
     if (! std::isfinite (physicalScale))
         return 1.0f;
-    return juce::jlimit (0.25f, 8.0f, std::round (physicalScale * 100.0f) / 100.0f);
+    return juce::jlimit (0.25f, 8.0f, physicalScale);
 }
 
 void PanelRenderer::paint (juce::Graphics& g, int width, int height, const Options& opts)
@@ -196,7 +196,8 @@ void PanelRenderer::paint (juce::Graphics& g, int width, int height, const Optio
 
 juce::Image PanelRenderer::renderImage (int width, int height, float scale, const Options& opts)
 {
-    const int iw = juce::roundToInt ((float) width * scale), ih = juce::roundToInt ((float) height * scale);
+    const auto pixels = physicalSize (width, height, scale);
+    const int iw = pixels.getWidth(), ih = pixels.getHeight();
     if (width <= 0 || height <= 0 || iw <= 0 || ih <= 0)
         return {};
     juce::Image img (juce::Image::ARGB, iw, ih, true, juce::SoftwareImageType {});
@@ -208,13 +209,17 @@ juce::Image PanelRenderer::renderImage (int width, int height, float scale, cons
 
 const juce::Image& PanelRenderer::prepare (int width, int height, float scale)
 {
-    if (cache.isValid() && width == cachedWidth && height == cachedHeight && juce::exactlyEqual (scale, cachedScale))
+    JUCE_ASSERT_MESSAGE_THREAD
+    const auto pixels = physicalSize (width, height, scale);
+    if (cache.isValid() && width == cachedWidth && height == cachedHeight && pixels == cachedPixels)
         return cache;
 
     cachedWidth = width;
     cachedHeight = height;
+    cachedPixels = pixels;
     cachedScale = scale;
-    // Rendered by the software renderer (identical pixels on every machine), then
+    // Rendered by the software renderer (the same pixels whatever the host's
+    // graphics back end), then
     // moved to the platform's native image type so the host blits it cheaply.
     auto img = renderImage (width, height, scale, options);
     cache = img.isValid() ? juce::NativeImageType().convert (img) : juce::Image();
@@ -225,12 +230,14 @@ const juce::Image& PanelRenderer::prepare (int width, int height, float scale)
 
 void PanelRenderer::draw (juce::Graphics& g, juce::Rectangle<int> bounds)
 {
-    const auto scale = quantiseScale (g.getInternalContext().getPhysicalPixelScaleFactor());
+    JUCE_ASSERT_MESSAGE_THREAD
+    const auto scale = sanitiseScale (g.getInternalContext().getPhysicalPixelScaleFactor());
     const auto& img = prepare (bounds.getWidth(), bounds.getHeight(), scale);
     if (! img.isValid())
         return;
-    g.drawImageTransformed (img, juce::AffineTransform::scale ((float) bounds.getWidth() / (float) img.getWidth(),
-                                                               (float) bounds.getHeight() / (float) img.getHeight())
+    // The inverse of the context's own scale: one image pixel per device pixel. The
+    // image is the rounded physical size, so it covers the component's pixels exactly.
+    g.drawImageTransformed (img, juce::AffineTransform::scale (1.0f / scale)
                                      .translated ((float) bounds.getX(), (float) bounds.getY()));
 }
 } // namespace nocturne::gui

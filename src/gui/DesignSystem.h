@@ -73,7 +73,9 @@ inline constexpr float lineThickness = 1.0f;
 inline constexpr int frameThickness = 10;       // walnut on all four sides
 inline constexpr float faceShadowDepth = 5.0f;  // the frame's shadow falling on the face
 inline constexpr float faceGlossAlpha = 0.07f;  // strongest white of the face's gloss
-inline constexpr float sectionFillAlpha = 0.6f; // section fill over the face, so its gloss shows through
+inline constexpr float sectionFillAlpha = 0.75f; // section fill over the face, so its gloss shows through
+inline constexpr float sectionPlateLift = 0.3f; // section plate top: panelBlack.brighter (this), fading down
+inline constexpr float sectionPlateEdgeAlpha = 0.06f; // faint lit top edge inside a section outline
 inline constexpr int footerDividerInset = 6;    // gold rule below the top of the footer
 } // namespace metrics
 } // namespace nocturne::gui

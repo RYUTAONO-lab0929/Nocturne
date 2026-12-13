@@ -1,5 +1,6 @@
 // Panel renderer tests (NOC-GUI-002, #51): the walnut frame and piano-black face
-// follow the size and scale they are drawn at, rendering is deterministic, and
+// follow the size and scale they are drawn at, rendering is deterministic (on
+// this platform), the cache is blitted 1:1 also at fractional scales, and
 // the editor renders the background once per size and scale and afterwards
 // only blits it (no rendering in paint(), and no heap allocation beyond the one
 // JUCE's software renderer makes for any image blit).
@@ -75,6 +76,20 @@ juce::Image renderOffscreen (juce::Component& c, float scale = 1.0f)
     juce::Graphics g (img);
     g.addTransform (juce::AffineTransform::scale (scale));
     c.paintEntireComponent (g, false);
+    return img;
+}
+
+/** As renderOffscreen, but through the platform's native graphics context
+    (CoreGraphics on macOS), which resamples any blit that is not 1:1. */
+juce::Image renderNative (juce::Component& c, float scale)
+{
+    juce::Image img (juce::Image::ARGB, juce::roundToInt ((float) c.getWidth() * scale),
+                     juce::roundToInt ((float) c.getHeight() * scale), true, juce::NativeImageType {});
+    {
+        juce::Graphics g (img);
+        g.addTransform (juce::AffineTransform::scale (scale));
+        c.paintEntireComponent (g, false);
+    }
     return img;
 }
 
@@ -231,32 +246,110 @@ TEST_CASE ("Editor renders the panel once per size and scale and reuses it on re
         CHECK (samePixels (renderOffscreen (editor), first));
     CHECK (panel.getRenderCount() == 1);
 
+    // Changing only the height, or only the width, re-renders too, and the frame follows.
+    editor.setSize (1360, 1080);
+    const auto taller = renderOffscreen (editor);
+    CHECK (panel.getRenderCount() == 2);
+    CHECK (panel.prepare (1360, 1080, 1.0f).getHeight() == 1080);
+    CHECK (panel.getRenderCount() == 2);
+    CHECK (isWood (taller.getPixelAt (680, 1080 - gui::metrics::frameThickness / 2)));   // bottom rail moved down
+    CHECK_FALSE (isWood (taller.getPixelAt (680, 1016 - gui::metrics::frameThickness / 2)));
+    editor.setSize (1420, 1080);
+    const auto wider = renderOffscreen (editor);
+    CHECK (panel.getRenderCount() == 3);
+    CHECK (isWood (wider.getPixelAt (1420 - gui::metrics::frameThickness / 2, 540)));     // right cheek moved right
+    CHECK_FALSE (isWood (wider.getPixelAt (1360 - gui::metrics::frameThickness / 2, 540)));
+
     // A resize re-renders once, at the new size; a later repaint does not.
     editor.setSize (1500, 1100);
     const auto resized = renderOffscreen (editor);
-    CHECK (panel.getRenderCount() == 2);
+    CHECK (panel.getRenderCount() == 4);
     renderOffscreen (editor);
-    CHECK (panel.getRenderCount() == 2);
+    CHECK (panel.getRenderCount() == 4);
     CHECK (isWood (resized.getPixelAt (1500 - gui::metrics::frameThickness / 2, 550)));
     CHECK (isWood (resized.getPixelAt (750, 1100 - gui::metrics::frameThickness / 2)));
 
     // A scale change (a Retina display) re-renders at the physical resolution.
     const auto retina = renderOffscreen (editor, 2.0f);
-    CHECK (panel.getRenderCount() == 3);
+    CHECK (panel.getRenderCount() == 5);
     CHECK (panel.getCachedScale() == 2.0f);
     CHECK (panel.prepare (1500, 1100, 2.0f).getWidth() == 3000);
-    CHECK (panel.getRenderCount() == 3);
+    CHECK (panel.getRenderCount() == 5);
     renderOffscreen (editor, 2.0f);
-    CHECK (panel.getRenderCount() == 3);
+    CHECK (panel.getRenderCount() == 5);
     // At 2x the frame is still frameThickness logical pixels: 2 × as many physical ones.
     CHECK (isWood (retina.getPixelAt (2 * gui::metrics::frameThickness - 3, 1100)));
     CHECK_FALSE (isWood (retina.getPixelAt (2 * gui::metrics::frameThickness + 3, 1100)));
 
-    // Scale jitter below 1/100 does not re-render.
-    renderOffscreen (editor, 2.004f);
-    CHECK (panel.getRenderCount() == 3);
+    // A scale change too small to change the physical pixel size does not re-render…
+    renderOffscreen (editor, 2.0001f); // 3000.15 x 2200.11 -> 3000 x 2200
+    CHECK (panel.getRenderCount() == 5);
+    // …one that does, does.
+    renderOffscreen (editor, 2.004f); // 3006 x 2204
+    CHECK (panel.getRenderCount() == 6);
     renderOffscreen (editor, 1.0f);
-    CHECK (panel.getRenderCount() == 4);
+    CHECK (panel.getRenderCount() == 7);
+}
+
+TEST_CASE ("At fractional scales the cache is the exact physical size and is blitted 1:1", "[gui][panel]")
+{
+    // Through the software renderer and through the native context (CoreGraphics
+    // on macOS). The software renderer treats a transform within 0.2 % of a pure
+    // translation as one, so only the native context catches a blit that is a
+    // hair off 1:1 (e.g. one stretched to the bounds: 1813 px into 1812.88).
+    JuceSession s;
+    NocturneProcessor p;
+    gui::NocturneEditor editor (p, p.getState(), gui::kPanelSections, false);
+    auto& panel = editor.getPanelRenderer();
+    for (bool native : { false, true })
+    for (float scale : { 1.1f, 1.25f, 1.333f, 1.5f, 1.75f })
+    {
+        INFO ("scale " << scale << (native ? ", native context" : ", software context"));
+        const auto shot = native ? renderNative (editor, scale) : renderOffscreen (editor, scale);
+        const auto& cached = panel.prepare (1360, 1016, scale);
+        const auto renders = panel.getRenderCount();
+        CHECK (cached.getWidth() == juce::roundToInt (1360.0f * scale));
+        CHECK (cached.getHeight() == juce::roundToInt (1016.0f * scale));
+        CHECK (cached.getBounds() == shot.getBounds());
+        // Wherever no child draws (the frame, all four sides), the editor's pixels are
+        // the cached pixels unchanged: any resampling would blend neighbouring grain.
+        const int t = (int) std::floor ((float) gui::metrics::frameThickness * scale) - 1;
+        // Only device pixels the editor covers fully: at 1.333 its right edge is at
+        // 1812.88, so column 1812 is drawn with 88 % coverage by design.
+        const int fullW = (int) std::floor (1360.0f * scale), fullH = (int) std::floor (1016.0f * scale);
+        int compared = 0, equal = 0;
+        for (int x = 0; x < fullW; x += 3)
+            for (int y : { 1, t / 2, t - 1, fullH - 2, fullH - t / 2 })
+            {
+                ++compared;
+                equal += cached.getPixelAt (x, y) == shot.getPixelAt (x, y) ? 1 : 0;
+            }
+        for (int y = 0; y < fullH; y += 3)
+            for (int x : { 1, t / 2, fullW - 2, fullW - t / 2 })
+            {
+                ++compared;
+                equal += cached.getPixelAt (x, y) == shot.getPixelAt (x, y) ? 1 : 0;
+            }
+        CHECK (equal == compared);
+        CHECK (panel.getRenderCount() == renders);
+    }
+}
+
+TEST_CASE ("The cache is held in the platform's native image type", "[gui][panel]")
+{
+    JuceSession s;
+    gui::NocturneLookAndFeel lnf;
+    gui::PanelRenderer renderer (optionsFor (lnf));
+    const auto& img = renderer.prepare (400, 300, 2.0f);
+    REQUIRE (img.isValid());
+    const auto type = img.getPixelData()->createType();
+    const auto native = juce::NativeImageType().create (juce::Image::ARGB, 1, 1, false)->createType();
+    const auto software = juce::SoftwareImageType().create (juce::Image::ARGB, 1, 1, false)->createType();
+    INFO ("native image type id " << native->getTypeID() << ", software " << software->getTypeID() << ", cache "
+                                  << type->getTypeID());
+    if (native->getTypeID() == software->getTypeID())
+        WARN ("the native image type is the software type on this platform; nothing to convert");
+    CHECK (type->getTypeID() == native->getTypeID());
 }
 
 TEST_CASE ("Editor paint() neither renders nor allocates once the panel is cached", "[gui][panel]")
