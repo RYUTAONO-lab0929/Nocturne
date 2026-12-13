@@ -8,13 +8,11 @@ namespace nocturne
 NocturneProcessor::NocturneProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "NocturneState", createParameterLayout()),
-      snapshot (apvts)
+      snapshot (bindLiveParams())
 {
     // Before prepareToPlay the rate is unknown: report the 2x latency (47),
     // which is right below 176.4 kHz; prepareToPlay sets the real one.
     setLatencySamples (dsp::NewtonLowpass::latencySamples());
-    for (std::size_t i = 0; i < state::kParamCount; ++i)
-        rawParams[i] = apvts.getRawParameterValue (state::kParams[i].id);
     chordTimer.startTimerHz (30);
 }
 
@@ -23,10 +21,30 @@ NocturneProcessor::~NocturneProcessor()
     chordTimer.stopTimer(); // first, on the message thread, before anything it calls goes
 }
 
+ParameterSnapshot::Source NocturneProcessor::bindLiveParams()
+{
+    // Runs in the member initialisers, after apvts: every parameter's live
+    // slot starts at the host value; the snapshot reads the live slots.
+    for (std::size_t i = 0; i < state::kParamCount; ++i)
+        live.bind (i, apvts.getRawParameterValue (state::kParams[i].id));
+    return [this] (const char* id) {
+        const int i = midi::paramIndex (id);
+        jassert (i >= 0);
+        return live.get ((std::size_t) i);
+    };
+}
+
+float NocturneProcessor::getLiveValue (const char* id) const noexcept
+{
+    const int i = midi::paramIndex (id);
+    return i >= 0 ? live.value ((std::size_t) i) : 0.0f;
+}
+
 void NocturneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, samplesPerBlock);
     engine.setApplyMasterVolume (false); // Master Volume is applied at the outputs below
+    live.sync ([this] (std::size_t i) { return midiMailbox.isPending (i); });
     engine.setParams (snapshot.read (pitchBendSemis));
     masterVolume.prepare (sampleRate, engine.getParams().masterVolume);
     // Below 176.4 kHz every voice's LPF runs at 2x with a linear-phase
@@ -83,17 +101,17 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m) noexcept
         engine.setPressure (static_cast<float> (m.getChannelPressureValue()) / 127.0f);
     else if (m.isController()) // parameter CCs and NRPNs (OM p.76-80, NOC-MIDI-001)
     {
-        // Present value for CC 96 / 97: a value still waiting for the message
-        // thread counts, so repeated steps inside one timer period add up.
-        auto current = [this] (int i) {
-            float v;
-            if (midiMailbox.peek ((std::size_t) i, v))
-                return v;
-            return rawParams[(size_t) i]->load();
-        };
+        auto current = [this] (int i) { return live.value ((std::size_t) i); }; // for CC 96 / 97
         midi::ParamChange change;
         if (midiParams.controller (m.getChannel(), m.getControllerNumber(), m.getControllerValue(), current, change))
+        {
+            // The sound takes the value now, at this event (the caller re-reads
+            // the snapshot after every event); the host parameter follows on
+            // the message thread.
+            live.set ((std::size_t) change.index, change.value);
             midiMailbox.post ((std::size_t) change.index, change.value);
+            pitchBendSemis = pitchWheel * snapshot.pitchBendRange(); // NRPN 31 may have changed it
+        }
     }
 }
 
@@ -125,12 +143,15 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         }
     clock.beginBlock (transport, numSamples);
 
+    // Host, editor and automation changes since the last block reach the
+    // values the audio thread plays (received MIDI values are already there).
+    live.sync ([this] (std::size_t i) { return midiMailbox.isPending (i); });
+
     // Chord Learn (NOC-VOICE-002 part 2): on starts an empty capture, off
     // publishes the keys pressed meanwhile for the message thread to store.
     chordCapture.setLearning (snapshot.chordLearn());
     pitchBendSemis = pitchWheel * snapshot.pitchBendRange(); // the range may have changed
     engine.setParams (snapshot.read (pitchBendSemis));
-    snapshot.applyEffects (effects); // chain setters run here, on the audio thread
 
     float* left = buffer.getWritePointer (0);
     float* right = numCh > 1 ? buffer.getWritePointer (1) : left;
@@ -143,7 +164,10 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             blockLowest = n;
     };
 
-    // Sample-accurate MIDI: render up to each event, then apply it.
+    // Sample-accurate MIDI: render up to each event, then apply it. Voice
+    // parameters received as CC / NRPN change at the event's sample; the
+    // distortion and effects below run once per block and take the values
+    // as they stand at the block's end (NOC-MIDI-001).
     int pos = 0;
     for (const auto metadata : midi)
     {
@@ -168,6 +192,7 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     // the order is a hypothesis, U-OUT-3). Amount 0 leaves the buffer untouched.
     distortion.setAmount (snapshot.distortionAmount());
     distortion.process (left, right, numSamples);
+    snapshot.applyEffects (effects); // chain setters run here, on the audio thread
 
     // Effects after the voices. Off (and faded out) leaves the buffer untouched.
     const dsp::fx::Clock fxClock { clock.getBpm(), blockLowest };
@@ -231,15 +256,20 @@ bool NocturneProcessor::applyCapturedChord()
 
 int NocturneProcessor::applyMidiParameterChanges()
 {
-    // Host-safe path for received CC / NRPN values: setValueNotifyingHost
-    // notifies the host and the editor, which may lock or allocate, so it is
-    // never called on the audio thread. The audio thread posts to a lock-free
-    // mailbox instead (NOC-MIDI-001).
+    // The audio thread already plays received values (LiveParams); this only
+    // tells the host and the editor, and puts the value in the saved state.
+    // setValueNotifyingHost may lock or allocate, so it never runs on the
+    // audio thread: the audio thread posts to a lock-free mailbox instead.
+    //
+    // No change gesture: a begin/end pair here would nest inside a gesture
+    // the user may hold on the same control (a knob being dragged), and its
+    // end would release the user's touch in the host; it would also make
+    // hosts in Touch / Latch record every MIDI move as automation. Without a
+    // gesture the host sees a plain value change. Host automation in Read
+    // mode still wins at its next change (LiveParams::sync).
     return midiMailbox.take ([this] (std::size_t i, float v) {
         auto* prm = apvts.getParameter (state::kParams[i].id);
-        prm->beginChangeGesture();
         prm->setValueNotifyingHost (prm->convertTo0to1 (v));
-        prm->endChangeGesture();
     });
 }
 
@@ -304,6 +334,8 @@ void NocturneProcessor::setStateInformation (const void* data, int sizeInBytes)
     midiMailbox.clear(); // values received before the restore must not overwrite it
     apvts.replaceState (tree);
     chordCapture.discard();
+    midiMailbox.clear(); // again: a value posted during replaceState is older than the restore
+    live.requestFullSync(); // the restored values win, even where equal to the old host values
 }
 } // namespace nocturne
 

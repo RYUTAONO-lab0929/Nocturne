@@ -26,14 +26,10 @@ public:
         slots[index].pending.store (true, std::memory_order_release);
     }
 
-    /** Audio thread: the value posted and not yet taken, so a CC 96 / 97 step
-        builds on the previous step even before the message thread ran. */
-    bool peek (std::size_t index, float& value) const noexcept
+    /** Any thread: true while a posted value waits for the message thread. */
+    bool isPending (std::size_t index) const noexcept
     {
-        if (index >= N || ! slots[index].pending.load (std::memory_order_acquire))
-            return false;
-        value = slots[index].value.load (std::memory_order_relaxed);
-        return true;
+        return index < N && slots[index].pending.load (std::memory_order_acquire);
     }
 
     /** Message thread: calls fn (index, value) for every pending slot; returns how many. */

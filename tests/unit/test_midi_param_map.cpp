@@ -5,12 +5,15 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <map>
 #include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "midi/LiveParams.h"
 #include "midi/ParamMailbox.h"
 #include "midi/ParamReceiver.h"
 
@@ -158,48 +161,66 @@ TEST_CASE ("MIDI map: every mapped CC, value in -> parameter value", "[midi][cc]
     {
         INFO ("CC " << row.cc << " -> " << row.id);
         const int p = idx (row.id);
-        // Linear 0..127 -> 0..max, rounded to whole steps (INFERRED rescale).
-        for (int v : { 0, 1, 63, 64, 126, 127 })
-        {
-            Rig r;
-            REQUIRE (r.cc (row.cc, v));
-            CHECK (r.lastParam() == p);
-            const int expected = (row.max * v + 63) / 127;
-            CHECK (r.values[p] == (float) expected);
-        }
         Rig r;
-        r.cc (row.cc, 0);
+        REQUIRE (r.cc (row.cc, 0));
+        CHECK (r.lastParam() == p);
         CHECK (r.values[p] == 0.0f);
-        r.cc (row.cc, 127);
+        REQUIRE (r.cc (row.cc, 127));
         CHECK (r.values[p] == (float) row.max); // full range reached
+        // Monotonic, whole steps, and every value of a small range reachable.
+        std::set<float> seen;
+        float prev = -1.0f;
+        for (int v = 0; v < 128; ++v)
+        {
+            REQUIRE (r.cc (row.cc, v));
+            const float x = r.values[p];
+            CHECK (x >= prev);
+            CHECK (x == (float) (int) x);
+            prev = x;
+            seen.insert (x);
+        }
+        if (row.max < 128)
+            CHECK (seen.size() == (std::size_t) row.max + 1);
     }
 }
 
-TEST_CASE ("MIDI map: CC value details (identity, toggles, choices)", "[midi][cc]")
+TEST_CASE ("MIDI map: CC value bins, worked by hand", "[midi][cc]")
 {
-    Rig r;
-    // 0-127 parameters: identity.
-    for (int v = 0; v < 128; ++v)
+    // Expected values worked out by hand from the rule in the docs, not from
+    // the code: continuous = round (v * max / 127); toggles, choices and
+    // stepped parameters with n values = 128 / n equal bins.
+    struct Case
     {
-        r.cc (43, v);
-        REQUIRE (r.values[idx (pid::aenvA)] == (float) v);
+        int cc, in;
+        float out;
+    };
+    const Case cases[] = {
+        // Glide on (toggle): 0-63 off, 64-127 on.
+        { 65, 0, 0 }, { 65, 63, 0 }, { 65, 64, 1 }, { 65, 127, 1 },
+        // Glide mode (4 choices): 32 values each.
+        { 5, 0, 0 }, { 5, 31, 0 }, { 5, 32, 1 }, { 5, 63, 1 }, { 5, 64, 2 }, { 5, 95, 2 }, { 5, 96, 3 }, { 5, 127, 3 },
+        // LPF key amount (3 choices): 0-42, 43-85, 86-127.
+        { 104, 42, 0 }, { 104, 43, 1 }, { 104, 85, 1 }, { 104, 86, 2 }, { 104, 127, 2 },
+        // Osc 1 freq (61 steps): 0-2 -> 0, 3 -> 1, 64 -> 30, 125 -> 59, 126-127 -> 60.
+        { 67, 2, 0 }, { 67, 3, 1 }, { 67, 64, 30 }, { 67, 125, 59 }, { 67, 126, 60 }, { 67, 127, 60 },
+        // Continuous 0-127: identity.
+        { 43, 0, 0 }, { 43, 1, 1 }, { 43, 64, 64 }, { 43, 127, 127 },
+        // Continuous 0-164: 1 -> 1.29 -> 1, 64 -> 82.6 -> 83, 126 -> 162.7 -> 163.
+        { 102, 1, 1 }, { 102, 12, 15 }, { 102, 64, 83 }, { 102, 126, 163 }, { 102, 127, 164 }, // 12 -> 15.496 -> 15
+        // Continuous 0-255: 1 -> 2.0 -> 2, 64 -> 128.5 -> 129, 126 -> 253.0 -> 253.
+        { 71, 1, 2 }, { 71, 63, 126 }, { 71, 64, 129 }, { 71, 126, 253 }, { 71, 127, 255 }, // 63 -> 126.496 -> 126
+        // Continuous 0-254: exactly 2v.
+        { 70, 1, 2 }, { 70, 64, 128 }, { 70, 127, 254 },
+    };
+    for (const auto& c : cases)
+    {
+        INFO ("CC " << c.cc << " value " << c.in);
+        Rig r;
+        REQUIRE (r.cc (c.cc, c.in));
+        CHECK (r.changes.back().value == c.out);
     }
-    // Toggles: 0-63 off, 64-127 on.
-    r.cc (65, 63);
-    CHECK (r.values[idx (pid::glideOn)] == 0.0f);
-    r.cc (65, 64);
-    CHECK (r.values[idx (pid::glideOn)] == 1.0f);
-    // Glide mode 0-3: four equal-ish zones.
-    r.cc (5, 21);
-    CHECK (r.values[idx (pid::glideMode)] == 0.0f);
-    r.cc (5, 22);
-    CHECK (r.values[idx (pid::glideMode)] == 1.0f);
-    r.cc (5, 106);
-    CHECK (r.values[idx (pid::glideMode)] == 3.0f);
-    // Cutoff 0-164: 64 -> 83 (rounded 82.6).
-    r.cc (102, 64);
-    CHECK (r.values[idx (pid::lpfCutoff)] == 83.0f);
     // Out-of-range data bytes are clamped (not possible on the wire; defensive).
+    Rig r;
     r.cc (69, 300);
     CHECK (r.values[idx (pid::osc1Level)] == 127.0f);
 }
@@ -477,21 +498,75 @@ TEST_CASE ("NRPN parser: receive channel and Param Rcv mode", "[midi][nrpn]")
 TEST_CASE ("Parameter mailbox: newest value per parameter, taken once", "[midi][mailbox]")
 {
     midi::ParamMailbox<4> box;
-    float v = 0.0f;
-    CHECK_FALSE (box.peek (1, v));
+    CHECK_FALSE (box.isPending (1));
     box.post (1, 3.0f);
     box.post (1, 5.0f); // a burst collapses to the newest value
     box.post (3, 7.0f);
     box.post (9, 1.0f); // out of range: ignored
-    REQUIRE (box.peek (1, v));
-    CHECK (v == 5.0f);
+    CHECK (box.isPending (1));
+    CHECK_FALSE (box.isPending (2));
+    CHECK_FALSE (box.isPending (9));
     std::vector<std::pair<std::size_t, float>> got;
     CHECK (box.take ([&] (std::size_t i, float x) { got.emplace_back (i, x); }) == 2);
     REQUIRE (got.size() == 2);
     CHECK (got[0] == std::make_pair (std::size_t (1), 5.0f));
     CHECK (got[1] == std::make_pair (std::size_t (3), 7.0f));
+    CHECK_FALSE (box.isPending (1));
     CHECK (box.take ([] (std::size_t, float) {}) == 0);
     box.post (2, 1.0f);
     box.clear();
     CHECK (box.take ([] (std::size_t, float) {}) == 0);
+}
+
+TEST_CASE ("Live parameters: MIDI plays at once, host changes win at the next block", "[midi][live]")
+{
+    std::array<std::atomic<float>, 3> host;
+    host[0] = 10.0f;
+    host[1] = 20.0f;
+    host[2] = 30.0f;
+    midi::LiveParams<3> live;
+    for (std::size_t i = 0; i < 3; ++i)
+        live.bind (i, &host[i]);
+    bool pending[3] = { false, false, false };
+    auto isPending = [&] (std::size_t i) { return pending[i]; };
+    CHECK (live.value (1) == 20.0f);
+
+    // A received value plays at once and survives syncs while the host is unchanged.
+    live.set (1, 50.0f);
+    pending[1] = true;
+    live.sync (isPending);
+    CHECK (live.value (1) == 50.0f);
+    CHECK (live.get (1)->load() == 50.0f);
+
+    // The message thread catches up with an older MIDI value while a newer
+    // one is pending: the live value does not step back.
+    live.set (1, 60.0f);
+    host[1] = 50.0f;
+    live.sync (isPending);
+    CHECK (live.value (1) == 60.0f);
+    // ... and then writes the newest one.
+    pending[1] = false;
+    host[1] = 60.0f;
+    live.sync (isPending);
+    CHECK (live.value (1) == 60.0f);
+
+    // A host change (automation, editor) with nothing pending wins.
+    host[0] = 11.0f;
+    live.sync (isPending);
+    CHECK (live.value (0) == 11.0f);
+    live.set (0, 99.0f); // MIDI, never delivered (no message loop)
+    live.sync (isPending);
+    CHECK (live.value (0) == 99.0f); // host unchanged: MIDI value stays
+    host[0] = 12.0f;
+    live.sync (isPending);
+    CHECK (live.value (0) == 12.0f);
+
+    // A full sync (state restore) copies host values even when unchanged.
+    live.set (2, 77.0f);
+    live.sync (isPending);
+    CHECK (live.value (2) == 77.0f);
+    live.requestFullSync();
+    live.sync (isPending);
+    CHECK (live.value (2) == 30.0f);
+    CHECK (live.value (0) == 12.0f);
 }

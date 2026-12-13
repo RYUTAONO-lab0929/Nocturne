@@ -14,6 +14,9 @@
 //   unverified  the value order is not documented anywhere (U-MIDI-1, U-LFO-1)
 #pragma once
 
+#include <cstddef>
+#include <string_view>
+
 #include "state/ParameterSchema.h"
 
 namespace nocturne::midi
@@ -25,11 +28,12 @@ enum class Evidence
     unverified
 };
 
-/** A parameter CC (Param Rcv = CC, OM p.76). The 7-bit value 0-127 is rescaled
-    linearly onto the parameter's whole range and rounded to a whole hardware
-    step: v * max / 127. Identity for 0-127 parameters; for toggles 0-63 = off,
-    64-127 = on. The rescale is INFERRED (MIDI_IMPLEMENTATION §4: CC scaling for
-    parameters with other ranges is UNVERIFIED). */
+/** A parameter CC (Param Rcv = CC, OM p.76). The 7-bit value 0-127 is spread
+    over the parameter's whole range (ParamReceiver::ccToValue): linear and
+    rounded for continuous parameters (identity for 0-127 ones), equal bins for
+    toggles, choices and stepped ones (toggles: 0-63 off, 64-127 on). The
+    rescale is INFERRED (MIDI_IMPLEMENTATION §4: CC scaling for parameters with
+    other ranges is UNVERIFIED). */
 struct CcMapping
 {
     int cc;
@@ -60,7 +64,7 @@ using E = Evidence;
 // plug-in). 1, 64, 120, 121 and 123 are handled by the processor itself;
 // 6, 38, 96-101 drive the NRPN parser.
 inline constexpr CcMapping kCcMap[] = {
-    { 5, pid::glideMode, E::inferred },     // 0-3 rescaled; mode order INFERRED (OM p.49-50)
+    { 5, pid::glideMode, E::inferred },     // 0-3 in 4 bins; mode order INFERRED (OM p.49-50)
     { 8, pid::subLevel, E::documented },
     { 9, pid::distortion, E::documented },
     { 40, pid::aenvAmount, E::documented },
@@ -76,22 +80,22 @@ inline constexpr CcMapping kCcMap[] = {
     { 53, pid::fenvR, E::documented },
     { 54, pid::hpfEnvAmt, E::inferred },    // 0-254 rescaled
     { 65, pid::glideOn, E::inferred },      // on/off
-    { 67, pid::osc1Freq, E::inferred },     // 0-60 rescaled
+    { 67, pid::osc1Freq, E::inferred },     // 0-60 in 61 bins
     { 69, pid::osc1Level, E::documented },
     { 70, pid::osc1Shape, E::inferred },    // 0-254 rescaled
     { 71, pid::osc1Pw, E::inferred },       // 0-255 rescaled
-    { 75, pid::osc2Freq, E::inferred },     // 0-60 rescaled
+    { 75, pid::osc2Freq, E::inferred },     // 0-60 in 61 bins
     { 76, pid::osc2Fine, E::inferred },     // 0-254 rescaled
     { 77, pid::osc2Level, E::documented },
     { 78, pid::osc2Shape, E::inferred },    // 0-254 rescaled
     { 79, pid::osc2Pw, E::inferred },       // 0-255 rescaled
     { 102, pid::lpfCutoff, E::inferred },   // 0-164 rescaled
     { 103, pid::lpfRes, E::inferred },      // 0-255 rescaled
-    { 104, pid::lpfKeyTrack, E::inferred }, // 0-2 rescaled
+    { 104, pid::lpfKeyTrack, E::inferred }, // 0-2 in 3 bins
     { 105, pid::lpfVelocity, E::inferred }, // on/off
     { 106, pid::hpfCutoff, E::inferred },   // 0-164 rescaled
     { 107, pid::hpfRes, E::inferred },      // 0-255 rescaled
-    { 108, pid::hpfKeyTrack, E::inferred }, // 0-2 rescaled
+    { 108, pid::hpfKeyTrack, E::inferred }, // 0-2 in 3 bins
     { 109, pid::hpfVelocity, E::inferred }, // on/off
 };
 
@@ -201,21 +205,49 @@ constexpr int paramIndex (const char* id) noexcept
 
 namespace detail
 {
-constexpr bool mapsAreValid() noexcept
+/** CCs the processor or the NRPN parser own: never parameter rows. */
+constexpr bool reservedCc (int cc) noexcept
 {
-    for (const auto& m : kCcMap)
-        if (paramIndex (m.paramId) < 0 || m.cc < 0 || m.cc > 127)
-            return false;
-    for (const auto& m : kNrpnMap)
+    return cc == 1 || cc == 6 || cc == 38 || cc == 64 || (cc >= 96 && cc <= 101) || cc >= 120;
+}
+
+constexpr bool targetOk (const char* id) noexcept
+{
+    const int i = paramIndex (id);
+    return i >= 0 && state::kParams[(std::size_t) i].automatable; // no program data or actions
+}
+
+constexpr bool ccMapIsValid() noexcept
+{
+    for (std::size_t a = 0; a < std::size (kCcMap); ++a)
     {
-        if (paramIndex (m.paramId) < 0 || m.number < 0 || m.number > 16383)
+        const auto& m = kCcMap[a];
+        if (! targetOk (m.paramId) || m.cc < 0 || m.cc > 127 || reservedCc (m.cc))
+            return false;
+        for (std::size_t b = a + 1; b < std::size (kCcMap); ++b)
+            if (kCcMap[b].cc == m.cc)
+                return false; // duplicate CC
+    }
+    return true;
+}
+
+constexpr bool nrpnMapIsValid() noexcept
+{
+    for (std::size_t a = 0; a < std::size (kNrpnMap); ++a)
+    {
+        const auto& m = kNrpnMap[a];
+        if (! targetOk (m.paramId) || m.number < 0 || m.number >= 127 * 128 + 127) // 16383 = null
             return false;
         for (int ignored : kIgnoredNrpns)
             if (m.number == ignored)
                 return false;
+        for (std::size_t b = a + 1; b < std::size (kNrpnMap); ++b)
+            if (kNrpnMap[b].number == m.number)
+                return false; // duplicate NRPN
     }
     return true;
 }
 } // namespace detail
-static_assert (detail::mapsAreValid(), "every CC / NRPN row must name a known parameter");
+static_assert (detail::ccMapIsValid(), "CC rows: known automatable parameter, unreserved CC, no duplicates");
+static_assert (detail::nrpnMapIsValid(), "NRPN rows: known automatable parameter, not ignored or null, no duplicates");
 } // namespace nocturne::midi

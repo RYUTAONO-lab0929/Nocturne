@@ -67,38 +67,43 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 }
 
 ParameterSnapshot::ParameterSnapshot (juce::AudioProcessorValueTreeState& s)
-    : o1 { raw (s, pid::osc1Freq), raw (s, pid::osc1Fine), raw (s, pid::osc1Shape), raw (s, pid::osc1Pw), raw (s, pid::osc1Level) },
-      o2 { raw (s, pid::osc2Freq), raw (s, pid::osc2Fine), raw (s, pid::osc2Shape), raw (s, pid::osc2Pw), raw (s, pid::osc2Level) },
-      sub (raw (s, pid::subLevel)), noise (raw (s, pid::noiseLevel)), cut (raw (s, pid::lpfCutoff)),
-      res (raw (s, pid::lpfRes)), envAmt (raw (s, pid::lpfEnvAmt)), key (raw (s, pid::lpfKeyTrack)),
-      hpCut (raw (s, pid::hpfCutoff)), hpRes (raw (s, pid::hpfRes)), fa (raw (s, pid::fenvA)), fd (raw (s, pid::fenvD)),
-      fs (raw (s, pid::fenvS)), fr (raw (s, pid::fenvR)), aa (raw (s, pid::aenvA)), ad (raw (s, pid::aenvD)),
-      as (raw (s, pid::aenvS)), ar (raw (s, pid::aenvR)), vol (raw (s, pid::masterVolume)),
-      sync (raw (s, pid::osc1Sync)), pmEnv (raw (s, pid::pmFenvAmt)), pmOsc2 (raw (s, pid::pmOsc2Amt)),
-      pmFreq1 (raw (s, pid::pmDestFreq1)), pmShape1 (raw (s, pid::pmDestShape1)), pmPw1 (raw (s, pid::pmDestPw1)),
-      pmLpf (raw (s, pid::pmDestLpf)), pmHpf (raw (s, pid::pmDestHpf)), slop (raw (s, pid::slop)), vintage (raw (s, pid::vintageMode)),
-      lfoFreq (raw (s, pid::lfoFreq)), lfoShape (raw (s, pid::lfoShape)), lfoAmt (raw (s, pid::lfoInitialAmt)),
-      lfoF1 (raw (s, pid::lfoDestFreq1)), lfoF2 (raw (s, pid::lfoDestFreq2)), lfoPw (raw (s, pid::lfoDestPw12)),
-      lfoAmp (raw (s, pid::lfoDestAmp)), lfoLpf (raw (s, pid::lfoDestLpf)), lfoHpf (raw (s, pid::lfoDestHpf)),
-      o2Low (raw (s, pid::osc2LowFreq)), o2Key (raw (s, pid::osc2Keyboard)), lfoSync (raw (s, pid::lfoSync)),
-      fxOn (raw (s, pid::fxOn)),
-      fxA { raw (s, pid::fxAType), raw (s, pid::fxAMix), raw (s, pid::fxAParam1), raw (s, pid::fxAParam2), raw (s, pid::fxASync) },
-      fxB { raw (s, pid::fxBType), raw (s, pid::fxBMix), raw (s, pid::fxBParam1), raw (s, pid::fxBParam2), raw (s, pid::fxBSync) },
-      ampAmt (raw (s, pid::aenvAmount)), ampVel (raw (s, pid::aenvVelocity)), lpfVel (raw (s, pid::lpfVelocity)),
-      oscQuality (raw (s, pid::oscQuality)),
-      hpfEnvAmt (raw (s, pid::hpfEnvAmt)), hpfKey (raw (s, pid::hpfKeyTrack)), hpfVel (raw (s, pid::hpfVelocity)),
-      dist (raw (s, pid::distortion)),
-      pbRange (raw (s, pid::pbendRange)), atAmt (raw (s, pid::atAmount)), atF1 (raw (s, pid::atFreq1)),
-      atF2 (raw (s, pid::atFreq2)), atLp (raw (s, pid::atLpf)), atHp (raw (s, pid::atHpf)), atAmpD (raw (s, pid::atAmp)),
-      atLfo (raw (s, pid::atLfoAmt)),
-      glOn (raw (s, pid::glideOn)), glRate (raw (s, pid::glideRate)), glMode (raw (s, pid::glideMode)),
-      pan (raw (s, pid::panSpread)), uniOn (raw (s, pid::unisonOn)), uniMode (raw (s, pid::unisonMode)),
-      keyMode (raw (s, pid::keyMode)), stereoMono (raw (s, pid::stereoMono)),
-      velCurve (raw (s, pid::velCurve)), atCurve (raw (s, pid::atCurve)),
-      chordSize (raw (s, pid::chordSize)), learn (raw (s, pid::chordLearn))
+    : ParameterSnapshot ([&s] (const char* id) { return raw (s, id); })
+{
+}
+
+ParameterSnapshot::ParameterSnapshot (const Source& src)
+    : o1 { src (pid::osc1Freq), src (pid::osc1Fine), src (pid::osc1Shape), src (pid::osc1Pw), src (pid::osc1Level) },
+      o2 { src (pid::osc2Freq), src (pid::osc2Fine), src (pid::osc2Shape), src (pid::osc2Pw), src (pid::osc2Level) },
+      sub (src (pid::subLevel)), noise (src (pid::noiseLevel)), cut (src (pid::lpfCutoff)),
+      res (src (pid::lpfRes)), envAmt (src (pid::lpfEnvAmt)), key (src (pid::lpfKeyTrack)),
+      hpCut (src (pid::hpfCutoff)), hpRes (src (pid::hpfRes)), fa (src (pid::fenvA)), fd (src (pid::fenvD)),
+      fs (src (pid::fenvS)), fr (src (pid::fenvR)), aa (src (pid::aenvA)), ad (src (pid::aenvD)),
+      as (src (pid::aenvS)), ar (src (pid::aenvR)), vol (src (pid::masterVolume)),
+      sync (src (pid::osc1Sync)), pmEnv (src (pid::pmFenvAmt)), pmOsc2 (src (pid::pmOsc2Amt)),
+      pmFreq1 (src (pid::pmDestFreq1)), pmShape1 (src (pid::pmDestShape1)), pmPw1 (src (pid::pmDestPw1)),
+      pmLpf (src (pid::pmDestLpf)), pmHpf (src (pid::pmDestHpf)), slop (src (pid::slop)), vintage (src (pid::vintageMode)),
+      lfoFreq (src (pid::lfoFreq)), lfoShape (src (pid::lfoShape)), lfoAmt (src (pid::lfoInitialAmt)),
+      lfoF1 (src (pid::lfoDestFreq1)), lfoF2 (src (pid::lfoDestFreq2)), lfoPw (src (pid::lfoDestPw12)),
+      lfoAmp (src (pid::lfoDestAmp)), lfoLpf (src (pid::lfoDestLpf)), lfoHpf (src (pid::lfoDestHpf)),
+      o2Low (src (pid::osc2LowFreq)), o2Key (src (pid::osc2Keyboard)), lfoSync (src (pid::lfoSync)),
+      fxOn (src (pid::fxOn)),
+      fxA { src (pid::fxAType), src (pid::fxAMix), src (pid::fxAParam1), src (pid::fxAParam2), src (pid::fxASync) },
+      fxB { src (pid::fxBType), src (pid::fxBMix), src (pid::fxBParam1), src (pid::fxBParam2), src (pid::fxBSync) },
+      ampAmt (src (pid::aenvAmount)), ampVel (src (pid::aenvVelocity)), lpfVel (src (pid::lpfVelocity)),
+      oscQuality (src (pid::oscQuality)),
+      hpfEnvAmt (src (pid::hpfEnvAmt)), hpfKey (src (pid::hpfKeyTrack)), hpfVel (src (pid::hpfVelocity)),
+      dist (src (pid::distortion)),
+      pbRange (src (pid::pbendRange)), atAmt (src (pid::atAmount)), atF1 (src (pid::atFreq1)),
+      atF2 (src (pid::atFreq2)), atLp (src (pid::atLpf)), atHp (src (pid::atHpf)), atAmpD (src (pid::atAmp)),
+      atLfo (src (pid::atLfoAmt)),
+      glOn (src (pid::glideOn)), glRate (src (pid::glideRate)), glMode (src (pid::glideMode)),
+      pan (src (pid::panSpread)), uniOn (src (pid::unisonOn)), uniMode (src (pid::unisonMode)),
+      keyMode (src (pid::keyMode)), stereoMono (src (pid::stereoMono)),
+      velCurve (src (pid::velCurve)), atCurve (src (pid::atCurve)),
+      chordSize (src (pid::chordSize)), learn (src (pid::chordLearn))
 {
     for (std::size_t i = 0; i < chordNotes.size(); ++i)
-        chordNotes[i] = raw (s, pid::chordNotes[i]);
+        chordNotes[i] = src (pid::chordNotes[i]);
 }
 
 dsp::SynthParams ParameterSnapshot::read (float pitchBendSemis) const noexcept

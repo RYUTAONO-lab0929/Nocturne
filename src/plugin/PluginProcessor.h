@@ -10,6 +10,7 @@
 #include "dsp/sequencing/HostClock.h"
 #include "dsp/voices/ChordMemory.h"
 #include "dsp/voices/SynthEngine.h"
+#include "midi/LiveParams.h"
 #include "midi/ParamMailbox.h"
 #include "midi/ParamReceiver.h"
 
@@ -64,18 +65,27 @@ public:
         parameter that changes gets its own gesture (JUCE has no grouped
         gesture), so a host may record up to 7 undo steps for one capture. */
     bool applyCapturedChord();
-    /** CC / NRPN parameter receive (NOC-MIDI-001): message thread. Writes the
-        parameter values the audio thread received as CC or NRPN since the
-        last call (newest value per parameter) to the host parameters, each in
-        its own gesture; returns how many it wrote. The same timer calls it,
-        so a received value reaches the sound within about one timer period
-        (33 ms) and only while the host runs a message loop. */
+    /** CC / NRPN parameter receive (NOC-MIDI-001): message thread. The audio
+        thread already plays a received value from the MIDI event on
+        (midi::LiveParams); this writes the newest value per parameter to the
+        host parameters, so the host, the editor and the saved state see it.
+        No change gesture is opened (see the .cpp). Called by the message
+        timer (getMessageTimer) about 30 times a second; returns how many it wrote. */
     int applyMidiParameterChanges();
+    /** The message-thread timer that delivers received MIDI values and
+        captured chords (tests fire its callback without a message loop). */
+    juce::Timer& getMessageTimer() noexcept { return chordTimer; }
+    /** The value the audio thread plays for a parameter (tests). */
+    float getLiveValue (const char* id) const noexcept;
 
 private:
     void handleMidi (const juce::MidiMessage& m) noexcept;
 
     juce::AudioProcessorValueTreeState apvts;
+    // The values the audio thread plays: the host parameters plus received
+    // CC / NRPN values, applied at the MIDI event (NOC-MIDI-001).
+    midi::LiveParams<state::kParamCount> live;
+    ParameterSnapshot::Source bindLiveParams();
     ParameterSnapshot snapshot;
     dsp::SynthEngine engine;
     dsp::HostClock clock;
@@ -90,11 +100,10 @@ private:
     // Chord Learn: keys are collected on the audio thread and published
     // lock-free; the timer writes them to the parameters on the message thread.
     dsp::ChordCapture chordCapture;
-    // CC / NRPN receive: parsed on the audio thread, posted lock-free, written
-    // to the host parameters on the message thread (NOC-MIDI-001).
+    // CC / NRPN receive: parsed on the audio thread and played at once (live),
+    // posted lock-free so the message timer can tell the host (NOC-MIDI-001).
     midi::ParamReceiver midiParams;
     midi::ParamMailbox<state::kParamCount> midiMailbox;
-    std::array<std::atomic<float>*, state::kParamCount> rawParams {};
     struct ChordTimer final : juce::Timer
     {
         explicit ChordTimer (NocturneProcessor& p) : owner (p) {}

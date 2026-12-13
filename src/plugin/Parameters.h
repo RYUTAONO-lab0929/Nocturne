@@ -23,6 +23,11 @@ class ParameterSnapshot
 {
 public:
     explicit ParameterSnapshot (juce::AudioProcessorValueTreeState& apvts);
+    /** Reads the values `source (id)` points to (constructor only; the
+        pointers must outlive the snapshot). The processor passes the
+        values the audio thread plays (midi::LiveParams). */
+    using Source = std::function<std::atomic<float>* (const char*)>;
+    explicit ParameterSnapshot (const Source& source);
     dsp::SynthParams read (float pitchBendSemis) const noexcept;
     /** Pushes the effects parameters into the chain (call on the audio thread). */
     void applyEffects (dsp::fx::EffectsChain& chain) const noexcept;

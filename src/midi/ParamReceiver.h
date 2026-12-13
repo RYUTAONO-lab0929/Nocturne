@@ -106,13 +106,20 @@ public:
         return it != end && it->number == number ? it->param : -1;
     }
 
-    /** 7-bit CC value -> parameter value: linear onto min..max, whole steps. */
+    /** 7-bit CC value -> parameter value (INFERRED, MIDI_IMPLEMENTATION §4).
+        Continuous parameters: linear onto min..max, rounded to a whole
+        hardware step, so 0 and 127 reach both ends and 0-127 parameters are
+        the identity. Toggles, choices and stepped parameters with n values:
+        128 / n equal bins (v * n / 128), so every value gets the same share
+        of the knob; toggles switch at 64. */
     static float ccToValue (int param, int value) noexcept
     {
         const auto& p = state::kParams[(size_t) param];
         const int v = std::clamp (value, 0, 127);
         const int lo = static_cast<int> (p.min), hi = static_cast<int> (p.max);
-        return static_cast<float> (lo + ((hi - lo) * v + 63) / 127);
+        if (p.kind == state::Kind::continuous)
+            return static_cast<float> (lo + ((hi - lo) * v + 63) / 127);
+        return static_cast<float> (lo + (hi - lo + 1) * v / 128);
     }
 
     /** Hardware NRPN value -> parameter value: identity, clamped to the range. */
@@ -181,6 +188,8 @@ public:
                 const int param = nrpnParam (s.number);
                 if (param < 0)
                     return false;
+                // current() is the value the audio thread plays, which this
+                // thread alone writes, so steps never race each other.
                 const int now = static_cast<int> (std::lround (current (param)));
                 return apply (param, cc == 96 ? now + 1 : now - 1, out);
             }

@@ -43,7 +43,7 @@ General rule behind several decisions: plug-in parameter ranges are part of save
 - **Rationale:** Three pages describe the longer lists and two of them describe the extra types' behaviour, while the short ranges match an older, shorter list (INFERRED: the NRPN table predates the OS that added PH3, rin and the flangers). Dropping documented effects to honour a stale table would lose features. The NRPN index-to-type order on the hardware is not documented (U-MIDI-1).
 - **Evidence:** INFERRED (both readings DOCUMENTED; the index order UNVERIFIED, U-MIDI-1).
 - **Code:** Agrees. `dsp::fx::Type` in `src/dsp/effects/EffectsChain.h` is in manual order; `kSlotATypeCount` = 10 and `kSlotBTypeCount` = 14 set the parameter ranges in `src/state/ParameterSchema.h`. NRPN 119 / 127 receive 0-9 / 0-13 in that order (`src/midi/MidiParamMap.h`, #57).
-- **Follow-up:** no new issue; #57 must map NRPN 119/127 over the full ranges above.
+- **Follow-up:** done in #57 (PR #188): NRPN 119/127 receive the full ranges above.
 
 ### 2. Missing parameter descriptions for PH3, rin, FL1, FL2
 
@@ -63,7 +63,7 @@ General rule behind several decisions: plug-in parameter ranges are part of save
 - **Rationale:** The panel range is the one the operating instructions describe and the one a user can set; WEB is a summary and its lower bound of 1 contradicts the documented 0. The meaning of NRPN values above 12 is unknown (they may be a wider internal scale or a table error), so clamping keeps any received value inside the documented panel range without guessing a second scale. Widening the plug-in range would re-scale saved automation (general rule above).
 - **Evidence:** DOCUMENTED (panel range, OM p.59); INFERRED (clamp policy); UNVERIFIED (hardware response to NRPN 31 above 12).
 - **Code:** Agrees. `pid::pbendRange` 0-12 in `src/state/ParameterSchema.h` (#29). NRPN 31 receive clamps to 12 (`src/midi/ParamReceiver.h`, #57); Nocturne transmits no MIDI yet.
-- **Follow-up:** no new issue; #57 must clamp NRPN 31 to 0-12.
+- **Follow-up:** done in #57 (PR #188): NRPN 31 clamps to 0-12 on receive; transmit (0-12) waits for MIDI out.
 
 ### 4. Resonance resolution
 
@@ -82,8 +82,8 @@ General rule behind several decisions: plug-in parameter ranges are part of save
 - **Decision:** 8 curves, `at_curve` 0-7 (global, saved with the plug-in state). NRPN 1042 receive, if mapped, accepts 0-7 (receive rule INFERRED).
 - **Rationale:** The addendum is the newer document and explicitly changes this setting; the manual and its NRPN table describe the older OS. The 8 shapes are unknown (U-AT-1).
 - **Evidence:** DOCUMENTED (ADD p.5 supersedes OM p.16 / p.78); NRPN receive rule INFERRED; curve shapes INFERRED (U-AT-1).
-- **Code:** Agrees. `pid::atCurve` 0-7 in `src/state/ParameterSchema.h` (#29).
-- **Follow-up:** no new issue; #57 must accept NRPN 1042 values 0-7 if it maps the global curve settings.
+- **Code:** Agrees. `pid::atCurve` 0-7 in `src/state/ParameterSchema.h` (#29). NRPN 1042 receive accepts 0-7, identity (`src/midi/MidiParamMap.h`, #57).
+- **Follow-up:** done in #57 (PR #188): NRPN 1042 accepts 0-7.
 
 ### 6. MIDI Clock and MIDI Out NRPN ranges
 
@@ -92,8 +92,8 @@ General rule behind several decisions: plug-in parameter ranges are part of save
 - **Decision:** Not modelled. Nocturne has no MIDI Clock mode or MIDI Out port parameter and does not act on NRPN 1027 or 1033.
 - **Rationale:** Both settings select hardware ports and clock routing; in a plug-in the host owns MIDI I/O and the transport clock (FEATURE_PARITY "Out of scope": USB/DIN/Clock Port/MIDI Out port selection). Which printed range is right does not change Nocturne's behaviour.
 - **Evidence:** INFERRED (out of scope; both readings DOCUMENTED).
-- **Code:** Agrees: no such parameters exist; the clock follows the host (docs/specs/CLOCK.md).
-- **Follow-up:** no new issue; #57 must ignore received NRPN 1027 and 1033 and never transmit them.
+- **Code:** Agrees: no such parameters exist; the clock follows the host (docs/specs/CLOCK.md). NRPN 1027 and 1033 are listed as ignored in `src/midi/MidiParamMap.h` (a compile-time check keeps them unmapped); Nocturne transmits no MIDI (#57).
+- **Follow-up:** done in #57 (PR #188): NRPN 1027 and 1033 are ignored on receive and never transmitted.
 
 ### 7. First LFO waveshape
 
@@ -112,8 +112,8 @@ General rule behind several decisions: plug-in parameter ranges are part of save
 - **Decision:** `unison_mode` 0-5 = 1-6 voices, 6 = Chord. A 1-voice setting is kept.
 - **Rationale:** 1-6 is a superset of both readings; a single unison voice is a useful mono-legato mode with key priority and costs nothing. The NRPN index order (whether 0 means 1 or 2 voices) is UNVERIFIED (U-MIDI-1, U-UNI-1); NRPN 157 (0-6) maps by identity onto `unison_mode` (0 = 1 voice … 5 = 6 voices, 6 = Chord), INFERRED, and the plug-in keeps its order because parameter values are part of saved state.
 - **Evidence:** INFERRED (both readings DOCUMENTED; NRPN identity mapping INFERRED, hardware index order UNVERIFIED).
-- **Code:** Agrees: index 6 = Chord with chord memory (PR #178); 0-5 = 1-6 voices (`kUnisonModes` in `src/state/ParameterSchema.h`, engine in `src/dsp/voices`, #32, #34).
-- **Follow-up:** no new issue; #57 must map NRPN 157 by identity onto `unison_mode` (0-6).
+- **Code:** Agrees: index 6 = Chord with chord memory (PR #178); 0-5 = 1-6 voices (`kUnisonModes` in `src/state/ParameterSchema.h`, engine in `src/dsp/voices`, #32, #34). NRPN 157 maps by identity onto `unison_mode` (`src/midi/MidiParamMap.h`, #57).
+- **Follow-up:** done in #57 (PR #188): NRPN 157 maps by identity onto `unison_mode` (0-6).
 
 ### 9. Triplet entries in the clock-synced delay table
 
@@ -142,5 +142,5 @@ General rule behind several decisions: plug-in parameter ranges are part of save
 - **Decision:** 8 curves, `vel_curve` 0-7 (global, saved with the plug-in state). NRPN 1041 receive, if mapped, accepts 0-7 (receive rule INFERRED).
 - **Rationale:** The setting description is specific about 8 curves; the NRPN table has the same 0-3 bound as AT Response (item 5), which suggests a copied or outdated row. The shapes are unknown (U-VEL-1).
 - **Evidence:** INFERRED (both readings DOCUMENTED); curve shapes INFERRED (U-VEL-1).
-- **Code:** Agrees. `pid::velCurve` 0-7 in `src/state/ParameterSchema.h` (#29).
-- **Follow-up:** no new issue; #57 must accept NRPN 1041 values 0-7 if it maps the global curve settings.
+- **Code:** Agrees. `pid::velCurve` 0-7 in `src/state/ParameterSchema.h` (#29). NRPN 1041 receive accepts 0-7, identity (`src/midi/MidiParamMap.h`, #57).
+- **Follow-up:** done in #57 (PR #188): NRPN 1041 accepts 0-7.
