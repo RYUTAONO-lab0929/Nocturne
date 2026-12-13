@@ -224,8 +224,7 @@ From [MASTER_PLAN.md](../MASTER_PLAN.md) §7 and CLAUDE.md, and how the code kee
 | pluginval strictness 10 | `scripts/validate.sh` | plug-in job (headless, `--skip-gui`; #181) |
 | Install / update / packaging scripts | `tests/scripts/` | plug-in job (temporary HOME, no network) |
 | Python toolkit and doc checks (pytest) | `tools/analysis/tests/` (incl. `test_user_manual.py`, `test_reference_decisions.py`) | analysis-toolkit job |
+| Stress and long-run soak (offline copy of the processor's audio path, held bit-identical to it) | `tools/stress/nocturne_soak`, ctest label `stress` ([SOAK.md](../perf/SOAK.md)); equivalence test `tests/integration/test_soak_equivalence.cpp` | short runs in the DSP job (dsp-only and ASan); long soaks manual |
 | Benchmark (not a test) | `tools/benchmarking/nocturne_bench` | manual |
 
-A long-run soak and stress suite is in review
-([#64](https://github.com/RYUTAONO-lab0929/Nocturne/issues/64)) and not yet on `main`.
 None of these tests compare with hardware: they check Nocturne's own design.
