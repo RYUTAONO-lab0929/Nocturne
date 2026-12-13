@@ -34,6 +34,15 @@ target_link_libraries(nocturne_render PRIVATE nocturne_dsp)
 add_executable(nocturne_bench tools/benchmarking/nocturne_bench.cpp)
 target_link_libraries(nocturne_bench PRIVATE nocturne_dsp)
 
+# Long-run stress soak (NOC-QA-003): renders simulated minutes through the whole
+# audio path with a seeded workload; docs/perf/SOAK.md. Short runs are in ctest below.
+add_executable(nocturne_soak tools/stress/nocturne_soak.cpp)
+target_link_libraries(nocturne_soak PRIVATE nocturne_dsp)
+if(NOCTURNE_SANITIZERS)
+    target_compile_options(nocturne_soak PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(nocturne_soak PRIVATE -fsanitize=address,undefined)
+endif()
+
 add_executable(lpf_compare tools/analysis/lpf_compare.cpp)
 target_link_libraries(lpf_compare PRIVATE nocturne_dsp)
 add_executable(osc_alias tools/analysis/osc_alias.cpp)
@@ -115,7 +124,7 @@ endif()
 if(NOCTURNE_BUILD_TESTS)
     enable_testing()
     add_subdirectory(external/Catch2 EXCLUDE_FROM_ALL)
-    add_executable(nocturne_unit_tests tests/unit/test_dsp_core.cpp tests/unit/test_hardware_mapping.cpp tests/unit/test_state_format.cpp tests/unit/test_host_clock.cpp tests/unit/test_lfo_sync.cpp tests/unit/test_lfo_noise.cpp tests/unit/test_effects_chain.cpp tests/unit/test_digital_delay.cpp tests/unit/test_bbd_delay.cpp tests/unit/test_chorus.cpp tests/unit/test_phaser.cpp tests/unit/test_flanger.cpp tests/unit/test_ring_mod.cpp tests/unit/test_reverb.cpp tests/unit/test_spring_reverb.cpp tests/unit/test_lpf_models.cpp tests/unit/test_newton_lowpass.cpp tests/unit/test_headroom.cpp tests/unit/test_vca.cpp tests/unit/test_output_stage.cpp tests/unit/test_osc_alias.cpp tests/unit/test_mixer_stage.cpp tests/unit/test_quality_modes.cpp tests/unit/test_osc_morph.cpp tests/unit/test_filter_order.cpp tests/unit/test_envelope_curves.cpp tests/unit/test_distortion.cpp tests/unit/test_aftertouch.cpp tests/unit/test_glide.cpp tests/unit/test_pan_spread.cpp tests/unit/test_unison.cpp tests/unit/test_key_modes.cpp tests/unit/test_steal_fade.cpp tests/unit/test_master_volume.cpp tests/unit/test_response_curves.cpp tests/unit/test_chord_memory.cpp)
+    add_executable(nocturne_unit_tests tests/unit/test_dsp_core.cpp tests/unit/test_hardware_mapping.cpp tests/unit/test_state_format.cpp tests/unit/test_host_clock.cpp tests/unit/test_lfo_sync.cpp tests/unit/test_lfo_noise.cpp tests/unit/test_effects_chain.cpp tests/unit/test_digital_delay.cpp tests/unit/test_bbd_delay.cpp tests/unit/test_chorus.cpp tests/unit/test_phaser.cpp tests/unit/test_flanger.cpp tests/unit/test_ring_mod.cpp tests/unit/test_reverb.cpp tests/unit/test_spring_reverb.cpp tests/unit/test_lpf_models.cpp tests/unit/test_newton_lowpass.cpp tests/unit/test_headroom.cpp tests/unit/test_vca.cpp tests/unit/test_output_stage.cpp tests/unit/test_osc_alias.cpp tests/unit/test_mixer_stage.cpp tests/unit/test_quality_modes.cpp tests/unit/test_osc_morph.cpp tests/unit/test_filter_order.cpp tests/unit/test_envelope_curves.cpp tests/unit/test_distortion.cpp tests/unit/test_aftertouch.cpp tests/unit/test_glide.cpp tests/unit/test_pan_spread.cpp tests/unit/test_unison.cpp tests/unit/test_key_modes.cpp tests/unit/test_steal_fade.cpp tests/unit/test_master_volume.cpp tests/unit/test_response_curves.cpp tests/unit/test_chord_memory.cpp tests/unit/test_nonfinite_guard.cpp)
     target_link_libraries(nocturne_unit_tests PRIVATE nocturne_dsp Catch2::Catch2WithMain)
     if(NOCTURNE_SANITIZERS)
         target_compile_options(nocturne_unit_tests PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
@@ -146,6 +155,37 @@ if(NOCTURNE_BUILD_TESTS)
     set_tests_properties(perf.cpu_guard_48k_128_6voices PROPERTIES
         SKIP_RETURN_CODE 77 RUN_SERIAL TRUE LABELS performance TIMEOUT 120)
 
+    # Stress soak (NOC-QA-003, docs/perf/SOAK.md): short seeded runs of the whole
+    # audio path, every check hard (CPU time is only printed). Sanitizer builds run
+    # them too. The *_detects_* tests inject a fault in the rig (never in src/dsp)
+    # and pass only if the named check trips, so the checks are known to fail.
+    # Probes every 3 s, so each short soak runs at least two full probes (All Sound Off included).
+    foreach(seed 1 2)
+        add_test(NAME stress.soak_short_seed${seed}
+            COMMAND nocturne_soak --seconds 10 --probe-every 3 --seed ${seed} --quiet)
+    endforeach()
+    set(NOCTURNE_SOAK_FAULTS
+        "nan nonfinite" "stuck stuck_voice stuck" "dc growing_dc silence" "blowup runaway bound"
+        "subnormal subnormal subnormal" "alloff all_sound_off alloff" "dropout dead_engine dropout")
+    set(NOCTURNE_SOAK_TESTS stress.soak_short_seed1 stress.soak_short_seed2)
+    foreach(fault IN LISTS NOCTURNE_SOAK_FAULTS)
+        # "<inject> [<test name>] <check that must trip>"
+        separate_arguments(parts UNIX_COMMAND "${fault}")
+        list(GET parts 0 inject)
+        list(GET parts -1 check)
+        list(GET parts -2 name)
+        add_test(NAME stress.soak_detects_${name}
+            COMMAND nocturne_soak --seconds 8 --inject ${inject} --expect ${check} --quiet)
+        list(APPEND NOCTURNE_SOAK_TESTS stress.soak_detects_${name})
+    endforeach()
+    # A constant 0.3 offset from the start trips the 10 s DC window (at t = 10 s, during
+    # the first probe's silence wait, before that wait's own 20 s limit).
+    add_test(NAME stress.soak_detects_dc_offset
+        COMMAND nocturne_soak --seconds 12 --inject offset --inject-at 0 --expect dc --quiet)
+    list(APPEND NOCTURNE_SOAK_TESTS stress.soak_detects_dc_offset)
+    set_tests_properties(${NOCTURNE_SOAK_TESTS} PROPERTIES LABELS stress TIMEOUT 300
+        ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1")
+
     # Plug-in integration tests (need JUCE): the real processor's state handling.
     if(NOCTURNE_BUILD_PLUGIN)
         juce_add_console_app(nocturne_plugin_tests PRODUCT_NAME "nocturne_plugin_tests")
@@ -158,6 +198,7 @@ if(NOCTURNE_BUILD_TESTS)
             tests/integration/test_gui_editor.cpp
             tests/integration/test_plugin_chord.cpp
             tests/integration/test_gui_knob.cpp
+            tests/integration/test_soak_equivalence.cpp
             src/plugin/PluginProcessor.cpp
             src/plugin/Parameters.cpp
             src/plugin/ParameterText.cpp
