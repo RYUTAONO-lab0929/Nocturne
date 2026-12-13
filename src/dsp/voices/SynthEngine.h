@@ -81,6 +81,9 @@ public:
         atEffect.setTarget (atEffectTarget());
         if (! depthPrimed) // first parameters after prepare(): start at the target, no 5 ms fade-in
         {
+            // Volume too (#173): otherwise a fresh engine glides from the default
+            // while a re-prepared one starts at the previous session's volume.
+            volume.snap (p.masterVolume);
             lfoDepth.snap (lfoDepthTarget());
             atEffect.snap (atEffectTarget());
             panWidth.snap (panTarget());
@@ -213,8 +216,10 @@ public:
     }
 
     /** Reset All Controllers (CC 121, received per OM p.74; what it resets is
-        INFERRED, #173): pressure and mod wheel to 0. Voices may be sounding, so
-        their effects glide out over ~5 ms like any pressure or wheel change. */
+        INFERRED after MIDI RP-015, #173): pressure and mod wheel to 0. Voices
+        may be sounding, so their effects glide out over ~5 ms like any pressure
+        or wheel change. The plug-in also centres the pitch bend and releases
+        the sustain pedal. */
     void resetControllers() noexcept
     {
         modWheel = 0.0f;

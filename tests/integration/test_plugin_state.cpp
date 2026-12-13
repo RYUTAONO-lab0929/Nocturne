@@ -347,7 +347,7 @@ TEST_CASE ("Plug-in scales the pitch wheel by Pitch Wheel Range and routes chann
     CHECK (full / none == Catch::Approx (2.0).epsilon (0.02));
 }
 
-TEST_CASE ("Plug-in: Reset All Controllers and prepareToPlay clear the held pressure (#173)", "[plugin][state][aftertouch]")
+TEST_CASE ("Plug-in: Reset All Controllers (pressure, wheel, bend, sustain) and prepareToPlay clear held controllers (#173)", "[plugin][state][aftertouch]")
 {
     JuceSession session;
     NocturneProcessor p;
@@ -373,6 +373,27 @@ TEST_CASE ("Plug-in: Reset All Controllers and prepareToPlay clear the held pres
     block (reset);
     CHECK (p.getEngine().getModWheel() == 0.0f);
     CHECK (p.getEngine().getPressure() == 0.0f);
+
+    // CC 121 also centres the pitch bend and releases the sustain pedal
+    // (INFERRED, MIDI RP-015): a note kept by the pedal is released, and the
+    // next note plays unbent.
+    juce::MidiBuffer held;
+    held.addEvent (juce::MidiMessage::pitchWheel (1, 16383), 0);
+    held.addEvent (juce::MidiMessage::controllerEvent (1, 64, 127), 1);
+    held.addEvent (juce::MidiMessage::noteOn (1, 57, (juce::uint8) 127), 2);
+    held.addEvent (juce::MidiMessage::noteOff (1, 57), 3);
+    block (held);
+    REQUIRE (p.getEngine().lowestHeldNote() == 57); // kept by the pedal
+    REQUIRE (p.getEngine().getParams().pitchBendSemis > 1.9f);
+    block (reset);
+    CHECK (p.getEngine().lowestHeldNote() == -1); // pedal up: released
+    CHECK (p.getEngine().getParams().pitchBendSemis == 0.0f);
+    juce::MidiBuffer next;
+    next.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 127), 0);
+    next.addEvent (juce::MidiMessage::noteOff (1, 60), 1);
+    block (next);
+    CHECK (p.getEngine().getParams().pitchBendSemis == 0.0f); // in tune
+    CHECK (p.getEngine().lowestHeldNote() == -1);              // the pedal stays up
 
     // The host stops with pressure held and prepares again: the pressure is
     // gone, the mod wheel stays where it was left.

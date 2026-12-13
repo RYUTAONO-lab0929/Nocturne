@@ -218,7 +218,7 @@ namespace
 // the ratio meaningless). The signals are otherwise identical, so the
 // ratio is the VCA gain change itself, independent of waveform phase.
 std::vector<double> gainAfter (const std::function<void (SynthParams&)>& setup, float pressure,
-                               const std::function<void (SynthEngine&, SynthParams&)>& change)
+                               const std::function<void (SynthEngine&, SynthParams&)>& change, float wheel = 0.0f)
 {
     SynthEngine a, b;
     SynthParams p;
@@ -234,6 +234,7 @@ std::vector<double> gainAfter (const std::function<void (SynthParams&)>& setup, 
         e->prepare (kSr, 512);
         e->setParams (p);
         e->setPressure (pressure);
+        e->setModWheel (wheel);
         e->noteOn (57, 1.0f);
     }
     std::vector<float> la (480), ra (480), lb (480), rb (480);
@@ -476,6 +477,17 @@ TEST_CASE ("Reset All Controllers zeroes pressure and mod wheel, gliding under a
     CHECK (largestStep (g) < 0.05);
     CHECK (meanTail (g) == Catch::Approx (0.5).epsilon (0.002));
 
+    // Mod wheel with LFO -> Amp (square at 1.25 Hz, Initial Amount 0): the
+    // wheel's LFO depth glides out too. The window (0.5-0.7 s) lies in the
+    // square's low half, where depth 0.5 halves the gain; relative to an
+    // engine whose wheel stays there, the gain moves 1 -> 2 with no step.
+    const auto w = gainAfter ([] (SynthParams& p) {
+        p.aftertouch.amount = 0.0f; p.lfo.toAmp = true; p.lfo.shape = 3; p.lfo.rateHz = 1.25f;
+    }, 0.0f, [] (SynthEngine& e, SynthParams&) { e.resetControllers(); }, 0.5f);
+    INFO ("wheel: largest step=" << largestStep (w) << " final=" << meanTail (w));
+    CHECK (largestStep (w) < 0.05);
+    CHECK (meanTail (w) == Catch::Approx (2.0).epsilon (0.002));
+
     SynthEngine e;
     e.prepare (kSr, 512);
     e.setParams (resetPatch());
@@ -484,4 +496,26 @@ TEST_CASE ("Reset All Controllers zeroes pressure and mod wheel, gliding under a
     e.resetControllers();
     CHECK (e.getModWheel() == 0.0f);
     CHECK (e.getPressure() == 0.0f);
+}
+
+TEST_CASE ("A re-prepared engine renders exactly as a fresh one (#173)", "[aftertouch]")
+{
+    // Same parameters, no pressure: whatever the first session left behind
+    // (here a different Master Volume and a played note), prepare() starts over.
+    auto p = resetPatch();
+    p.masterVolume = 0.9f; // not the SynthParams default, so a volume fade-in would show
+    SynthEngine fresh, again;
+    auto first = p;
+    first.masterVolume = 0.3f;
+    again.prepare (kSr, 512);
+    again.setParams (first);
+    again.noteOn (60, 1.0f);
+    run (again, 4800);
+    for (auto* e : { &fresh, &again })
+    {
+        e->prepare (kSr, 512);
+        e->setParams (p);
+        e->noteOn (57, 1.0f);
+    }
+    CHECK (run (again, 9600) == run (fresh, 9600));
 }
