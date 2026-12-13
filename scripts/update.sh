@@ -4,6 +4,7 @@
 #   scripts/update.sh [--version X.Y.Z]                  verified GitHub release (default: latest)
 #   scripts/update.sh --from-source [--version X.Y.Z]    build from git (tag vX.Y.Z, or main)
 #   scripts/update.sh --install-hook | --remove-hook     opt-in git post-merge notice
+#                     [--force-shared-hooks]             (allow a hooks folder outside this repo)
 #
 # Release mode downloads SHA256SUMS and Nocturne-macOS-arm64-{VST3,AU,Standalone}.zip
 # from the release (published releases only; drafts are not visible), then, before
@@ -14,21 +15,27 @@
 # SHA256SUMS or entry, mismatch, wrong arch) aborts with a non-zero exit and changes
 # nothing. Only then does scripts/install.sh install the three bundles, transactionally,
 # keeping the previous version in ~/Library/Application Support/Nocturne/backups/.
+# SHA256SUMS comes from the same release as the zips, so it detects damaged downloads,
+# not a release whose assets were replaced: authenticity rests on HTTPS and GitHub.
 #
 # --from-source: refuses a working tree with uncommitted changes, runs
 # `git fetch --tags origin`, checks out tag vX.Y.Z (detached) or main (fast-forward
-# to origin/main only), builds with scripts/build.sh release and installs that build.
+# to origin/main only), updates the submodules (JUCE, Catch2) to that commit's pins,
+# builds with scripts/build.sh release and installs that build. On a failure after the
+# checkout it prints the command that returns to the previous commit.
 #
 # --install-hook adds a git post-merge hook that only prints a reminder to run this
 # script (it never downloads or builds by itself). An existing post-merge hook is kept
 # as post-merge.nocturne-saved and still runs first. --remove-hook puts it back. Both
-# are idempotent.
+# are idempotent. A hooks folder outside this repository's git directory (a global
+# core.hooksPath shared by all your repos) is refused unless --force-shared-hooks.
 #
 # Signing: releases are ad-hoc signed only, not Developer ID, not notarized; this script
 # says so and never changes Gatekeeper. curl does not set the download quarantine
 # attribute, so there is none to remove.
-# NOCTURNE_UPDATE_URL (tests only): base URL (e.g. file:///dir) holding releases/latest
-# (JSON with tag_name) and releases/download/<tag>/<asset> instead of GitHub.
+# NOCTURNE_UPDATE_URL (tests only, needs NOCTURNE_TESTING=1): base URL (file:// or
+# https://) holding releases/latest (JSON with tag_name) and
+# releases/download/<tag>/<asset> instead of GitHub.
 source "$(dirname "$0")/lib.sh"
 
 REPO="RYUTAONO-lab0929/Nocturne"
@@ -36,20 +43,34 @@ FORMATS=(VST3 AU Standalone)
 BUNDLES=(Nocturne.vst3 Nocturne.component Nocturne.app)
 HOOK_MARK="nocturne-update-hook"
 
-usage() { sed -n '2,30p' "$0"; }
+usage() { sed -n '2,38p' "$0"; }
 
 # --- git hook -------------------------------------------------------------------
-hooks_dir() {
-  local d
-  d="$(git -C "$NOCTURNE_ROOT" rev-parse --git-path hooks 2>/dev/null)" || die "$NOCTURNE_ROOT is not a git checkout"
+canon() { # path (may not exist yet): absolute, symlinks of the existing part resolved
+  local p="$1" rest=""
+  while [ ! -d "$p" ]; do rest="/$(basename "$p")$rest"; p="$(dirname "$p")"; done
+  printf '%s%s\n' "$(cd "$p" && pwd -P)" "$rest"
+}
+hooks_dir() { # sets HOOKS_DIR; refuses a folder outside this repository's git directory
+  local d common
+  d="$(git -C "$NOCTURNE_ROOT" rev-parse --git-path hooks 2>/dev/null)" \
+    && common="$(git -C "$NOCTURNE_ROOT" rev-parse --git-common-dir 2>/dev/null)" \
+    || die "$NOCTURNE_ROOT is not a git checkout"
   case "$d" in /*) ;; *) d="$NOCTURNE_ROOT/$d" ;; esac
-  printf '%s\n' "$d"
+  case "$common" in /*) ;; *) common="$NOCTURNE_ROOT/$common" ;; esac
+  d="$(canon "$d")"; common="$(canon "$common")"
+  case "$d/" in
+    "$common"/*) ;;
+    *) [ "$FORCE_SHARED" = 1 ] \
+         || die "the hooks folder $d is outside this repository ($common), e.g. a global core.hooksPath shared by other repos; nothing was changed. Pass --force-shared-hooks to use it anyway" ;;
+  esac
+  HOOKS_DIR="$d"
 }
 is_ours() { [ -f "$1" ] && grep -q "$HOOK_MARK" "$1" 2>/dev/null; }
 
 install_hook() {
   local dir hook saved
-  dir="$(hooks_dir)"; hook="$dir/post-merge"; saved="$dir/post-merge.nocturne-saved"
+  hooks_dir; dir="$HOOKS_DIR"; hook="$dir/post-merge"; saved="$dir/post-merge.nocturne-saved"
   if is_ours "$hook"; then info "Nocturne post-merge hook already installed ($hook)"; return 0; fi
   mkdir -p "$dir" || die "cannot create $dir"
   if [ -e "$hook" ] || [ -L "$hook" ]; then
@@ -78,7 +99,7 @@ HOOK
 
 remove_hook() {
   local dir hook saved
-  dir="$(hooks_dir)"; hook="$dir/post-merge"; saved="$dir/post-merge.nocturne-saved"
+  hooks_dir; dir="$HOOKS_DIR"; hook="$dir/post-merge"; saved="$dir/post-merge.nocturne-saved"
   if ! is_ours "$hook"; then
     if [ -e "$hook" ] || [ -L "$hook" ]; then
       info "$hook was not installed by update.sh; left alone"
@@ -98,23 +119,35 @@ remove_hook() {
 
 # --- from source -----------------------------------------------------------------
 from_source() { # version (may be empty)
-  local g=(git -C "$NOCTURNE_ROOT")
+  local g=(git -C "$NOCTURNE_ROOT") orig drift
   "${g[@]}" rev-parse --git-dir >/dev/null 2>&1 || die "$NOCTURNE_ROOT is not a git checkout"
   [ -z "$("${g[@]}" status --porcelain --untracked-files=no)" ] \
     || die "uncommitted changes in $NOCTURNE_ROOT; commit or stash them first (nothing was changed)"
+  # Where to go back to: the branch name, or the commit when HEAD is detached.
+  orig="$("${g[@]}" symbolic-ref -q --short HEAD || "${g[@]}" rev-parse HEAD)"
+  back() { # message: fail after the checkout moved, saying how to return
+    die "$1; the installed version was not changed. The checkout is now at $("${g[@]}" rev-parse --short HEAD); to go back: git checkout $orig && git submodule update --init --depth 1"
+  }
   info "Fetching from origin"
   "${g[@]}" fetch --tags origin || die "git fetch failed; nothing was changed"
   if [ -n "$1" ]; then
-    "${g[@]}" rev-parse -q --verify "refs/tags/v$1^{commit}" >/dev/null || die "no tag v$1 in origin; nothing was changed"
-    "${g[@]}" checkout -q --detach "v$1" || die "cannot check out v$1"
-    info "Checked out v$1 (detached HEAD; 'git checkout main' goes back)"
+    "${g[@]}" rev-parse -q --verify "refs/tags/v$1^{commit}" >/dev/null \
+      || die "no tag v$1 here, even after fetching from origin; nothing was changed"
+    "${g[@]}" checkout -q --detach "v$1" || back "cannot check out v$1"
+    info "Checked out v$1 (detached HEAD; 'git checkout $orig' goes back)"
   else
-    "${g[@]}" checkout -q main || die "cannot check out main"
-    "${g[@]}" merge -q --ff-only origin/main || die "main has local commits not on origin/main; not merging (nothing installed)"
+    "${g[@]}" checkout -q main || back "cannot check out main"
+    "${g[@]}" merge -q --ff-only origin/main || back "main has local commits not on origin/main; not merging"
     info "Checked out main at $("${g[@]}" rev-parse --short HEAD)"
   fi
-  "$NOCTURNE_ROOT/scripts/build.sh" release || die "build failed; the installed version was not changed (the checkout stays at $("${g[@]}" rev-parse --short HEAD))"
-  "$NOCTURNE_ROOT/scripts/install.sh" || die "install failed (see above)"
+  # The checkout may move the pinned JUCE/Catch2 commits: fetch exactly those pins
+  # (as scripts/bootstrap.sh does), then make sure nothing is left out of step.
+  info "Updating submodules to the pinned commits"
+  "${g[@]}" submodule update --init --depth 1 || back "git submodule update failed"
+  drift="$("${g[@]}" submodule status --recursive | grep -v '^ ' || true)"
+  [ -z "$drift" ] || back "submodules do not match the pinned commits: $drift"
+  "$NOCTURNE_ROOT/scripts/build.sh" release || back "build failed"
+  "$NOCTURNE_ROOT/scripts/install.sh" || back "install failed (see above)"
   info "Local build: ad-hoc signed on this Mac, not Developer ID, not notarized."
 }
 
@@ -124,11 +157,15 @@ from_release() { # version (may be empty = latest)
   for t in curl shasum plutil lipo codesign ditto zipinfo; do need "$t" "It ships with macOS / the Xcode command line tools."; done
   local machine; machine="$(uname -m)"
   [ "$machine" = arm64 ] || die "this Mac reports '$machine'; Nocturne releases are arm64 only (Apple silicon, run natively, not under Rosetta)"
+  # Only HTTPS, also after redirects (GitHub sends release assets to its CDN);
+  # file:// is added for the test-only release source.
+  protos="=https"
+  api="https://api.github.com/repos/$REPO"; dl="https://github.com/$REPO/releases/download"
   if [ -n "${NOCTURNE_UPDATE_URL:-}" ]; then
-    api="$NOCTURNE_UPDATE_URL"; dl="$NOCTURNE_UPDATE_URL/releases/download"; protos="=https,file"
-    info "Using test release source $NOCTURNE_UPDATE_URL"
-  else
-    api="https://api.github.com/repos/$REPO"; dl="https://github.com/$REPO/releases/download"; protos="=https"
+    [ "${NOCTURNE_TESTING:-}" = 1 ] \
+      || die "NOCTURNE_UPDATE_URL is set, but it is for tests only (needs NOCTURNE_TESTING=1); unset it to update from GitHub"
+    api="$NOCTURNE_UPDATE_URL"; dl="$NOCTURNE_UPDATE_URL/releases/download"; protos="$protos,file"
+    printf '\033[31mWARNING:\033[0m TEST MODE: using release source %s instead of GitHub\n' "$NOCTURNE_UPDATE_URL" >&2
   fi
   work="$(mktemp -d "${TMPDIR:-/tmp}/nocturne-update.XXXXXX")" || die "cannot create a temporary folder"
   # shellcheck disable=SC2064   # expand now: $work is local
@@ -165,7 +202,7 @@ from_release() { # version (may be empty = latest)
       || die "SHA256SUMS entry for $z is not one SHA-256; refusing to install (nothing was changed)"
     got="$(shasum -a 256 "$work/$z" | awk '{print $1}')"
     [ "$(tr 'A-F' 'a-f' <<<"$want")" = "$got" ] \
-      || die "CHECKSUM MISMATCH for $z (expected $want, got $got); the download is damaged or was altered. Nothing was changed"
+      || die "CHECKSUM MISMATCH for $z (expected $want, got $got): the download is incomplete or corrupted, or the release changed while downloading. Nothing was changed"
     info "SHA-256 ok: $z"
   done
 
@@ -175,7 +212,8 @@ from_release() { # version (may be empty = latest)
     f="${FORMATS[$i]}"; b="${BUNDLES[$i]}"; z="$work/Nocturne-macOS-arm64-$f.zip"
     local top="Nocturne-$ver-macOS-arm64-$f" listing exe archs bv
     listing="$(zipinfo -1 "$z" 2>/dev/null)" || die "$f: not a readable zip; nothing was changed"
-    [ -z "$(grep -v "^$top/" <<<"$listing")" ] && ! grep -Eq '(^|/)\.\.(/|$)' <<<"$listing" \
+    # Prefix test (no regex built from the version), and no ".." path components.
+    [ -z "$(awk -v p="$top/" 'index($0, p) != 1' <<<"$listing")" ] && ! grep -Eq '(^|/)\.\.(/|$)' <<<"$listing" \
       || die "$f: zip holds files outside $top/; refusing (nothing was changed)"
     mkdir -p "$work/x$i"
     ditto -x -k "$z" "$work/x$i" || die "$f: cannot extract; nothing was changed"
@@ -201,16 +239,19 @@ from_release() { # version (may be empty = latest)
   fi
 
   # 4. Install (transactional; the previous version goes to the backup set).
-  "$NOCTURNE_ROOT/scripts/install.sh" --from "$work/layout" || die "install failed (see above)"
+  # --no-resign: a downloaded bundle is installed with its own signature or not at all.
+  "$NOCTURNE_ROOT/scripts/install.sh" --no-resign --from "$work/layout" || die "install failed (see above)"
   info "Updated to Nocturne $ver. To go back, see 'Updating' in docs/release/PACKAGING.md."
 }
 
 main() {
   local version="" mode=release hook=""
+  FORCE_SHARED=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --version) [ $# -ge 2 ] || die "--version needs a value"; version="${2#v}"; shift 2 ;;
       --from-source) mode=source; shift ;;
+      --force-shared-hooks) FORCE_SHARED=1; shift ;;
       --install-hook) [ -z "$hook" ] || die "use only one of --install-hook / --remove-hook"; hook=install; shift ;;
       --remove-hook)  [ -z "$hook" ] || die "use only one of --install-hook / --remove-hook"; hook=remove; shift ;;
       -h|--help) usage; exit 0 ;;
@@ -224,6 +265,7 @@ main() {
     [ "$mode" = release ] && [ -z "$version" ] || die "--install-hook / --remove-hook take no other options"
     "${hook}_hook"; return
   fi
+  [ "$FORCE_SHARED" = 0 ] || die "--force-shared-hooks goes with --install-hook / --remove-hook only"
   [ "$(id -u)" -ne 0 ] || die "do not run as root: Nocturne installs into your own Library only"
   [ -n "${HOME:-}" ] && [ -d "$HOME" ] || die "HOME is not set to an existing directory"
   if [ "$mode" = source ]; then from_source "$version"; else from_release "$version"; fi

@@ -7,7 +7,7 @@
 #   tests/scripts/test_update.sh
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/nocturne-update-test.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/nocturne-update-test.XXXXXX")" || exit 2
 trap 'chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
 fails=0; checks=0
 ok() { checks=$((checks + 1)); if eval "$1"; then :; else fails=$((fails + 1)); printf 'FAIL: %s  [%s]\n' "$2" "$1"; fi; }
@@ -40,7 +40,7 @@ set_latest "$REL" 0.2.0
 
 upd() { # root args...: run update.sh against a fake release root
   local r="$1"; shift
-  HOME="$H" TMPDIR="$T" NOCTURNE_UPDATE_URL="file://$r" "$ROOT/scripts/update.sh" "$@" >"$WORK/out" 2>&1
+  HOME="$H" TMPDIR="$T" NOCTURNE_TESTING=1 NOCTURNE_UPDATE_URL="file://$r" "$ROOT/scripts/update.sh" "$@" >"$WORK/out" 2>&1
 }
 marker() { cat "$1/Contents/Resources/marker.txt" 2>/dev/null; }
 installed() { # marker: all three bundles carry it and verify
@@ -72,6 +72,7 @@ ok 'says "Release v0.1.0" && ! says "Release v0.2.0"' "--version picks that rele
 ok 'clean' "no temporary files or staging left"
 ok 'upd "$REL"' "update to latest succeeds"
 ok 'installed r020' "latest (0.2.0) installed"
+ok 'says "TEST MODE: using release source file://"' "test release source announced loudly"
 ok 'says "Release v0.2.0" && says "SHA-256 ok: Nocturne-macOS-arm64-AU.zip"' "latest resolved via releases/latest and checksums reported"
 ok 'says "ad-hoc signed only: not Developer ID signed, not notarized" && ! grep -i notariz "$WORK/out" | grep -vqi "not notarized"' "signing status stated honestly"
 ok '[ "$(sets)" = 1 ] && [ "$(marker "$BK/$(ls "$BK" | head -1)/0")" = r010 ]' "previous version kept in a backup set (rollback possible)"
@@ -123,18 +124,30 @@ ok '! upd "$WORK/var" && says "bundle version 0.2.0 is not the release version 0
 variant; x="$WORK/x"; rm -rf "$x"; mkdir -p "$x"; ditto -x -k "$V/Nocturne-macOS-arm64-VST3.zip" "$x"
 echo evil > "$x/evil.txt"; rm -f "$V/Nocturne-macOS-arm64-VST3.zip"; (cd "$x" && zip -qr "$V/Nocturne-macOS-arm64-VST3.zip" .); resum
 ok '! upd "$WORK/var" && says "zip holds files outside" && installed r010 && clean' "zip with files outside its top folder refused"
+# An entry under the right prefix that climbs out of it with "..".
+variant; python3 -I - "$V/Nocturne-macOS-arm64-VST3.zip" "Nocturne-$VER-macOS-arm64-VST3/../evil" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "a") as z: z.writestr(sys.argv[2], "evil\n")
+PY
+resum
+ok '! upd "$WORK/var" && says "zip holds files outside" && installed r010 && clean && [ ! -e "$T/evil" ]' "zip entry with .. under the top folder refused"
 
 # 6. Download failures.
 variant; rm "$V/Nocturne-macOS-arm64-Standalone.zip"
 ok '! upd "$WORK/var" && says "download of Nocturne-macOS-arm64-Standalone.zip failed" && installed r010 && clean' "missing zip (failed download) aborts, old install intact"
 ok '! upd "$WORK/nowhere" && says "cannot find the latest release" && installed r010 && clean' "unreachable release source aborts"
+# Plain HTTP is refused by curl before connecting (port 9 = discard; no network used).
+http() { HOME="$H" TMPDIR="$T" NOCTURNE_TESTING=1 NOCTURNE_UPDATE_URL="http://127.0.0.1:9" "$ROOT/scripts/update.sh" "$@" >"$WORK/out" 2>&1; }
+ok '! http && says "Protocol \"http\"" && says "cannot find the latest release" && installed r010' "http:// release source refused (HTTPS only)"
+ok '! http --version 0.2.0 && says "Protocol \"http\"" && installed r010 && clean' "http:// asset download refused (HTTPS only)"
+ok '! HOME="$H" TMPDIR="$T" NOCTURNE_UPDATE_URL="file://$REL" "$ROOT/scripts/update.sh" >"$WORK/out" 2>&1 && says "for tests only" && installed r010' "NOCTURNE_UPDATE_URL refused without NOCTURNE_TESTING=1"
 variant; echo '{}' > "$WORK/var/releases/latest"
 ok '! upd "$WORK/var" && says "no tag_name" && installed r010' "latest metadata without a tag aborts"
 variant; echo '{"tag_name": "v1.0.0/../../x"}' > "$WORK/var/releases/latest"
 ok '! upd "$WORK/var" && says "unexpected release tag" && installed r010' "malformed tag refused"
 
 # 7. Argument errors (nothing changes, no network needed).
-arg() { HOME="$H" TMPDIR="$T" NOCTURNE_UPDATE_URL="file://$WORK/nowhere" "$ROOT/scripts/update.sh" "$@" >"$WORK/out" 2>&1; }
+arg() { HOME="$H" TMPDIR="$T" NOCTURNE_TESTING=1 NOCTURNE_UPDATE_URL="file://$WORK/nowhere" "$ROOT/scripts/update.sh" "$@" >"$WORK/out" 2>&1; }
 ok '! arg --bogus && says "unknown option"' "unknown option rejected"
 ok '! arg --version && says "needs a value"' "--version without a value rejected"
 ok '! arg --version 1.2 && says "bad version"' "malformed version rejected"
@@ -142,52 +155,77 @@ ok '! arg --version "1.2.3;rm" && says "bad version"' "version with shell charac
 ok '! arg --install-hook --remove-hook && says "only one of"' "both hook options rejected"
 ok '! arg --install-hook --from-source && says "take no other options"' "hook option with --from-source rejected"
 ok '! arg --remove-hook --version 1.2.3 && says "take no other options"' "hook option with --version rejected"
+ok '! arg --force-shared-hooks && says "goes with --install-hook"' "--force-shared-hooks alone rejected"
 ok 'arg --help && says "from-source" && says "install-hook"' "--help documents the modes"
 ROOTSHIM="$WORK/rootshim"; mkdir -p "$ROOTSHIM"
 printf '#!/bin/bash\n[ "$1" = "-u" ] && { echo 0; exit 0; }; exec /usr/bin/id "$@"\n' > "$ROOTSHIM/id"; chmod +x "$ROOTSHIM/id"
 ok '! PATH="$ROOTSHIM:$PATH" upd "$REL" && says "do not run as root"' "refuses root"
 ok 'installed r010 && clean' "argument errors changed nothing"
 
+# install.sh --no-resign (what update.sh passes): a bundle whose signature does not
+# verify is refused instead of being ad-hoc signed.
+BADS="$WORK/badsig"; FAKE_VERSION=0.2.0 make_artefacts "$BADS" arm64 bad
+echo extra >> "$BADS/AU/Nocturne.component/Contents/Resources/marker.txt"
+ok '! HOME="$H" "$ROOT/scripts/install.sh" --no-resign --from "$BADS" >"$WORK/out" 2>&1 && says "signature does not verify and --no-resign" && installed r010' "install.sh --no-resign refuses a bundle it would have to re-sign"
+ok 'clean' "--no-resign refusal leaves no staging"
+
 # 8. Scratch git checkouts: an "origin" with tag v0.3.0 and a newer main, a clone of
 #    it holding the scripts under test and a stub build.sh (no JUCE build).
 export REAL_ROOT="$ROOT"
-SEED="$WORK/seed"; ORIGIN="$WORK/origin.git"; U="$WORK/user"
+# Ignore the developer's own git configuration (e.g. a global core.hooksPath), and let
+# the scratch submodule be cloned from a local path.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always
+SEED="$WORK/seed"; ORIGIN="$WORK/origin.git"; U="$WORK/user"; SUB="$WORK/sub"
 mkdir -p "$SEED/scripts"; cp "$ROOT"/scripts/{lib.sh,install.sh,update.sh} "$SEED/scripts/"
 cat > "$SEED/scripts/build.sh" <<'SH'
 #!/usr/bin/env bash
-# Stub for tests: makes signed fake bundles named after VERSION.
+# Stub for tests: makes signed fake bundles named after VERSION and the pinned
+# submodule's PIN file (standing in for JUCE), which must be checked out.
 set -e
 [ -z "${STUB_BUILD_FAIL:-}" ] || { echo "stub build failed" >&2; exit 1; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; WORK="$ROOT/build/tmp"; mkdir -p "$WORK"
 v="$(cat "$ROOT/VERSION")"
+pin="$(cat "$ROOT/external/Sub/PIN")" || { echo "stub build: submodule missing" >&2; exit 1; }
 source "$REAL_ROOT/tests/scripts/fake_bundles.sh"
-FAKE_VERSION="$v" make_artefacts "$ROOT/build/release/Nocturne_artefacts/Release" arm64 "src-$v"
+FAKE_VERSION="$v" make_artefacts "$ROOT/build/release/Nocturne_artefacts/Release" arm64 "src-$v-$pin"
 echo "$1" > "$ROOT/build/preset"
 SH
 chmod +x "$SEED/scripts/build.sh"
 echo build/ > "$SEED/.gitignore"; echo 0.3.0 > "$SEED/VERSION"
 g() { git -c user.name=t -c user.email=t@example.invalid -c init.defaultBranch=main -c advice.detachedHead=false "$@" >/dev/null 2>&1; }
-g -C "$SEED" init && g -C "$SEED" add -A && g -C "$SEED" commit -m one && g -C "$SEED" tag v0.3.0
+# The submodule (stand-in for JUCE): pin A at v0.3.0, pin B on the newer main.
+mkdir -p "$SUB"; echo A > "$SUB/PIN"
+g -C "$SUB" init && g -C "$SUB" add -A && g -C "$SUB" commit -m A && g -C "$SUB" config uploadpack.allowReachableSHA1InWant true
+g -C "$SEED" init && g -C "$SEED" submodule add "$SUB" external/Sub
+g -C "$SEED" add -A && g -C "$SEED" commit -m one && g -C "$SEED" tag v0.3.0
 g init --bare "$ORIGIN" && g -C "$SEED" push "$ORIGIN" main --tags
-g clone "$ORIGIN" "$U"
+g clone "$ORIGIN" "$U"   # submodule not initialised, as after a plain clone
+echo B > "$SUB/PIN"; g -C "$SUB" commit -am B
+g -C "$SEED/external/Sub" pull -q origin main
 echo 0.4.0 > "$SEED/VERSION"; g -C "$SEED" commit -am two; g -C "$SEED" push "$ORIGIN" main   # origin moves on after the clone
+pin() { git -C "$ORIGIN" ls-tree "$1" external/Sub | awk '{print $3}'; }
+ok '[ -n "$(pin main)" ] && [ "$(pin main)" != "$(pin v0.3.0)" ]' "test setup: main moves the submodule pin"
 src() { HOME="$H" TMPDIR="$T" "$U/scripts/update.sh" "$@" >"$WORK/out" 2>&1; }
 
 ok 'src --from-source --version 0.3.0' "--from-source --version 0.3.0 succeeds"
-ok 'installed src-0.3.0 && [ "$(cat "$U/build/preset")" = release ]' "tag v0.3.0 built (release preset) and installed"
+ok 'installed src-0.3.0-A && [ "$(cat "$U/build/preset")" = release ]' "tag v0.3.0 built (release preset) and installed"
 ok '[ "$(git -C "$U" rev-parse HEAD)" = "$(git -C "$U" rev-parse "v0.3.0^{commit}")" ]' "tag checked out"
 ok 'src --from-source' "--from-source (main) succeeds"
-ok 'installed src-0.4.0' "main fetched (origin moved on) and its build installed"
+ok 'installed src-0.4.0-B' "main fetched (origin moved on) and its build installed"
 ok '[ "$(git -C "$U" rev-parse --abbrev-ref HEAD)" = main ] && [ "$(git -C "$U" rev-parse HEAD)" = "$(git -C "$ORIGIN" rev-parse main)" ]' "main fast-forwarded to origin/main"
 ok 'says "not notarized"' "--from-source states the signing status"
+ok '[ "$(git -C "$U" submodule status | cut -c1)" = " " ] && [ "$(cat "$U/external/Sub/PIN")" = B ]' "submodule moved to main's pin (no drift)"
 echo local >> "$U/VERSION"
-ok '! src --from-source --version 0.3.0 && says "uncommitted changes" && installed src-0.4.0' "dirty working tree refused, nothing changed"
+ok '! src --from-source --version 0.3.0 && says "uncommitted changes" && installed src-0.4.0-B' "dirty working tree refused, nothing changed"
 ok '[ "$(git -C "$U" rev-parse --abbrev-ref HEAD)" = main ] && grep -q local "$U/VERSION"' "dirty tree: no checkout, local change kept"
 git -C "$U" checkout -q -- VERSION
-ok '! STUB_BUILD_FAIL=1 src --from-source --version 0.3.0 && says "build failed" && installed src-0.4.0' "failed build aborts, installed version unchanged"
-ok '! src --from-source --version 0.9.0 && says "no tag v0.9.0" && installed src-0.4.0' "unknown tag refused"
+ok '! STUB_BUILD_FAIL=1 src --from-source --version 0.3.0 && says "build failed" && installed src-0.4.0-B' "failed build aborts, installed version unchanged"
+ok 'says "to go back: git checkout main && git submodule update"' "failure says how to return to the previous branch"
+ok '[ "$(cat "$U/external/Sub/PIN")" = A ]' "submodule followed the tag back to its older pin"
+ok '! src --from-source --version 0.9.0 && says "no tag v0.9.0 here, even after fetching" && installed src-0.4.0-B' "unknown tag refused"
 ok 'clean' "--from-source leaves no temporary files"
-git -C "$U" checkout -q main   # the failed build above left the tag checked out
+git -C "$U" checkout -q main && git -C "$U" submodule -q update   # the failed build above left the tag checked out
 
 # 9. Opt-in git hook (in the scratch clone).
 HK="$U/.git/hooks"; HOOK="$HK/post-merge"; SAVED="$HK/post-merge.nocturne-saved"
@@ -199,7 +237,7 @@ ok '(cd "$U" && .git/hooks/post-merge) | grep -q "run scripts/update.sh"' "hook 
 ok '! grep -Eq "curl|install.sh|build.sh" "$HOOK"' "hook never downloads, builds or installs by itself"
 echo 0.5.0 > "$SEED/VERSION"; g -C "$SEED" commit -am three; g -C "$SEED" push "$ORIGIN" main
 ok 'git -C "$U" pull -q --ff-only 2>&1 | grep -q "run scripts/update.sh"' "git pull runs the hook (reminder shown)"
-ok 'installed src-0.4.0' "the hook did not install anything"
+ok 'installed src-0.4.0-B' "the hook did not install anything"
 ok 'src --remove-hook && [ ! -e "$HOOK" ] && [ ! -e "$SAVED" ]' "--remove-hook removes it"
 ok 'src --remove-hook && says "nothing to do"' "--remove-hook is idempotent"
 # An existing user hook is kept and still runs (with its exit status).
@@ -214,6 +252,21 @@ ok 'src --remove-hook && says "not installed by update.sh" && cmp -s "$HOOK" "$W
 echo other > "$SAVED"
 ok '! src --install-hook && says "already exists" && cmp -s "$HOOK" "$WORK/userhook" && [ "$(cat "$SAVED")" = other ]' "refuses when the save slot is taken; both hooks untouched"
 rm -f "$SAVED" "$HOOK"
+
+# A hooks folder shared with other repositories (global core.hooksPath) is refused
+# unless --force-shared-hooks; a linked worktree uses the repository's own hooks.
+GH="$WORK/globalhooks"; mkdir -p "$GH"; printf '#!/bin/sh\necho global\n' > "$GH/post-merge"; chmod +x "$GH/post-merge"; cp "$GH/post-merge" "$WORK/globalhook"
+git -C "$U" config core.hooksPath "$GH"
+ok '! src --install-hook && says "outside this repository" && says "force-shared-hooks"' "shared core.hooksPath refused"
+ok 'cmp -s "$GH/post-merge" "$WORK/globalhook" && [ ! -e "$GH/post-merge.nocturne-saved" ] && [ ! -e "$HOOK" ]' "shared hooks folder untouched"
+ok '! src --remove-hook && says "outside this repository"' "--remove-hook refuses a shared folder too"
+ok 'src --install-hook --force-shared-hooks && grep -q nocturne-update-hook "$GH/post-merge" && cmp -s "$GH/post-merge.nocturne-saved" "$WORK/globalhook"' "--force-shared-hooks installs there, keeping the global hook"
+ok 'src --remove-hook --force-shared-hooks && cmp -s "$GH/post-merge" "$WORK/globalhook" && [ ! -e "$GH/post-merge.nocturne-saved" ]' "--force-shared-hooks remove restores the global hook"
+git -C "$U" config --unset core.hooksPath
+WT="$WORK/wt"; git -C "$U" worktree add -q --detach "$WT" >/dev/null 2>&1
+ok '[ -x "$WT/scripts/update.sh" ]' "test setup: linked worktree"
+ok 'HOME="$H" "$WT/scripts/update.sh" --install-hook >"$WORK/out" 2>&1 && grep -q nocturne-update-hook "$HOOK"' "--install-hook from a linked worktree uses the repository's hooks folder"
+ok 'HOME="$H" "$WT/scripts/update.sh" --remove-hook >"$WORK/out" 2>&1 && [ ! -e "$HOOK" ]' "--remove-hook from a linked worktree"
 
 echo "$checks checks, $fails failed"
 [ "$fails" -eq 0 ]

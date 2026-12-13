@@ -133,10 +133,24 @@ non-zero exit and "nothing was changed" on any failure:
 - this Mac is arm64 (`uname -m`; a shell under Rosetta is refused) and each executable is
   arm64-only (`lipo -archs`; universal and x86_64 binaries are refused);
 - each bundle's version equals the release version, and its signature verifies
-  (`codesign --verify --deep --strict`): update.sh never re-signs a downloaded bundle.
+  (`codesign --verify --deep --strict`).
 
-Only then does it run `scripts/install.sh --from` on the verified bundles, which swaps
-them in transactionally: a failure part-way restores the previous installation.
+Only then does it run `scripts/install.sh --no-resign --from` on the verified bundles,
+which swaps them in transactionally: a failure part-way restores the previous
+installation. `--no-resign` makes install.sh refuse, rather than ad-hoc sign, a bundle
+whose signature does not verify, so a downloaded bundle is never re-signed (install.sh's
+default, used for local builds, is unchanged).
+
+**What the checks do and do not protect against.** `SHA256SUMS` is downloaded from the
+same release, over the same HTTPS connection to GitHub, as the zips. It therefore
+proves *integrity* (the zips arrived complete and unchanged in transit, and match what
+was uploaded next to them), **not authenticity**: whoever can replace the release's
+assets (a compromised GitHub account or workflow) can replace `SHA256SUMS` too, and
+the ad-hoc signatures carry no identity either. What protects you is HTTPS
+(certificate-checked, HTTPS-only also after GitHub's redirect to its download CDN) and
+the access control of the GitHub repository. A Developer ID signature, notarization or
+a separately published signing key would add authenticity; none exists yet (owner
+item).
 
 **Rolling back.** install.sh keeps the version it replaced in
 `~/Library/Application Support/Nocturne/backups/<time>/` (`0` = VST3, `1` = AU,
@@ -152,10 +166,16 @@ update.sh does not check notarization.
 
 **From source.** `--from-source` refuses a working tree with uncommitted changes, runs
 `git fetch --tags origin`, then checks out `v<version>` (detached HEAD) or `main`
-(fast-forwarded to `origin/main`; local commits make it stop), runs
-`scripts/build.sh release` and `scripts/install.sh`. A failed build changes nothing
-installed. The script runs from one function, so the checkout replacing `update.sh`
-itself does not disturb the running update.
+(fast-forwarded to `origin/main`; local commits make it stop). It then runs
+`git submodule update --init --depth 1` (as `bootstrap.sh` does), so a release that
+moves the JUCE or Catch2 pin is built against the new pin, and refuses to go on if
+`git submodule status` still shows a submodule off its pin. Then
+`scripts/build.sh release` and `scripts/install.sh`. A failure after the checkout
+(submodules, build, install) changes nothing installed and prints the command that
+returns to the previous branch or commit
+(`git checkout <previous> && git submodule update --init --depth 1`). The script runs
+from one function, so the checkout replacing `update.sh` itself does not disturb the
+running update.
 
 **Git hook (opt-in).** `--install-hook` writes `.git/hooks/post-merge` (or the folder
 `core.hooksPath` names) that only prints a reminder to run `update.sh` after
@@ -163,18 +183,33 @@ itself does not disturb the running update.
 `post-merge` hook is kept as `post-merge.nocturne-saved` and still runs first, with its
 exit status kept. Installing twice changes nothing; if `post-merge.nocturne-saved`
 already exists, it refuses. `--remove-hook` deletes only a hook it installed and puts
-the saved one back.
+the saved one back. From a linked worktree the hook goes into the repository's shared
+hooks folder, as git uses it. A hooks folder outside the repository's git directory
+(for example a global `core.hooksPath` such as `~/.githooks`, shared by all your repos)
+is refused, by both options, unless `--force-shared-hooks` is given.
 
-`NOCTURNE_UPDATE_URL` is **for tests only**: a base URL (e.g. `file:///dir`) with
-`releases/latest` and `releases/download/<tag>/<asset>`, used instead of GitHub.
+`NOCTURNE_UPDATE_URL` is **for tests only** and is refused unless `NOCTURNE_TESTING=1`
+is also set; update.sh then prints a TEST MODE warning. It is a base URL
+(`file:///dir`, or `https://`; plain `http://` is refused) with `releases/latest` and
+`releases/download/<tag>/<asset>`, used instead of GitHub.
+
+**Not yet tested against real GitHub.** No release has been published yet, so the
+real path is untested: the `api.github.com` JSON for `releases/latest`, the redirect from
+`github.com/…/releases/download/` to the download CDN under `--proto =https`, and
+GitHub's unauthenticated API rate limit (60 requests an hour per IP; `--version` skips
+the API call). A manual run of `./scripts/update.sh` against the first real release is
+pending and should be recorded here.
 `tests/scripts/test_update.sh` builds fake releases with `package.sh` from small signed
 fake bundles and serves them this way (no network, temporary HOME). It covers good
 updates, `--version`, checksum mismatches (the old install must stay intact), a missing
 `SHA256SUMS` or entry, universal / x86_64 bundles and a non-arm64 Mac, an altered
-bundle, a wrong bundle version, a zip with stray paths, failed downloads, bad metadata,
-`--from-source` (in a scratch clone with a stub `build.sh`: tag, main, dirty tree,
-failed build, unknown tag), the hook (install, idempotence, reminder on `git pull`,
-keeping and restoring an existing hook, a taken save slot) and argument errors.
+bundle, a wrong bundle version, a zip with stray or `..` paths, failed downloads, an
+`http://` source, test mode without `NOCTURNE_TESTING`, bad metadata,
+`install.sh --no-resign`, `--from-source` (in a scratch clone with a stub `build.sh` and
+a submodule whose pin moves: tag, main, dirty tree, failed build with the way back,
+unknown tag), the hook (install, idempotence, reminder on `git pull`, keeping and
+restoring an existing hook, a taken save slot, a shared `core.hooksPath`, a linked
+worktree) and argument errors. Its git commands ignore your own git configuration.
 
 ## CI
 
