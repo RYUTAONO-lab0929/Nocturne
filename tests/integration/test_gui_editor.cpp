@@ -360,6 +360,7 @@ TEST_CASE ("Design tokens match the approved palette", "[gui]")
     CHECK (walnutHighlight.getARGB() == 0xff825233u);
     CHECK (ledRed.getARGB() == 0xffe62e27u);
     CHECK (displayBg.getARGB() == 0xff130504u);
+    CHECK (walnutDark.getARGB() == 0xff26120bu); // #51, added for the frame grain
 }
 
 TEST_CASE ("LookAndFeel uses the bundled OFL typefaces, never a system fallback", "[gui]")

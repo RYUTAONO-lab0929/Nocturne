@@ -208,7 +208,7 @@ juce::Image PanelRenderer::renderImage (int width, int height, float scale, cons
 
 const juce::Image& PanelRenderer::prepare (int width, int height, float scale)
 {
-    if (cache.isValid() && width == cachedWidth && height == cachedHeight && scale == cachedScale)
+    if (cache.isValid() && width == cachedWidth && height == cachedHeight && juce::exactlyEqual (scale, cachedScale))
         return cache;
 
     cachedWidth = width;
