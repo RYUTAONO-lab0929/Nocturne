@@ -526,3 +526,16 @@ Resume: open the repo in Claude Code and run
 - Evidence tags: still no MEASURED data.
 - Not verified: listening, auval, Ableton Live loading, M1 CPU, a real GitHub release, and any hardware comparison (no hardware data).
 - Next: #58 MPE, #200, #211, #170, #181, #192-#194, #219, and the follow-ups in #205 and #202.
+
+## Iteration 51 — 2026-12-14
+- Merged in this batch (2 PRs, one at a time, each on current main):
+  - #220: status record for iteration 50 (squash a13a257).
+  - #221 (for #58): MPE. MPE is a plug-in state setting, not a parameter; it is switched in the background right-click menu, and Shift+F10 opens that menu from the keyboard. The hardware's lower zone is master channel 1 with members 2-7 (DOCUMENTED, ADD p.2-4); the plug-in's default zone is 2-16 (INFERRED plug-in adaptation). RPN 6 is handled whether MPE is on or off. Each member note gets its own bend, CC 74 (to the cutoff or pulse widths) and pressure (UNVERIFIED). All Sound Off clears the per-channel expression; All Notes Off clears the pressure, while bend and CC 74 stay per channel between notes. The MPE-off engine is byte-identical to main (checked by the reviewer). Host steps are UNVERIFIED; ABLETON M23 added. Approved by the independent reviewer after 2 rounds (no GitHub review). Squash-merged as a16e197.
+- In progress: #200 + #222 sustain after All Notes Off and MPE follow-ups (no PR yet).
+- Test totals on main after #221 (a16e197), verified from the PR #221 CI run 49179789454 on 7cf58d1 (all 3 jobs SUCCESS; 7cf58d1 and a16e197 have the same tree, e2fc52f) and by counting TEST_CASEs in tests/integration: plug-in tests 167 cases, dsp ctest 547/547 (stress label 10/10; under ASan ctest reports the perf CPU guard as skipped), pytest 168 passed.
+- CI on main: the run on 6714cbe (#218, run 49171833806), in progress at iteration 50: all 3 jobs SUCCESS. The run on a13a257 (#220, run 49173940936): all 3 jobs SUCCESS. The run on a16e197 (#221, run 49181730145) was in progress when this was written (pytest SUCCESS; DSP and plug-in jobs still running).
+- Issues filed: #222 (review nits from #221). Still open from earlier: #200, #202, #205, #211, #219.
+- Owner / hardware only: the Ableton checks M1-M23 in docs/validation/ABLETON.md (M23 is MPE); hardware calibration #19 and #70-#72; #196 item 3 (real-release run); human audition of the 100 UNVERIFIED factory presets.
+- Evidence tags: still no MEASURED data.
+- Not verified: listening, auval, Ableton Live loading, M1 CPU, a real GitHub release, and any hardware comparison (no hardware data).
+- Next: #200, #211, #170, #181, #192-#194, #219, #222, and the follow-ups in #205 and #202.
