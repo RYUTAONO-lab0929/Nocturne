@@ -376,3 +376,22 @@ Resume: open the repo in Claude Code and run
 - Orca: both workers still blocked by macOS privacy (waiting on the owner).
 - Next: #150 (Master Volume after the distortion), then #145.
 
+## Iteration 42 — 2026-12-13
+- PR #165 merged (NOC-DSP-VOL-001, closes #150): Master Volume at the outputs.
+  - Before, the engine applied Master Volume while summing the voices, so the knob also set how hard the distortion was driven.
+  - New order in the plug-in: voices → bus gain → distortion → effects → `dsp::MasterVolume` → output stage. Master Volume sits before the stage, so lowering it still brings a patch under the knee.
+  - With distortion 0 and the effects off, the output is bit for bit as before: the same 20 ms smoother and the same rounding.
+  - Intended sound change: the distortion and the BBD delay now see the full-volume bus (+3.1 dB at the default Master 0.7), and delay/reverb tails follow the knob at once. HEADROOM.md lists this and the exact scope of the bit-exact claim.
+- Tests:
+  - the engine with its volume off, plus `MasterVolume`, equals the engine with its volume on, bit for bit, on the mono and Pan Spread paths, with knob moves;
+  - with the distortion at full, half the volume gives exactly half the output; the same through a saturating test effect. Both fail under the old order (diff 0.49 / 0.19);
+  - the distortion reference model is updated to the new order and still compares bit for bit.
+- Review:
+  - Round 1: APPROVE, with 2 should-fixes (the doc section split the INFERRED list; the sound change was undocumented) and 4 nits, all done.
+  - Round 2: APPROVE; the bit-exact scope was narrowed to "effects off".
+  - Mutants: 10, all killed.
+- CI on 57471fa: both checks SUCCESS, verified via the statusCheckRollup JSON before merge.
+- Not done: listening and DAW check.
+- Orca: both workers still blocked by macOS privacy (waiting on the owner).
+- Next: #145 (stale headroom pulse record), then #35 global Stereo/Mono.
+
