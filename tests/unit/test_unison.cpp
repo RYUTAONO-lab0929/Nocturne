@@ -215,7 +215,7 @@ TEST_CASE ("Switching unison on with poly notes held releases them for good", "[
 
 TEST_CASE ("Unison with Pan Spread: even voices left, odd voices right", "[unison][pan]")
 {
-    auto energy = [] (int voices, std::initializer_list<int> notes, bool polyFirst) {
+    auto energy = [] (int voices, std::initializer_list<int> notes, bool polyFirst, bool idleBetween = false) {
         auto p = uni (voices, false);
         p.panSpread = 1.0f;
         Rig r (p);
@@ -233,7 +233,7 @@ TEST_CASE ("Unison with Pan Spread: even voices left, odd voices right", "[uniso
         for (int note : notes)
         {
             r.e.noteOn (note, 1.0f);
-            for (int k = 0; k < 10; ++k)
+            for (int k = 0; k < (idleBetween ? 30 : 10); ++k)
             {
                 r.e.render (r.l.data(), r.r.data(), 480);
                 for (size_t i = 0; i < 480; ++i)
@@ -241,6 +241,8 @@ TEST_CASE ("Unison with Pan Spread: even voices left, odd voices right", "[uniso
                     el += (double) r.l[i] * r.l[i];
                     er += (double) r.r[i] * r.r[i];
                 }
+                if (idleBetween && k == 9) // let the voice end before the next note
+                    r.e.noteOff (note);
             }
         }
         return std::pair<double, double> { el, er };
@@ -249,8 +251,9 @@ TEST_CASE ("Unison with Pan Spread: even voices left, odd voices right", "[uniso
     const auto [l2, r2] = energy (2, { 67 }, true);
     CHECK (r2 > 0.3 * l2);
     CHECK (l2 > 0.3 * r2);
-    // 1-voice unison stays on the left for every note (no ping-pong).
-    const auto [l1, r1] = energy (1, { 60, 62, 64 }, false);
+    // 1-voice unison stays on the left for every note, even when the voice
+    // goes idle between notes (the poly rule would alternate it).
+    const auto [l1, r1] = energy (1, { 60, 62, 64 }, false, true);
     CHECK (l1 > 0.0);
     CHECK (r1 == 0.0);
 }
