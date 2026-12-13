@@ -273,9 +273,9 @@ TEST_CASE ("Master Volume sets the output level only: it does not drive the dist
             setParam (p, pid::masterVolume, volume);
             return renderHeld (p, channels, kChord, 1);
         };
-        // Levels low enough that the old order (volume before the distortion)
-        // also stays under the output stage's knee: there the difference
-        // check itself is what fails.
+        // Low levels: under the old order (volume before the distortion) the
+        // difference check fails on its own (diff 0.49), not only the knee
+        // precondition.
         const auto full = run (0.25f), half = run (0.125f);
         CHECK (peakAfterOnset (full, 0) < dsp::OutputStage::kKnee); // the output stage stays out of it
         CHECK (peakAfterOnset (full, 0) > 0.1f);
