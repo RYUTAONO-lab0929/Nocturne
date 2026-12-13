@@ -1,0 +1,234 @@
+#include "NocturneLookAndFeel.h"
+
+#include <NocturneFonts.h>
+
+namespace nocturne::gui
+{
+namespace
+{
+juce::Typeface::Ptr loadTypeface (const char* data, int size)
+{
+    auto tf = juce::Typeface::createSystemTypefaceFor (data, (size_t) size);
+    jassert (tf != nullptr); // the bundled font must always load
+    return tf;
+}
+
+/** Switch cap greys, derived from the panel black so they stay in the palette family. */
+juce::Colour switchTop() { return palette::panelBlack.brighter (0.7f); }
+juce::Colour switchBottom() { return palette::pianoBlack; }
+} // namespace
+
+NocturneLookAndFeel::NocturneLookAndFeel()
+    : labelTypeface (loadTypeface (NocturneFonts::TenorSansRegular_ttf, NocturneFonts::TenorSansRegular_ttfSize)),
+      scriptTypeface (loadTypeface (NocturneFonts::PinyonScriptRegular_ttf, NocturneFonts::PinyonScriptRegular_ttfSize))
+{
+    using namespace palette;
+    setDefaultSansSerifTypeface (labelTypeface);
+
+    setColour (juce::ResizableWindow::backgroundColourId, pianoBlack);
+    setColour (juce::Label::textColourId, brassGold);
+    setColour (juce::GroupComponent::outlineColourId, brassGold);
+    setColour (juce::GroupComponent::textColourId, brassGold);
+    setColour (juce::Slider::rotarySliderFillColourId, brassGold);
+    setColour (juce::Slider::rotarySliderOutlineColourId, darkGold);
+    setColour (juce::Slider::thumbColourId, highlightGold);
+    setColour (juce::ToggleButton::textColourId, brassGold);
+    setColour (juce::ComboBox::backgroundColourId, pianoBlack);
+    setColour (juce::ComboBox::textColourId, brassGold);
+    setColour (juce::ComboBox::outlineColourId, darkGold);
+    setColour (juce::ComboBox::arrowColourId, brassGold);
+    setColour (juce::ComboBox::focusedOutlineColourId, brassGold);
+    setColour (juce::PopupMenu::backgroundColourId, pianoBlack);
+    setColour (juce::PopupMenu::textColourId, brassGold);
+    setColour (juce::PopupMenu::highlightedBackgroundColourId, darkGold);
+    setColour (juce::PopupMenu::highlightedTextColourId, highlightGold);
+}
+
+juce::Font NocturneLookAndFeel::labelFont (float height, float tracking) const
+{
+    return juce::Font (juce::FontOptions {}.withTypeface (labelTypeface).withHeight (height).withKerningFactor (tracking));
+}
+
+juce::Font NocturneLookAndFeel::scriptFont (float height) const
+{
+    return juce::Font (juce::FontOptions {}.withTypeface (scriptTypeface).withHeight (height));
+}
+
+juce::Typeface::Ptr NocturneLookAndFeel::getTypefaceForFont (const juce::Font& f)
+{
+    // Every font the panel asks for resolves to a bundled face: no system fallback,
+    // so the panel looks (and renders, see the snapshot test) the same everywhere.
+    if (f.getTypefaceName() == type::scriptFamily)
+        return scriptTypeface;
+    return labelTypeface;
+}
+
+//==============================================================================
+void NocturneLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height, float sliderPos,
+                                            float startAngle, float endAngle, juce::Slider& slider)
+{
+    using namespace palette;
+    const auto area = juce::Rectangle<int> (x, y, width, height).toFloat();
+    const auto r = juce::jmax (4.0f, juce::jmin (area.getWidth(), area.getHeight()) * 0.5f - 6.0f);
+    const auto c = area.getCentre();
+    const float alpha = slider.isEnabled() ? 1.0f : 0.4f;
+
+    // Scale: eleven small gold dots just outside the skirt.
+    for (int i = 0; i <= 10; ++i)
+    {
+        const auto a = startAngle + (endAngle - startAngle) * (float) i / 10.0f;
+        const auto p = c.getPointOnCircumference (r + 4.5f, a);
+        g.setColour (brassGold.withAlpha (0.55f * alpha));
+        g.fillEllipse (juce::Rectangle<float> (2.0f, 2.0f).withCentre (p));
+    }
+
+    // Soft contact shadow below the knob.
+    {
+        juce::ColourGradient shadow (juce::Colours::black.withAlpha (0.65f * alpha), c.translated (0.0f, r * 0.18f),
+                                     juce::Colours::transparentBlack, c.translated (r * 1.25f, r * 0.18f), true);
+        g.setGradientFill (shadow);
+        g.fillEllipse (juce::Rectangle<float> (r * 2.5f, r * 2.5f).withCentre (c.translated (0.0f, r * 0.18f)));
+    }
+
+    // Knurled skirt.
+    const auto skirt = juce::Rectangle<float> (r * 2.0f, r * 2.0f).withCentre (c);
+    g.setGradientFill (juce::ColourGradient (brassGold.withAlpha (alpha), skirt.getTopLeft(), darkGold.withAlpha (alpha),
+                                             skirt.getBottomRight(), false));
+    g.fillEllipse (skirt);
+    g.setColour (darkGold.darker (0.5f).withAlpha (0.7f * alpha));
+    for (int i = 0; i < 48; ++i)
+    {
+        const auto a = juce::MathConstants<float>::twoPi * (float) i / 48.0f;
+        g.drawLine (juce::Line<float> (c.getPointOnCircumference (r * 0.86f, a), c.getPointOnCircumference (r - 0.5f, a)),
+                    0.8f);
+    }
+
+    // Domed cap with a highlight towards the upper left.
+    const auto capR = r * 0.80f;
+    const auto cap = juce::Rectangle<float> (capR * 2.0f, capR * 2.0f).withCentre (c);
+    juce::ColourGradient dome (highlightGold.withAlpha (alpha), c.translated (-capR * 0.35f, -capR * 0.45f),
+                               darkGold.withAlpha (alpha), c.translated (capR * 0.9f, capR * 0.9f), true);
+    dome.addColour (0.45, brassGold.withAlpha (alpha));
+    g.setGradientFill (dome);
+    g.fillEllipse (cap);
+    g.setColour (darkGold.darker (0.3f).withAlpha (0.9f * alpha));
+    g.drawEllipse (cap, 1.0f);
+
+    // Pointer.
+    const auto angle = startAngle + sliderPos * (endAngle - startAngle);
+    juce::Path pointer;
+    pointer.startNewSubPath (c.getPointOnCircumference (capR * 0.25f, angle));
+    pointer.lineTo (c.getPointOnCircumference (capR * 0.92f, angle));
+    g.setColour (pianoBlack.withAlpha (0.9f * alpha));
+    g.strokePath (pointer, juce::PathStrokeType (juce::jmax (2.0f, r * 0.09f), juce::PathStrokeType::curved,
+                                                 juce::PathStrokeType::rounded));
+}
+
+//==============================================================================
+void NocturneLookAndFeel::drawLed (juce::Graphics& g, juce::Rectangle<float> area, bool lit)
+{
+    using namespace palette;
+    const auto c = area.getCentre();
+    const auto d = juce::jmin (area.getWidth(), area.getHeight());
+    if (lit)
+    {
+        g.setGradientFill (juce::ColourGradient (ledRed.withAlpha (0.45f), c, ledRed.withAlpha (0.0f),
+                                                 c.translated (d * 1.3f, 0.0f), true));
+        g.fillEllipse (juce::Rectangle<float> (d * 2.6f, d * 2.6f).withCentre (c));
+    }
+    const auto led = juce::Rectangle<float> (d, d).withCentre (c);
+    g.setColour (lit ? ledRed : ledOff());
+    g.fillEllipse (led);
+    g.setColour (juce::Colours::white.withAlpha (lit ? 0.55f : 0.12f));
+    g.fillEllipse (juce::Rectangle<float> (d * 0.35f, d * 0.35f).withCentre (c.translated (-d * 0.15f, -d * 0.15f)));
+}
+
+void NocturneLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool highlighted, bool down)
+{
+    using namespace palette;
+    const auto bounds = b.getLocalBounds().toFloat();
+    const float alpha = b.isEnabled() ? 1.0f : 0.4f;
+    const auto cx = bounds.getCentreX();
+
+    // Layout matches a knob cell: control in the top band, caption in the bottom band.
+    const auto captionTop = bounds.getBottom() - (float) metrics::labelHeight;
+    const auto band = bounds.withBottom (captionTop);
+
+    drawLed (g, juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ cx, band.getY() + band.getHeight() * 0.30f }),
+             b.getToggleState());
+
+    auto cap = juce::Rectangle<float> (26.0f, 14.0f).withCentre ({ cx, band.getY() + band.getHeight() * 0.62f });
+    if (down)
+        cap = cap.translated (0.0f, 1.0f);
+    g.setGradientFill (juce::ColourGradient (switchTop().withAlpha (alpha), cap.getTopLeft(),
+                                             switchBottom().withAlpha (alpha), cap.getBottomLeft(), false));
+    g.fillRoundedRectangle (cap, 2.0f);
+    g.setColour ((highlighted ? brassGold.withAlpha (0.6f) : juce::Colours::black).withAlpha (alpha));
+    g.drawRoundedRectangle (cap, 2.0f, 1.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.10f * alpha));
+    g.drawHorizontalLine ((int) cap.getY() + 1, cap.getX() + 2.0f, cap.getRight() - 2.0f);
+
+    g.setColour (findColour (juce::ToggleButton::textColourId).withMultipliedAlpha (alpha));
+    g.setFont (labelFont (type::controlLabelHeight, type::controlLabelTracking));
+    g.drawFittedText (b.getButtonText().toUpperCase(), bounds.withTop (captionTop).toNearestInt(),
+                      juce::Justification::centredTop, 2, 1.0f); // wrap, never squeeze
+}
+
+//==============================================================================
+void NocturneLookAndFeel::drawGroupComponentOutline (juce::Graphics& g, int width, int height, const juce::String& text,
+                                                     const juce::Justification&, juce::GroupComponent& group)
+{
+    const auto box = juce::Rectangle<float> (0.0f, 0.0f, (float) width, (float) height).reduced (0.5f);
+    g.setColour (palette::panelBlack);
+    g.fillRoundedRectangle (box, metrics::sectionCornerRadius);
+    g.setColour (group.findColour (juce::GroupComponent::outlineColourId).withAlpha (0.75f));
+    g.drawRoundedRectangle (box, metrics::sectionCornerRadius, metrics::lineThickness);
+
+    g.setColour (group.findColour (juce::GroupComponent::textColourId));
+    g.setFont (labelFont (type::sectionTitleHeight, type::sectionTitleTracking));
+    g.drawText (text.toUpperCase(),
+                juce::Rectangle<int> (metrics::sectionPadding + 6, 4, width - 2 * metrics::sectionPadding,
+                                      metrics::sectionTitleBand - 6),
+                juce::Justification::centredLeft, true);
+}
+
+//==============================================================================
+void NocturneLookAndFeel::drawComboBox (juce::Graphics& g, int width, int height, bool, int, int, int, int,
+                                        juce::ComboBox& box)
+{
+    const auto r = juce::Rectangle<float> (0.0f, 0.0f, (float) width, (float) height).reduced (0.5f);
+    g.setColour (box.findColour (juce::ComboBox::backgroundColourId));
+    g.fillRoundedRectangle (r, 2.0f);
+    g.setColour (box.findColour (box.hasKeyboardFocus (true) ? juce::ComboBox::focusedOutlineColourId
+                                                              : juce::ComboBox::outlineColourId));
+    g.drawRoundedRectangle (r, 2.0f, 1.0f);
+
+    juce::Path arrow;
+    const auto ax = (float) width - 12.0f, ay = (float) height * 0.5f;
+    arrow.addTriangle (ax - 4.0f, ay - 2.0f, ax + 4.0f, ay - 2.0f, ax, ay + 3.0f);
+    g.setColour (box.findColour (juce::ComboBox::arrowColourId).withAlpha (box.isEnabled() ? 1.0f : 0.4f));
+    g.fillPath (arrow);
+}
+
+juce::Font NocturneLookAndFeel::getComboBoxFont (juce::ComboBox&) { return labelFont (type::valueHeight); }
+
+void NocturneLookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
+{
+    label.setBounds (2, 1, box.getWidth() - 22, box.getHeight() - 2);
+    label.setFont (getComboBoxFont (box));
+}
+
+juce::Font NocturneLookAndFeel::getLabelFont (juce::Label&)
+{
+    return labelFont (type::controlLabelHeight, type::controlLabelTracking);
+}
+
+juce::Font NocturneLookAndFeel::getPopupMenuFont() { return labelFont (type::valueHeight + 1.0f); }
+
+void NocturneLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int width, int height)
+{
+    g.fillAll (findColour (juce::PopupMenu::backgroundColourId));
+    g.setColour (palette::darkGold);
+    g.drawRect (0, 0, width, height, 1);
+}
+} // namespace nocturne::gui

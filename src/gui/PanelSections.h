@@ -1,0 +1,120 @@
+// Which parameter appears in which panel section, and its short caption
+// (NOC-GUI-001). Section order follows the approved concept (Poly Mod, Osc,
+// Mixer, Filter / LFO, envelopes, HP filter) plus the added Nocturne sections
+// (Aftertouch, Glide, Voice, Vintage, Effects, Globals, Master). The exact
+// concept geometry is NOC-GUI-005 (#54); this table only decides grouping.
+// Each parameter ID may appear at most once. A parameter appended to the schema
+// but not yet listed here still gets a control: the editor puts it in a
+// trailing "More" section (tests/integration/test_gui_editor.cpp checks both).
+#pragma once
+
+#include <vector>
+
+#include "state/ParameterSchema.h"
+
+namespace nocturne::gui
+{
+struct PanelControl
+{
+    const char* paramId;
+    const char* caption;
+};
+
+struct PanelSection
+{
+    const char* title;
+    std::vector<PanelControl> controls;
+};
+
+inline const std::vector<PanelSection> kPanelSections = {
+    { "Poly Mod",
+      { { pid::pmFenvAmt, "Filter Env" },
+        { pid::pmOsc2Amt, "Osc 2" },
+        { pid::pmDestFreq1, "Freq 1" },
+        { pid::pmDestShape1, "Shape 1" },
+        { pid::pmDestPw1, "PW 1" },
+        { pid::pmDestLpf, "LP Filter" },
+        { pid::pmDestHpf, "HP Filter" } } },
+    { "Oscillator 1",
+      { { pid::osc1Freq, "Frequency" },
+        { pid::osc1Fine, "Fine" },
+        { pid::osc1Shape, "Shape" },
+        { pid::osc1Pw, "Pulse Width" },
+        { pid::osc1Sync, "Sync" } } },
+    { "Oscillator 2",
+      { { pid::osc2Freq, "Frequency" },
+        { pid::osc2Fine, "Fine" },
+        { pid::osc2Shape, "Shape" },
+        { pid::osc2Pw, "Pulse Width" },
+        { pid::osc2LowFreq, "Low Freq" },
+        { pid::osc2Keyboard, "Keyboard" } } },
+    { "Mixer",
+      { { pid::osc1Level, "Osc 1" },
+        { pid::osc2Level, "Osc 2" },
+        { pid::subLevel, "Sub" },
+        { pid::noiseLevel, "Noise" } } },
+    { "Filter",
+      { { pid::lpfCutoff, "Cutoff" },
+        { pid::lpfRes, "Resonance" },
+        { pid::lpfEnvAmt, "Env Amt" },
+        { pid::lpfKeyTrack, "Keyboard" },
+        { pid::lpfVelocity, "Velocity" } } },
+    { "HP Filter",
+      { { pid::hpfCutoff, "Cutoff" },
+        { pid::hpfRes, "Resonance" },
+        { pid::hpfEnvAmt, "Env Amt" },
+        { pid::hpfKeyTrack, "Keyboard" },
+        { pid::hpfVelocity, "Velocity" } } },
+    { "Env (Filter)",
+      { { pid::fenvA, "Attack" }, { pid::fenvD, "Decay" }, { pid::fenvS, "Sustain" }, { pid::fenvR, "Release" } } },
+    { "Env (Amplifier)",
+      { { pid::aenvA, "Attack" }, { pid::aenvD, "Decay" }, { pid::aenvS, "Sustain" }, { pid::aenvR, "Release" },
+        { pid::aenvAmount, "Amount" }, { pid::aenvVelocity, "Velocity" } } },
+    { "LFO",
+      { { pid::lfoFreq, "Frequency" },
+        { pid::lfoInitialAmt, "Initial Amt" },
+        { pid::lfoShape, "Shape" },
+        { pid::lfoSync, "Sync" },
+        { pid::lfoDestFreq1, "Freq 1" },
+        { pid::lfoDestFreq2, "Freq 2" },
+        { pid::lfoDestPw12, "PW 1+2" },
+        { pid::lfoDestAmp, "Amp" },
+        { pid::lfoDestLpf, "LP Filter" },
+        { pid::lfoDestHpf, "HP Filter" } } },
+    { "Aftertouch",
+      { { pid::atAmount, "Amount" },
+        { pid::atFreq1, "Freq 1" },
+        { pid::atFreq2, "Freq 2" },
+        { pid::atLpf, "LP Filter" },
+        { pid::atHpf, "HP Filter" },
+        { pid::atAmp, "Amp" },
+        { pid::atLfoAmt, "LFO Amt" } } },
+    { "Glide", { { pid::glideOn, "Glide" }, { pid::glideRate, "Rate" }, { pid::glideMode, "Mode" } } },
+    { "Voice",
+      { { pid::unisonOn, "Unison" },
+        { pid::unisonMode, "Unison Mode" },
+        { pid::keyMode, "Key Mode" },
+        { pid::panSpread, "Pan Spread" } } },
+    { "Vintage", { { pid::slop, "Slop" }, { pid::vintageMode, "Vintage" } } },
+    { "Effects",
+      { { pid::distortion, "Distortion" },
+        { pid::fxOn, "FX On" },
+        { pid::fxAType, "Effect A" },
+        { pid::fxAMix, "A Mix" },
+        { pid::fxAParam1, "A Param 1" },
+        { pid::fxAParam2, "A Param 2" },
+        { pid::fxASync, "A Sync" },
+        { pid::fxBType, "Effect B" },
+        { pid::fxBMix, "B Mix" },
+        { pid::fxBParam1, "B Param 1" },
+        { pid::fxBParam2, "B Param 2" },
+        { pid::fxBSync, "B Sync" } } },
+    { "Globals",
+      { { pid::pbendRange, "Bend Range" },
+        { pid::velCurve, "Vel Curve" },
+        { pid::atCurve, "AT Curve" },
+        { pid::stereoMono, "Output" },
+        { pid::oscQuality, "Osc Quality" } } },
+    { "Master", { { pid::masterVolume, "Volume" } } },
+};
+} // namespace nocturne::gui
