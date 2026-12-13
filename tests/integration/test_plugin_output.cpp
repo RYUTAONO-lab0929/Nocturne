@@ -28,7 +28,8 @@ void setParam (NocturneProcessor& p, const char* id, float value)
 }
 
 /** Renders `seconds` of the notes held at velocity 1; returns the whole output. */
-juce::AudioBuffer<float> renderHeld (NocturneProcessor& p, int channels, const std::vector<int>& notes, int seconds)
+juce::AudioBuffer<float> renderHeld (NocturneProcessor& p, int channels, const std::vector<int>& notes, int seconds,
+                                     float velocity = 1.0f, int pressure = -1)
 {
     p.setPlayConfigDetails (0, channels, 48000.0, 512);
     p.prepareToPlay (48000.0, 512);
@@ -40,7 +41,9 @@ juce::AudioBuffer<float> renderHeld (NocturneProcessor& p, int channels, const s
         juce::MidiBuffer midi;
         if (b == 0)
             for (const int n : notes)
-                midi.addEvent (juce::MidiMessage::noteOn (1, n, 1.0f), 0);
+                midi.addEvent (juce::MidiMessage::noteOn (1, n, velocity), 0);
+        if (b == 0 && pressure >= 0)
+            midi.addEvent (juce::MidiMessage::channelPressureChange (1, pressure), 0);
         buf.clear();
         p.processBlock (buf, midi);
         for (int ch = 0; ch < channels; ++ch)
@@ -346,4 +349,41 @@ TEST_CASE ("Plug-in Stereo/Mono: Mono centres the voices whatever Pan Spread is"
         lr = lr && m.getSample (0, i) == m.getSample (1, i);
     CHECK (same);
     CHECK (lr); // with the spread, voice 0 would be left only and voice 1 right only
+}
+
+TEST_CASE ("Plug-in velocity and aftertouch curves shape the MIDI input", "[plugin][output][curves]")
+{
+    // NOC-MOD-EXP-001 part 2 (#29): vel_curve (OM p.16) and at_curve (ADD p.5).
+    // Curve 8 (index 7) is x^4 (INFERRED, U-VEL-1 / U-AT-1).
+    JuceSession session;
+    auto peakAt = [] (float velocity, float velCurve) {
+        NocturneProcessor p;
+        setParam (p, pid::masterVolume, 0.3f);
+        setParam (p, pid::velCurve, velCurve);
+        return peakAfterOnset (renderHeld (p, 2, { 57 }, 1, velocity), 0);
+    };
+    const float linear = peakAt (0.5f, 3.0f), hard = peakAt (0.5f, 7.0f);
+    const float v = juce::MidiMessage::floatValueToMidiByte (0.5f) / 127.0f; // as the plug-in receives it
+    CAPTURE (linear, hard, v);
+    REQUIRE (linear > 0.01f);
+    // The amp follows 0.3 + 0.7 v (docs/architecture/VCA.md): the ratio follows the curved velocity.
+    CHECK (hard / linear == Catch::Approx ((0.3 + 0.7 * std::pow (v, 4.0)) / (0.3 + 0.7 * v)).epsilon (0.02));
+    CHECK (peakAt (1.0f, 7.0f) == Catch::Approx (peakAt (1.0f, 3.0f)).epsilon (1e-6)); // full velocity: same
+
+    // Aftertouch amount full, to the amp (adds to Amp Env Amount); pressure 64.
+    auto atPeak = [] (float atCurve) {
+        NocturneProcessor p;
+        setParam (p, pid::masterVolume, 0.3f);
+        setParam (p, pid::aenvAmount, 0.0f);
+        setParam (p, pid::atAmount, 254.0f);
+        setParam (p, pid::atAmp, 1.0f);
+        setParam (p, pid::atCurve, atCurve);
+        return peakAfterOnset (renderHeld (p, 2, { 57 }, 1, 1.0f, 64), 0);
+    };
+    const float atLinear = atPeak (3.0f), atHard = atPeak (7.0f);
+    CAPTURE (atLinear, atHard);
+    REQUIRE (atLinear > 0.01f);
+    // Amp Env Amount 0: the level follows the pressure, (64/127)^4 against 64/127.
+    const double pr = 64.0 / 127.0;
+    CHECK (atHard / atLinear == Catch::Approx (std::pow (pr, 4.0) / pr).epsilon (0.05));
 }

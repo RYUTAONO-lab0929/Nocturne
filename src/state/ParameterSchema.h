@@ -115,6 +115,9 @@ inline constexpr const char* unisonMode = "unison_mode";
 inline constexpr const char* keyMode = "key_mode";
 // NOC-STEREO-001 part 2 (#35): global Stereo/Mono (OM p.17), appended
 inline constexpr const char* stereoMono = "stereo_mono";
+// NOC-MOD-EXP-001 part 2 (#29): global velocity (OM p.16) and aftertouch (ADD p.5) curves, appended
+inline constexpr const char* velCurve = "vel_curve";
+inline constexpr const char* atCurve = "at_curve";
 } // namespace pid
 
 namespace state
@@ -148,6 +151,7 @@ inline constexpr const char* kGlideModes[] = { "Fixed Rate", "Fixed Rate Auto", 
 inline constexpr const char* kUnisonModes[] = { "1 Voice", "2 Voices", "3 Voices", "4 Voices", "5 Voices", "6 Voices", "Chord (6 voices for now)" };
 inline constexpr const char* kKeyModes[] = { "Low", "Low Retrig", "High", "High Retrig", "Last", "Last Retrig" };
 inline constexpr const char* kStereoMono[] = { "Stereo", "Mono" };
+inline constexpr const char* kCurves[] = { "Curve 1", "Curve 2", "Curve 3", "Curve 4", "Curve 5", "Curve 6", "Curve 7", "Curve 8" };
 inline constexpr const char* kLfoShapes[] = { "Triangle", "Sawtooth", "Reverse Sawtooth", "Square", "Random" };
 // Effect type names in fx::Type order (manual order, OM p.29-30); slot A uses the first 10.
 inline constexpr const char* kFxTypes[] = { "Off", "BBD Delay", "Digital Delay", "Chorus", "Phaser 1", "Phaser 2",
@@ -251,6 +255,9 @@ inline constexpr ParamSpec kParams[] = {
     { pid::keyMode, "Key Mode", 0, 5, Kind::choice, detail::kKeyModes, NOCTURNE_FIELD (keyMode) },
     // Stereo/Mono is global on the hardware (OM p.17), like Vintage mode; saved with the state here.
     { pid::stereoMono, "Stereo/Mono", 0, 1, Kind::choice, detail::kStereoMono, NOCTURNE_FIELD (stereoMono) },
+    // Velocity and aftertouch curves are global on the hardware (OM p.16, ADD p.5); saved with the state here.
+    { pid::velCurve, "Velocity Curve", 0, 7, Kind::choice, detail::kCurves, NOCTURNE_FIELD (velCurve) },
+    { pid::atCurve, "Aftertouch Curve", 0, 7, Kind::choice, detail::kCurves, NOCTURNE_FIELD (atCurve) },
 };
 #undef NOCTURNE_FIELD
 

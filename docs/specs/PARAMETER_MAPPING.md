@@ -30,6 +30,8 @@ Plug-in parameters use the **Prophet-6 program value ranges** (DOCUMENTED, OM p.
 | glide_mode | glide_mode | 0–3 | 0 | FR, FRA, FT, FTA | modes DOCUMENTED (OM p.49-50); "auto" = glide only while another key is held (a sustained note counts, INFERRED); index order INFERRED |
 | unison_on | unison_on | 0–1 | 0 | toggle | NOC-VOICE-002 |
 | unison_mode | unison_mode | 0–6 | 5 | 0–5 → 1–6 voices, 6 → Chord (plays as 6 voices until chord memory) | index meaning INFERRED (U-MIDI-1, U-UNI-1); NOC-VOICE-002 |
+| vel_curve | vel_curve | 0–7 | 3 | Curve 1–8; y = v^g, g = 2^((k−3)/2) (0.35 … 4), 3 linear | global (OM p.16); applied at note-on; shapes INFERRED (U-VEL-1); NRPN 1041 range 0–3 vs 8 curves open; NOC-MOD-EXP-001 |
+| at_curve | at_curve | 0–7 | 3 | as vel_curve, on channel pressure | global (ADD p.5, OS 1.6.7); before amount x pressure; shapes INFERRED (U-AT-1); NOC-MOD-EXP-001 |
 | stereo_mono | stereo_mono | 0–1 | 0 | 0 Stereo, 1 Mono | global (OM p.17); Mono defeats Pan Spread, the voices centred (bit-exact mono sum); a 5 ms width glide on switching; effects stay stereo (INFERRED, U-OUT-4); NOC-STEREO-001 |
 | key_mode | key_mode | 0–5 | 5 | 0 LO, 1 LOr, 2 Hi, 3 Hir, 4 LAS, 5 LAr | unison only; priority = index / 2 (low, high, last), retrigger = odd index; order INFERRED (U-MIDI-1); NOC-VOICE-004 |
 | pan_spread | pan_spread | 0–127 | 0 | width w = v/127 | notes alternate left/right; far channel × (1 − w), near × 1; 0 = centred mono sum (bit-exact); law and linearity INFERRED (U-OUT-1); NOC-STEREO-001 |

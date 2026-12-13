@@ -32,7 +32,7 @@ Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFER
 | LFO key reset | D (OM p.35) | P1 | DONE_BASELINE | only when no other note is held (sustained notes count, I); off while synced (I) |
 | Mod wheel → LFO depth | D (OM p.58) | P0 | DONE_BASELINE | sum with Initial Amt, clamped (law I) |
 | Poly Mod (2 sources, 5 destinations) | D (OM p.36-37) | P0 | NOT_STARTED | |
-| Aftertouch (bipolar amt, 6 dest) | D (OM p.60-61) | P1 | DONE_BASELINE | channel pressure x amount, 5 ms glide; Freq 1/2 ±1 oct, LPF/HPF ±4 oct, Amp adds to Amp Env Amount (clamped 0–1), LFO Amt adds to the LFO depth (negative = inverted wave); ranges INFERRED (U-AT-1), curves not yet (#29) |
+| Aftertouch (bipolar amt, 6 dest) | D (OM p.60-61) | P1 | DONE_BASELINE | channel pressure x amount, 5 ms glide; Freq 1/2 ±1 oct, LPF/HPF ±4 oct, Amp adds to Amp Env Amount (clamped 0–1), LFO Amt adds to the LFO depth (negative = inverted wave); ranges INFERRED (U-AT-1); curves: see Aftertouch curves below |
 | Pitch bend range 0-12 | D (OM p.59) | P0 | DONE_BASELINE | per-program parameter pbend_range, default 2; a range change applies to a held wheel at the next block; NRPN 0-24 conflict open (#29) |
 | Glide (4 modes, rate, on/off) | D (OM p.49-50) | P1 | DONE_BASELINE | polyphonic: each voice slides from its own last pitch, linear in pitch; FR = seconds per octave, FT = seconds per glide, auto modes only with a key held (sustained notes count); rate 0 = instant, else ~1 ms–5 s exponential (INFERRED, U-GLD-1); Osc 2 glides only with Keyboard on; filter key tracking follows the target note (INFERRED) (#33) |
 | Unison 2-6 voices, detune via Slop | D (OM p.50-53) | P1 | DONE_BASELINE | 1–6 voices on one note (the manual names 2–6; 1 voice is the lowest mode index, INFERRED), each with its own Slop drift; with Pan Spread, even voices left and odd right; last-note priority with retrigger until the key modes (#34); held-key stack of 16; sustain pedal holds the stack; changing the setting releases the notes; priority, retrigger and mode indices INFERRED (U-UNI-1) (#32) |
@@ -53,8 +53,8 @@ Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFER
 | Step sequencer 64 steps, 6 notes/step, rests, ties, transpose | D (OM p.41-46) | P2 | NOT_STARTED | |
 | Arp/seq MIDI note output | D (OM p.44) | P2 | NOT_STARTED | Plugin MIDI out |
 | Global master tune / transpose | D (OM p.13) | P1 | NOT_STARTED | |
-| Velocity curves (8) | D (OM p.16) | P2 | NOT_STARTED | Shapes U |
-| Aftertouch curves (8, OS1.6.7) | D (ADD p.5) | P2 | NOT_STARTED | Shapes U |
+| Velocity curves (8) | D (OM p.16) | P2 | DONE_BASELINE | plug-in parameter `vel_curve` (global, saved with the state); applied once at note-on, so the VCA, the filter velocity and the unison stack all see the curved value. Shapes INFERRED (U-VEL-1): power curves x^g, g = 2^((k-3)/2), Curve 4 linear and the default (#29) |
+| Aftertouch curves (8, OS1.6.7) | D (ADD p.5) | P2 | DONE_BASELINE | plug-in parameter `at_curve` (global); shapes the channel pressure before amount x pressure; a curve change re-shapes a held pressure and glides. Shapes INFERRED (U-AT-1), the same family as the velocity curves (#29) |
 | Alternative tunings (16 built-in) | D (OM p.68-71) | P2 | NOT_STARTED | Tables documented; SysEx import out of scope |
 | Stereo/Mono global | D (OM p.17) | P2 | DONE_BASELINE | plug-in parameter `stereo_mono` (global, saved with the state like Vintage mode); Mono defeats Pan Spread (D, OM p.17): the voices are centred, bit for bit the mono sum; switching glides the width over 5 ms; the distortion and effects stay stereo (INFERRED, U-OUT-4); like Vintage mode and Master Volume it is also written to preset files, so loading a preset sets it (#35) |
 | MIDI CC map (documented numbers) | D (OM p.76) | P1 | NOT_STARTED | |

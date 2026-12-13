@@ -54,7 +54,9 @@ struct SynthParams
         float amount = 0.0f; // -1..1
         bool toFreq1 = false, toFreq2 = false, toLpf = false, toHpf = false, toAmp = false, toLfoAmt = false;
         bool anyVoiceDest() const noexcept { return toFreq1 || toFreq2 || toLpf || toHpf || toAmp; }
+        int curve = 3; // global aftertouch curve 0..7 (ADD p.5); 3 = linear (dsp/modulation/ResponseCurve.h)
     } aftertouch;
+    int velocityCurve = 3; // global velocity curve 0..7 (OM p.16); 3 = linear
     // Glide, NOC-VOICE-003 (OM p.49-50): polyphonic, each voice slides from its
     // own last pitch. Modes: 0 FR fixed rate, 1 FRA fixed rate auto, 2 FT fixed
     // time, 3 FTA fixed time auto ("auto" = only when a key is already held).
