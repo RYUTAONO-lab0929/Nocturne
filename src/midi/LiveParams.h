@@ -9,11 +9,14 @@
 //
 // The host parameter (written later on the message thread, ParamMailbox) stays
 // the stored value. At the start of every block, sync() copies a host value
-// into the mirror when it changed since the last block: the host, the editor,
-// automation or a state restore moved it, and the newest writer wins. A change
-// that is only the message thread catching up with a value MIDI already set
-// (the mailbox still holds a newer one) is skipped, so the mirror never steps
-// back to an older MIDI value.
+// into the mirror when it changed since the last block (the host, the editor,
+// automation or a state restore moved it), unless a received MIDI value for
+// that parameter is still pending. MIDI wins while its value is pending
+// (about one timer period): a host or editor write in that window is skipped
+// here, and the message thread then replaces the host value with the MIDI
+// one, so host and mirror end up equal. This also covers the message thread
+// catching up with an older MIDI value while a newer one is pending: the
+// mirror never steps back. A state restore always wins (requestFullSync).
 //
 // JUCE-free, allocation-free, lock-free. sync() and set() run on the audio
 // thread only; the mirror is atomic so tests and the message thread may read it.

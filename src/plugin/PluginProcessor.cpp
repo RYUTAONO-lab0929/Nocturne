@@ -145,6 +145,8 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 
     // Host, editor and automation changes since the last block reach the
     // values the audio thread plays (received MIDI values are already there).
+    // A host or editor change made while a block runs applies at the next
+    // block's start.
     live.sync ([this] (std::size_t i) { return midiMailbox.isPending (i); });
 
     // Chord Learn (NOC-VOICE-002 part 2): on starts an empty capture, off
@@ -267,6 +269,8 @@ int NocturneProcessor::applyMidiParameterChanges()
     // hosts in Touch / Latch record every MIDI move as automation. Without a
     // gesture the host sees a plain value change. Host automation in Read
     // mode still wins at its next change (LiveParams::sync).
+    // The normalised round trip may leave the host value one ulp from the
+    // live value; sync() then copies it into the mirror (inaudible).
     return midiMailbox.take ([this] (std::size_t i, float v) {
         auto* prm = apvts.getParameter (state::kParams[i].id);
         prm->setValueNotifyingHost (prm->convertTo0to1 (v));

@@ -301,3 +301,51 @@ TEST_CASE ("Plug-in: a state restore wins over received values", "[plugin][midi]
     block (p, {});
     CHECK (p.getLiveValue (pid::osc1Level) == def); // the host value did not change, the sound still returns
 }
+
+TEST_CASE ("Plug-in: a pending MIDI value wins over a host write made before the timer", "[plugin][midi]")
+{
+    JuceSession session;
+    NocturneProcessor p;
+    prepare (p);
+    block (p, { { 1, 69, 30 } }); // no tick: the value is pending
+    auto* prm = p.getState().getParameter (pid::osc1Level);
+    prm->setValueNotifyingHost (prm->convertTo0to1 (90.0f));
+    block (p, {});
+    CHECK (p.getLiveValue (pid::osc1Level) == 30.0f);
+    tick (p); // the timer writes the MIDI value into the host
+    CHECK (value (p, pid::osc1Level) == 30.0f);
+    block (p, {});
+    CHECK (p.getLiveValue (pid::osc1Level) == 30.0f);
+}
+
+TEST_CASE ("Plug-in: effects and pitch-bend range take a mid-block value in the same block", "[plugin][midi]")
+{
+    JuceSession session;
+    NocturneProcessor p;
+    prepare (p);
+    block (p, {});
+    const float before = p.getEffects().getSlot (0).mix;
+    // Effect A mix (NRPN 120) to the top, sent from sample 10 on.
+    juce::AudioBuffer<float> buf (2, 256);
+    buf.clear();
+    juce::MidiBuffer midi;
+    int pos = 10;
+    for (const auto& c : nrpn (120, 127))
+        midi.addEvent (juce::MidiMessage::controllerEvent (c[0], c[1], c[2]), pos++);
+    p.processBlock (buf, midi);
+    const float after = p.getEffects().getSlot (0).mix; // this block's value, no tick
+    CHECK (after != before);
+    block (p, {});
+    CHECK (p.getEffects().getSlot (0).mix == after); // already final, not one block late
+
+    // Pitch wheel held up, then NRPN 31 = 12 in the same block: the bend follows at once.
+    std::vector<Cc> seq = nrpn (31, 12);
+    juce::MidiBuffer wheel;
+    wheel.addEvent (juce::MidiMessage::pitchWheel (1, 16383), 0);
+    int at = 1;
+    for (const auto& c : seq)
+        wheel.addEvent (juce::MidiMessage::controllerEvent (c[0], c[1], c[2]), at++);
+    buf.clear();
+    p.processBlock (buf, wheel);
+    CHECK (p.getEngine().getParams().pitchBendSemis > 11.9f);
+}
