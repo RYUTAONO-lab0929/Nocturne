@@ -275,12 +275,118 @@ TEST_CASE ("Gold knob: double-click resets to the parameter default in one gestu
     CHECK (g.begins == 1);
     CHECK (g.ends == 1);
 
+    // A pixel of jitter on the second press (JUCE 9 order: the double-click comes
+    // after the second mouse-up) neither moves the value nor sends a second gesture.
+    auto& res = paramOf (p, pid::lpfRes); // default 0
+    setNormalised (res, 0.9f);
+    GoldKnob kr (res);
+    GestureCounter gr (res);
+    kr.mouseDown (mouse (kr, { 29.0f, 29.0f }, down));
+    kr.mouseUp (mouse (kr, { 29.0f, 29.0f }));
+    kr.mouseDown (mouse (kr, { 29.0f, 29.0f }, down, 2));
+    kr.mouseDrag (mouse (kr, { 29.0f, 28.0f }, down, 2, true));
+    kr.mouseUp (mouse (kr, { 29.0f, 28.0f }, {}, 2, true));
+    kr.mouseDoubleClick (mouse (kr, { 29.0f, 28.0f }, {}, 2));
+    CHECK (res.getValue() == Approx (0.0f).margin (1e-6));
+    CHECK (gr.begins == 1);
+    CHECK (gr.ends == 1);
+
+    // Should a double-click arrive while the button is still down, the reset is not
+    // undone by movement during the rest of that press.
+    setNormalised (res, 0.9f);
+    gr.reset();
+    kr.mouseDown (mouse (kr, { 29.0f, 29.0f }, down));
+    kr.mouseDoubleClick (mouse (kr, { 29.0f, 29.0f }, down, 2));
+    kr.mouseDrag (mouse (kr, { 29.0f, 28.0f }, down, 2, true));
+    kr.mouseDrag (mouse (kr, { 29.0f, 10.0f }, down, 2, true));
+    kr.mouseUp (mouse (kr, { 29.0f, 10.0f }, {}, 2, true));
+    CHECK (res.getValue() == Approx (0.0f).margin (1e-6));
+    CHECK (gr.begins == 1);
+    CHECK (gr.ends == 1);
+
     // Another parameter whose default is mid-range.
     auto& fine = paramOf (p, pid::osc1Fine); // default 127 of 0..254
     setNormalised (fine, 0.0f);
     GoldKnob kf (fine);
     kf.mouseDoubleClick (mouse (kf, { 29.0f, 29.0f }, {}, 2));
     CHECK (fine.convertFrom0to1 (fine.getValue()) == Approx (127.0f).margin (1e-3));
+}
+
+TEST_CASE ("Gold knob: key, accessibility and wheel edits during a drag stay in its one gesture", "[gui][knob]")
+{
+    JuceSession s;
+    NocturneProcessor p;
+    auto& param = paramOf (p, pid::lpfRes); // 0..255
+    setNormalised (param, 0.5f);
+    GoldKnob k (param);
+    k.setBounds (0, 0, 58, 58);
+    auto handler = k.createAccessibilityHandler();
+    auto* value = handler->getValueInterface();
+    GestureCounter g (param); // fails on a nested begin or an unmatched end
+
+    const auto down = juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier);
+    k.mouseDown (mouse (k, { 29.0f, 100.0f }, down));
+    k.mouseDrag (mouse (k, { 29.0f, 80.0f }, down, 1, true)); // +0.1
+    CHECK (param.getValue() == Approx (0.6f).margin (1e-5));
+
+    k.keyPressed (juce::KeyPress (juce::KeyPress::upKey)); // +0.01, joins the drag's gesture
+    CHECK (param.getValue() == Approx (0.61f).margin (1e-5));
+    value->setValue (0.3);
+    CHECK (param.getValue() == Approx (0.3f).margin (1e-5));
+    value->setValueAsString ("100");
+    CHECK (param.convertFrom0to1 (param.getValue()) == Approx (100.0f).margin (1e-3));
+    const auto beforeWheel = param.getValue();
+    wheel (k, 1.0f); // ignored while the button is down
+    CHECK (param.getValue() == beforeWheel);
+    CHECK (g.begins == 1);
+    CHECK (g.ends == 0);
+
+    // The drag continues from the edited value, not from where it was.
+    k.mouseDrag (mouse (k, { 29.0f, 60.0f }, down, 1, true)); // +0.1
+    CHECK (param.getValue() == Approx (beforeWheel + 0.1f).margin (1e-5));
+    k.mouseUp (mouse (k, { 29.0f, 60.0f }, {}, 1, true));
+    CHECK (g.begins == 1);
+    CHECK (g.ends == 1);
+    CHECK_FALSE (g.open);
+
+    // After the drag the same edits are complete gestures of their own.
+    k.keyPressed (juce::KeyPress (juce::KeyPress::upKey));
+    value->setValue (0.2);
+    wheel (k, 0.5f);
+    CHECK (g.begins == 4);
+    CHECK (g.ends == 4);
+}
+
+TEST_CASE ("Gold knob: typed text that does not parse leaves the value alone", "[gui][knob][text]")
+{
+    JuceSession s;
+    NocturneProcessor p;
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    std::vector<GoldKnob*> knobs;
+    collectKnobs (*editor, knobs);
+    for (auto* k : knobs)
+    {
+        INFO (k->getComponentID());
+        auto& param = k->getParameter();
+        const auto before = param.getValue();
+        GestureCounter g (param);
+        for (const char* junk : { "", "abc", "H2", "kHz" })
+            CHECK_FALSE (k->setFromText (junk));
+        CHECK (param.getValue() == before);
+        CHECK (g.begins == 0);
+        CHECK (g.ends == 0);
+    }
+
+    CHECK_FALSE (parseValueText (ValueUnit::midiNote, "xyz").has_value());
+    CHECK_FALSE (parseValueText (ValueUnit::hertz, "k").has_value());
+    CHECK_FALSE (parseValueText (ValueUnit::bipolarPercent, "H2").has_value());
+    CHECK (parseValueText (ValueUnit::bipolarPercent, "-50 %") == Approx (63.5f));
+    CHECK (parseValueText (ValueUnit::envTime, ".5 s").has_value());
+    CHECK (parseValueText (ValueUnit::glideTime, "Off") == 0.0f);
+    CHECK (parseValueText (ValueUnit::midiNote, "E3") == 52.0f);
+    // The host must get a number: the documented fallbacks.
+    CHECK (textToValue (ValueUnit::midiNote, "xyz") == 60.0f);
+    CHECK (textToValue (ValueUnit::raw, "xyz") == 0.0f);
 }
 
 TEST_CASE ("Gold knob: a drag still open when the knob goes away is ended", "[gui][knob]")

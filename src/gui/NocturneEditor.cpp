@@ -1,5 +1,7 @@
 #include "NocturneEditor.h"
 
+#include "plugin/ParameterText.h"
+
 #include <set>
 #include <string>
 
@@ -75,6 +77,11 @@ void NocturneEditor::addControl (Section& section, juce::AudioProcessorValueTree
         case state::Kind::stepped:
         {
             auto knob = std::make_unique<GoldKnob> (*param, apvts.undoManager);
+            if (dynamic_cast<juce::AudioParameterFloat*> (param) != nullptr) // units and note names
+            {
+                const auto unit = valueUnitFor (paramId);
+                knob->setTextParser ([unit] (const juce::String& t) { return parseValueText (unit, t); });
+            }
             knob->setDescription (juce::String (section.group->getText()) + ": " + caption);
             knob->setHelpText ("Drag up or down (Shift for fine), scroll, or use the arrow keys. "
                                "Double-click resets to the default.");

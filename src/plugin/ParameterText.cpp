@@ -10,13 +10,13 @@ namespace nocturne
 namespace hw = dsp::hw;
 namespace
 {
-/** `v` with `decimals` places, trailing zeros (and a trailing point) removed. */
 /** `v` with exactly `decimals` places (juce::String (double, 0) would print full precision). */
 juce::String fixed (double v, int decimals)
 {
     return decimals <= 0 ? juce::String (juce::roundToInt (v)) : juce::String (v, decimals);
 }
 
+/** `v` with `decimals` places, trailing zeros (and a trailing point) removed. */
 juce::String trimmed (double v, int decimals)
 {
     auto s = fixed (v, decimals);
@@ -153,7 +153,35 @@ juce::String valueToText (ValueUnit unit, float v, bool stepped)
     return stepped ? juce::String (juce::roundToInt (v)) : trimmed (v, 1);
 }
 
+std::optional<float> parseValueText (ValueUnit unit, const juce::String& text)
+{
+    const auto t = text.trim().toLowerCase();
+    if (unit == ValueUnit::glideTime && t.startsWith ("off"))
+        return 0.0f;
+    if (unit == ValueUnit::midiNote)
+    {
+        const auto n = midiNoteFromText (t);
+        if (n < 0)
+            return std::nullopt;
+        return (float) juce::jlimit (0, 127, n);
+    }
+    // A number must come first (optional sign or point): "-12 st", ".5 s", "1.5k".
+    const auto body = t.trimCharactersAtStart ("+-").trimStart();
+    if (! (juce::CharacterFunctions::isDigit (body[0])
+           || (body[0] == '.' && juce::CharacterFunctions::isDigit (body[1]))))
+        return std::nullopt;
+    return textToValueUnchecked (unit, t);
+}
+
 float textToValue (ValueUnit unit, const juce::String& text)
+{
+    if (const auto v = parseValueText (unit, text))
+        return *v;
+    // Host-typed text that does not parse: the default for notes (C4), else the range minimum.
+    return unit == ValueUnit::midiNote ? 60.0f : 0.0f;
+}
+
+float textToValueUnchecked (ValueUnit unit, const juce::String& text)
 {
     const auto t = text.trim().toLowerCase();
     switch (unit)
@@ -172,11 +200,7 @@ float textToValue (ValueUnit unit, const juce::String& text)
         case ValueUnit::semitones: return number (t);
         case ValueUnit::bipolarPercent: return 127.0f + number (t) / 100.0f * 127.0f;
         case ValueUnit::percent: return number (t) / 100.0f;
-        case ValueUnit::midiNote:
-        {
-            const auto n = midiNoteFromText (text);
-            return n < 0 ? 60.0f : (float) juce::jlimit (0, 127, n);
-        }
+        case ValueUnit::midiNote: return (float) juce::jlimit (0, 127, juce::jmax (0, midiNoteFromText (t)));
         case ValueUnit::raw: break;
     }
     return number (t);

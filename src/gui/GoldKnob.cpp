@@ -68,7 +68,7 @@ public:
 
     bool isReadOnly() const override { return ! knob.isEnabled(); }
     double getCurrentValue() const override { return knob.getNormalisedValue(); }
-    void setValue (double v) override { knob.setNormalisedAsCompleteGesture ((float) v); }
+    void setValue (double v) override { knob.applyEdit ((float) v); }
     juce::String getCurrentValueAsString() const override { return knob.getValueText(); }
     void setValueAsString (const juce::String& text) override { knob.setFromText (text); }
     AccessibleValueRange getRange() const override { return { { 0.0, 1.0 }, (double) knob.keyStep (false) }; }
@@ -133,15 +133,37 @@ juce::String GoldKnob::getReadoutText() const { return readout != nullptr ? read
 
 bool GoldKnob::isFine (const juce::ModifierKeys& m) noexcept { return m.isShiftDown() || m.isCommandDown(); }
 
-void GoldKnob::setNormalisedAsCompleteGesture (float normalised)
+void GoldKnob::applyEdit (float normalised)
 {
+    normalised = juce::jlimit (0.0f, 1.0f, normalised);
     wheelResidual = 0.0f;
-    attachment.setValueAsCompleteGesture (param.convertFrom0to1 (juce::jlimit (0.0f, 1.0f, normalised)));
+    if (dragGestureOpen)
+    {
+        // A key or accessibility edit during a drag joins the open gesture (no nested
+        // begin/end), and the drag continues from the new value.
+        dragNormalised = normalised;
+        attachment.setValueAsPartOfGesture (param.convertFrom0to1 (normalised));
+        return;
+    }
+    attachment.setValueAsCompleteGesture (param.convertFrom0to1 (normalised));
 }
 
-void GoldKnob::setFromText (const juce::String& text)
+void GoldKnob::setTextParser (TextParser p) { textParser = std::move (p); }
+
+bool GoldKnob::setFromText (const juce::String& text)
 {
-    setNormalisedAsCompleteGesture (param.getValueForText (text));
+    if (textParser != nullptr)
+    {
+        const auto v = textParser (text);
+        if (! v.has_value() || ! std::isfinite (*v))
+            return false; // text that does not parse leaves the value alone
+        applyEdit (param.convertTo0to1 (*v));
+        return true;
+    }
+    if (text.trim().isEmpty())
+        return false;
+    applyEdit (param.getValueForText (text));
+    return true;
 }
 
 void GoldKnob::parameterChanged (float newValue)
@@ -228,6 +250,9 @@ void GoldKnob::mouseDown (const juce::MouseEvent& e)
     // JUCE gives a knob keyboard focus on click (focusChangedByMouseClick), so the
     // arrow keys work afterwards; the focus ring stays hidden for mouse users.
     mouseIsDown = true;
+    // The second press of a double-click never drags: a pixel of jitter would
+    // otherwise send an extra gesture next to the reset.
+    ignoreRestOfPress = e.getNumberOfClicks() >= 2;
     dragNormalised = getNormalisedValue();
     lastDragY = e.position.y;
     wheelResidual = 0.0f;
@@ -236,7 +261,7 @@ void GoldKnob::mouseDown (const juce::MouseEvent& e)
 
 void GoldKnob::mouseDrag (const juce::MouseEvent& e)
 {
-    if (! isEnabled() || ! mouseIsDown)
+    if (! isEnabled() || ! mouseIsDown || ignoreRestOfPress)
         return;
     const auto dy = e.position.y - lastDragY;
     if (dy == 0.0f)
@@ -259,20 +284,27 @@ void GoldKnob::mouseDrag (const juce::MouseEvent& e)
 void GoldKnob::mouseUp (const juce::MouseEvent&)
 {
     mouseIsDown = false;
+    ignoreRestOfPress = false;
     endDragGesture();
     updateReadout();
 }
 
-void GoldKnob::mouseDoubleClick (const juce::MouseEvent&)
+void GoldKnob::mouseDoubleClick (const juce::MouseEvent& e)
 {
     if (! isEnabled())
         return;
+    // JUCE 9 sends this after the second mouse-up. Should it come while the button
+    // is still down, the reset closes any drag and the rest of that press is ignored.
     endDragGesture();
-    setNormalisedAsCompleteGesture (param.getDefaultValue());
+    applyEdit (param.getDefaultValue());
+    dragNormalised = getNormalisedValue();
+    lastDragY = e.position.y;
+    ignoreRestOfPress = mouseIsDown;
 }
 
 void GoldKnob::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
 {
+    // Ignored while the button is down: the drag owns the value (and any open gesture).
     if (! isEnabled() || mouseIsDown)
         return;
     // Shift turns a vertical wheel into a horizontal one on macOS: use either axis.
@@ -304,17 +336,17 @@ bool GoldKnob::keyPressed (const juce::KeyPress& key)
     const auto current = getNormalisedValue();
 
     if (code == juce::KeyPress::upKey || code == juce::KeyPress::rightKey)
-        setNormalisedAsCompleteGesture (current + keyStep (fine));
+        applyEdit (current + keyStep (fine));
     else if (code == juce::KeyPress::downKey || code == juce::KeyPress::leftKey)
-        setNormalisedAsCompleteGesture (current - keyStep (fine));
+        applyEdit (current - keyStep (fine));
     else if (code == juce::KeyPress::pageUpKey)
-        setNormalisedAsCompleteGesture (current + pageStep());
+        applyEdit (current + pageStep());
     else if (code == juce::KeyPress::pageDownKey)
-        setNormalisedAsCompleteGesture (current - pageStep());
+        applyEdit (current - pageStep());
     else if (code == juce::KeyPress::homeKey)
-        setNormalisedAsCompleteGesture (0.0f);
+        applyEdit (0.0f);
     else if (code == juce::KeyPress::endKey)
-        setNormalisedAsCompleteGesture (1.0f);
+        applyEdit (1.0f);
     else
         return false;
     return true;

@@ -8,6 +8,7 @@
 // physical unit show their hardware value.
 #pragma once
 
+#include <optional>
 #include <string_view>
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -36,8 +37,16 @@ int midiNoteFromText (const juce::String&);
 ValueUnit valueUnitFor (std::string_view paramId) noexcept;
 
 juce::String valueToText (ValueUnit, float value, bool stepped);
-/** Inverse of valueToText (units optional: "1.5k", "1500 Hz", "20 ms", "2 s", "-25%"). Not clamped. */
+/** Inverse of valueToText (units optional: "1.5k", "1500 Hz", "20 ms", "2 s", "-25%", "E3").
+    Not clamped. nullopt if the text does not parse: it must start with a number
+    (optional sign), or be a note name / note number for notes, or "Off" for glide. */
+std::optional<float> parseValueText (ValueUnit, const juce::String& text);
+/** parseValueText for the host (it must return a number): text that does not parse
+    gives the range minimum, or C4 (60, the default) for note parameters. The gold
+    knobs use parseValueText instead and ignore such text. */
 float textToValue (ValueUnit, const juce::String& text);
+/** The conversion itself, without the parse check. */
+float textToValueUnchecked (ValueUnit, const juce::String& text);
 
 /** Attributes with the string/value functions for parameter `paramId`. */
 juce::AudioParameterFloatAttributes floatTextAttributes (std::string_view paramId, bool stepped);
