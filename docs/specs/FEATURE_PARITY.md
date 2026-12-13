@@ -6,19 +6,19 @@ Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFER
 
 | Feature | Evidence | Priority | Impl. status | Notes |
 |---|---|---|---|---|
-| 6-voice polyphony, voice allocation | D (OM p.1) | P0 | NOT_STARTED | Allocation/steal policy U. Click-free steal: a sounding voice taken by a different note fades out over 3 ms first (steal transient under −60 dB, #34, VCA.md) |
+| 6-voice polyphony, voice allocation | D (OM p.1) | P0 | DONE_BASELINE | Same note, then free, then the released voice that started earliest, then the held one that started earliest (`SynthEngine::pickVoice`, INFERRED); test "Engine plays 6 voices and steals the oldest for a 7th" (tests/unit/test_dsp_core.cpp). Allocation/steal policy U. Click-free steal: a sounding voice taken by a different note fades out over 3 ms first (steal transient under −60 dB, #34, VCA.md) |
 | Osc 1 & 2 continuous shape tri→saw→pulse | D (OM p.17-18) | P0 | DONE_BASELINE | Morph curve U; model: skewed triangle → saw → in-phase pulse (I, docs/architecture/OSC_MORPH.md) |
-| Pulse width (bidirectional from square) | D (OM p.18) | P0 | NOT_STARTED | Moving-edge PolyBLEP for LFO/audio-rate PWM (NOC-DSP-OSC-006); aliasing vs oversampling in docs/validation/OSC_ALIASING.md |
-| Osc coarse freq (semitones, 0-60) | D (OM p.18, p.79) | P0 | NOT_STARTED | |
-| Osc 2 fine ±50 cents | D (OM p.18) | P0 | NOT_STARTED | |
-| Hard sync Osc1→Osc2 | D (OM p.19) | P0 | NOT_STARTED | |
-| Osc 2 Low Freq mode | D (OM p.19) | P1 | NOT_STARTED | Rate range U |
-| Osc 2 Keyboard on/off | D (OM p.19) | P1 | NOT_STARTED | |
-| Sub octave (triangle, -1 oct Osc1) | D (OM p.21) | P0 | NOT_STARTED | |
-| White noise | D (OM p.21) | P0 | NOT_STARTED | |
+| Pulse width (bidirectional from square) | D (OM p.18) | P0 | DONE_BASELINE | Duty 5–95 %, centre square, linear (INFERRED, U-OSC-2; PARAMETER_MAPPING.md); tests in tests/unit/test_osc_alias.cpp and the regression "waveforms" check (tests/regression/README.md); Moving-edge PolyBLEP for LFO/audio-rate PWM (NOC-DSP-OSC-006); aliasing vs oversampling in docs/validation/OSC_ALIASING.md |
+| Osc coarse freq (semitones, 0-60) | D (OM p.18, p.79) | P0 | DONE_BASELINE | 24 = played note (INFERRED, U-OSC-3); `hw::freqSemitones`, tests/unit/test_hardware_mapping.cpp and the regression "pitch offsets" check (tests/regression/README.md) |
+| Osc 2 fine ±50 cents | D (OM p.18) | P0 | DONE_BASELINE | Centre 127 and linear law INFERRED; `hw::fineCents`, regression "pitch offsets" check. Nocturne also has an Osc 1 fine (extension, `osc1_fine`) |
+| Hard sync (Osc 1 slaved to Osc 2) | D (OM p.19) | P0 | DONE_BASELINE | Band-limited reset (two-sided PolyBLEP, NOC-DSP-OSC-002, #15); tests "Hard sync: slave output is periodic at the master frequency" and "Hard sync is band-limited …" (tests/unit/test_dsp_core.cpp) |
+| Osc 2 Low Freq mode | D (OM p.19) | P1 | DONE_BASELINE | ×1/128 (7 octaves down, INFERRED; rate range U, U-OSC-4); test "Osc 2 Low Freq drops Osc 2 to sub-audio rates …" (tests/unit/test_dsp_core.cpp, #17) |
+| Osc 2 Keyboard on/off | D (OM p.19) | P1 | DONE_BASELINE | Off = fixed C4 base plus pitch bend (INFERRED); test "Osc 2 Keyboard off holds Osc 2 at its base pitch for every note" (tests/unit/test_dsp_core.cpp, #17) |
+| Sub octave (triangle, -1 oct Osc1) | D (OM p.21) | P0 | DONE_BASELINE | Divided from Osc 1's phase (INFERRED, U-OSC-5); tests "Sub oscillator is a triangle one octave below Osc 1" and the sync/Poly Mod sub tests (tests/unit/test_dsp_core.cpp, #16) |
+| White noise | D (OM p.21) | P0 | DONE_BASELINE | Seeded per-voice PRNG (`dsp::Random`); test "Quality: noise is drawn once per sample and held over the steps" (tests/unit/test_quality_modes.cpp) and the regression "silence, DC" and determinism checks |
 | Mixer (4 levels), overdrivable | D (OM p.21) | P0 | DONE_BASELINE | Summing stage: linear below a knee, smooth asymmetric bend to unequal rails, run in the LPF's 2x path (NOC-DSP-MIX-001, docs/architecture/MIXER_MODEL.md); curve INFERRED, U-FLT-3 open; per-voice mixer spread not done |
 | 4-pole resonant LPF, self-oscillating | D (OM p.22) | P0 | DONE_BASELINE | Generic OTA 4-pole cascade, Newton-solved at 2x (NOC-DSP-LPF-002, docs/architecture/LPF_MODELS.md); topology and levels INFERRED, not calibrated (NOC-CAL-*) |
-| 2-pole resonant HPF | D (OM p.22) | P0 | NOT_STARTED | Self-osc U |
+| 2-pole resonant HPF | D (OM p.22) | P0 | DONE_BASELINE | TPT state-variable, damping 2 − 1.9 × res (Q 0.5–10, no self-oscillation in this model; hardware self-osc U, U-FLT-4); tests "High-pass removes low frequencies" (tests/unit/test_dsp_core.cpp) and the regression "HPF response" check (#13) |
 | Filter order | U | P0 | DONE_BASELINE | Both series orders, internal switch, default H1 HPF→LPF (INFERRED; docs/architecture/FILTER_ORDER.md, #23); hardware order UNVERIFIED (U-FLT-5) |
 | Bipolar filter env amount per filter | D (OM p.23) | P0 | DONE_BASELINE | LPF (#7) and HPF (#20) each have their own bipolar amount on the shared filter envelope, ±kEnvOctaves (range INFERRED, docs/architecture/VCA.md) |
 | Filter velocity on/off per filter | D (OM p.23) | P0 | DONE_BASELINE | LPF and HPF Velocity scale their own filter's env amount by velocity (curve INFERRED, docs/architecture/VCA.md); the HPF also has its own bipolar env amount and key amount (#20) |
@@ -31,15 +31,15 @@ Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFER
 | LFO sync to clock | D (OM p.35) | P1 | DONE_BASELINE | Phase locked to host PPQ (120 BPM internal clock without host); 19 divisions INFERRED (MODULATION_MODEL.md §1.1); no key reset while synced (I) |
 | LFO key reset | D (OM p.35) | P1 | DONE_BASELINE | only when no other note is held (sustained notes count, I); off while synced (I) |
 | Mod wheel → LFO depth | D (OM p.58) | P0 | DONE_BASELINE | sum with Initial Amt, clamped (law I) |
-| Poly Mod (2 sources, 5 destinations) | D (OM p.36-37) | P0 | NOT_STARTED | |
+| Poly Mod (2 sources, 5 destinations) | D (OM p.36-37) | P0 | DONE_BASELINE | Per voice, audio rate; depths INFERRED (Freq 1 ±4 oct, Shape 1 ±1, PW 1 ±0.45, filters ±7 oct; U-PM-1); the "Poly Mod …" tests in tests/unit/test_dsp_core.cpp (#28) |
 | Aftertouch (bipolar amt, 6 dest) | D (OM p.60-61) | P1 | DONE_BASELINE | channel pressure x amount, 5 ms glide; Freq 1/2 ±1 oct, LPF/HPF ±4 oct, Amp adds to Amp Env Amount (clamped 0–1), LFO Amt adds to the LFO depth (negative = inverted wave); ranges INFERRED (U-AT-1); curves: see Aftertouch curves below; prepare and All Sound Off zero the pressure (effects snap, voices silent), CC 121 Reset All Controllers (received, OM p.74) zeroes pressure and mod wheel with the 5 ms glide, centres the pitch bend and releases the sustain pedal (what CC 121 resets INFERRED after MIDI RP-015, hardware behaviour unknown, #173) |
 | Pitch bend range 0-12 | D (OM p.59) | P0 | DONE_BASELINE | per-program parameter pbend_range, default 2; a range change applies to a held wheel at the next block; NRPN 31 printed 0-24: values above 12 clamp to 12 on receive (REFERENCES #3; issue #8) |
 | Glide (4 modes, rate, on/off) | D (OM p.49-50) | P1 | DONE_BASELINE | polyphonic: each voice slides from its own last pitch, linear in pitch; FR = seconds per octave, FT = seconds per glide, auto modes only with a key held (sustained notes count); rate 0 = instant, else ~1 ms–5 s exponential (INFERRED, U-GLD-1); Osc 2 glides only with Keyboard on; filter key tracking follows the target note (INFERRED) (#33) |
 | Unison 2-6 voices, detune via Slop | D (OM p.50-53) | P1 | DONE_BASELINE | 1–6 voices on one note (the manual names 2–6; 1 voice is the lowest mode index, INFERRED), each with its own Slop drift; with Pan Spread, even voices left and odd right; last-note priority with retrigger until the key modes (#34); held-key stack of 16; sustain pedal holds the stack; changing the setting releases the notes; priority, retrigger and mode indices INFERRED (U-UNI-1) (#32) |
 | Unison chord memory (≤6 notes, saved) | D (OM p.51-52) | P2 | DONE_BASELINE | Chord mode (unison_mode 6): each key plays the stored chord, one voice per note, its lowest note on the key; key modes, retrigger/legato, glide and pedal as for a stack; no chord stored = 6 voices (old sound); notes past 0-127 fold by octaves. Stored as appended parameters unison_chord_size + unison_chord_note1..6 (MIDI notes, capture order), saved in the session and preset files. Capture: the Chord Learn switch (on = collect the first six different keys pressed, off = store them; audio thread collects, message thread writes the parameters). Reference note, capture rules and the rest INFERRED (U-UNI-2, U-UNI-3) (#32) |
 | Key assign modes (6) | D (OM p.52, p.59) | P1 | DONE_BASELINE | Unison only. Low / high / last note priority over the held keys; the r modes restart the envelopes when the sounding note changes, the others change pitch only (legato); the first key after all are up always starts the envelopes; a key that does not change the sounding note does nothing. Index order and the no-change rule INFERRED (U-MIDI-1, U-UNI-1) (#34) |
-| Slop (osc drift) | D (OM p.20) | P0 | NOT_STARTED | Model M1/M2 (I) |
-| Vintage mode (per-voice variation) | D (ADD p.5) | P1 | NOT_STARTED | Model M3/M4 (I) |
+| Slop (osc drift) | D (OM p.20) | P0 | DONE_BASELINE | Model M1: per-oscillator OU drift, RMS 25 cents × slop², 1 s correlation (INFERRED, U-SLOP-1; src/dsp/vintage/SlopDrift.h); the "Slop …" tests in tests/unit/test_dsp_core.cpp and the regression "Slop law" check (#30) |
+| Vintage mode (per-voice variation) | D (ADD p.5) | P1 | DONE_BASELINE | Model M3: static per-voice deviates for pitch, cutoff, envelope times and VCA gain, scaled by Slop (INFERRED, U-VINT-1; src/dsp/vintage/VintageSpread.h); the "Vintage …" tests in tests/unit/test_dsp_core.cpp (#31) |
 | Pan spread per voice | D (OM p.59) | P1 | DONE_BASELINE | notes alternate left/right (each note that starts an idle voice takes the next side; a sounding voice keeps its side); balance law (near side unity, far side 1 − spread), so a channel's worst-case peak is no higher than the mono sum's; linear knob, 5 ms glide; 0 or a one-channel output keeps the mono sum bit-exact; law, width and side order INFERRED (U-OUT-1) (#35) |
 | Program volume | D (OM p.47) | P0 | NOT_STARTED | |
 | Stereo analog distortion | D (OM p.48) | P1 | DONE_BASELINE | Baseline design in `docs/architecture/DISTORTION.md`: tanh curve at 4x with ADAA, bit-exact at 0. Curve, drive range and tone INFERRED (U-DIST-1) |
@@ -62,7 +62,7 @@ Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFER
 | CC74 brightness, CC64 sustain, CC7 volume | D (OM p.74) | P1 | NOT_STARTED | |
 | MPE (ch 2-7, per-voice PB, Y→LPF/PW) | D (ADD p.2-4) | P2 | NOT_STARTED | Z routing U |
 | Program storage / presets (original content only) | D (OM p.2) | P1 | NOT_STARTED | Do not copy factory presets |
-| Basic/init preset | D (OM p.5) | P0 | NOT_STARTED | Original Nocturne init patch |
+| Basic/init preset | D (OM p.5) | P0 | DONE_BASELINE | Original Nocturne init patch = the parameter defaults (`hw::HardwareValues`: Osc 1 saw at 102, open LPF, amp sustain full; PARAMETER_MAPPING.md); tests "Headroom: the default patch leaves room for chords" (tests/unit/test_headroom.cpp) and the schema defaults in tests/unit/test_state_format.cpp. No named preset file yet (#55, #60) |
 | Live panel mode / compare | D (OM p.4-5) | P2 | NOT_STARTED | Plugin A/B compare equivalent |
 
 ## Out of scope (hardware-specific)
