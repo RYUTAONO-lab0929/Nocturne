@@ -5,6 +5,9 @@ analysis of WAV files and Nocturne renders (e.g. `nocturne_render`'s 32-bit
 float stereo output). It sits next to the C++ analysis tools in
 `tools/analysis/*.cpp` (aliasing, mixer THD, LPF comparison), which measure
 the DSP models directly; this package works on audio files.
+The ctest audio regression suite (NOC-QA-002) uses small C++ ports of some of
+these definitions; its expectations and tolerances are in
+[tests/regression/README.md](../../tests/regression/README.md).
 
 **Evidence.** Everything it produces describes synthetic signals or renders of
 the Nocturne model. Reports carry an `evidence` block with `source`

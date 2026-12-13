@@ -122,6 +122,16 @@ if(NOCTURNE_BUILD_TESTS)
     include(${CMAKE_CURRENT_SOURCE_DIR}/external/Catch2/extras/Catch.cmake)
     catch_discover_tests(nocturne_unit_tests)
 
+    # Audio regression tests (NOC-QA-002): seeded, feature-based, non-circular
+    # (tests/regression/README.md). Engine-only, so every preset runs them.
+    add_executable(nocturne_regression_tests tests/regression/test_audio_regression.cpp)
+    target_link_libraries(nocturne_regression_tests PRIVATE nocturne_dsp Catch2::Catch2WithMain)
+    if(NOCTURNE_SANITIZERS)
+        target_compile_options(nocturne_regression_tests PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -O1)  # -O1: the DFT-heavy feature extraction runs ~30 s unoptimised
+        target_link_options(nocturne_regression_tests PRIVATE -fsanitize=address,undefined)
+    endif()
+    catch_discover_tests(nocturne_regression_tests TEST_PREFIX "regression: ")
+
     # CPU guard (NOC-PERF-001): enforced only in optimised builds without
     # sanitizers; elsewhere it exits 77 and ctest reports it as skipped.
     add_executable(nocturne_cpu_guard tests/performance/test_cpu_guard.cpp)
