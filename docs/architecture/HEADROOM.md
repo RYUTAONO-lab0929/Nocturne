@@ -19,7 +19,7 @@ Engine output before this change (Master Volume 1, no bus gain):
 
 ## Part 1: a voice-bus gain
 
-`SynthEngine::kVoiceBusGain` is −11 dB (0.2818). It scales the six-voice sum before Master Volume.
+`SynthEngine::kVoiceBusGain` is −11 dB (0.2818). It scales the six-voice sum. In the plug-in, Master Volume comes later, after the distortion and effects (#150).
 
 **Why this value.** It is a nominal gain-staging choice (INFERRED, not calibrated: NOC-CAL-*, U-OUT-2 in `docs/research/UNKNOWN_PARAMETERS.md`).
 
@@ -64,7 +64,7 @@ The last two rows record a known problem; they are not acceptance criteria. A fi
 
 ## Part 2: the output stage (NOC-DSP-VCA-001, #20)
 
-`dsp::OutputStage` (`src/dsp/output/OutputStage.h`) is the plug-in's last block, after Master Volume and the effects, on each channel.
+`dsp::OutputStage` (`src/dsp/output/OutputStage.h`) is the plug-in's last block, after the effects and Master Volume, on each channel.
 
 - **At or below the knee (−1 dBFS, 0.891)** the output is the input, bit for bit. Every patch that stays under it is unchanged by this stage, for example the init patch: 0.37 for a 6-note chord at Master 1, 0.087 for one note.
 - **Above the knee** it rounds peaks off (narrowly, see below): `y = knee + w·tanh((|x| − knee)/w)` with `w = 1 − knee`. The slope is 1 at the knee (no corner), the curve is monotonic and odd, and it approaches full scale without reaching it. 0 dBFS in gives 0.974 out; anything louder stays below 1.0, also infinity. NaN becomes 0.
@@ -74,7 +74,8 @@ The last two rows record a known problem; they are not acceptance criteria. A fi
 
 **Why this design** (INFERRED, U-OUT-2; nothing here is a hardware measurement):
 - **What it is for.** It bounds the plug-in's *sample* peaks, like an analog output amplifier that passes its signal unchanged until it runs into its supply rails and then flattens the peaks. That protects the Standalone app's audio output (no host mixer behind it) and keeps the plug-in's own bus inside full scale. It is not a true-peak limiter: flat tops at 0.99999994 can still give inter-sample peaks above 0 dBTP.
-- **The user stays in control.** Master Volume comes before the stage, so lowering it always keeps a patch under the knee, bit-exact.
+- **The user stays in control.** Master Volume comes right before the stage, so lowering it always keeps a patch under the knee, bit-exact.
+
 - **Not "no stage" (float output, the DAW copes).** Many soft synths do that, and in a DAW the float mix would survive. But the Standalone app has no float mixer after it, and a patch at +14 dBFS would also be +14 dBFS in every user's bounce. The analog instrument has an output that clips; float output past 0 dBFS has no analog counterpart.
 - **Not a blanket tanh:** a tanh on every sample would colour every patch, also quiet ones, and change their level.
 - **Not a gain-riding limiter:** it would pump whole chords, need lookahead (more latency on top of the LPF's 47 samples), and is not how an analog output behaves.
@@ -96,6 +97,27 @@ The last two rows record a known problem; they are not acceptance criteria. A fi
 - Mutants that remove the stage, apply it to the left channel only, apply it on stereo buses only, move it before the effects, move the knee to 0.5, or replace the curve with a hard clip each fail.
 
 `tests/unit/test_headroom.cpp` still measures the engine output before this stage. Its characterisation rows above full scale stay, because they describe what the stage receives.
+
+## Master Volume at the outputs (NOC-DSP-VOL-001, #150)
+
+Order in the plug-in: voices → bus gain → distortion → effects → **Master Volume** → output stage. Master Volume at the L/R outputs is DOCUMENTED (OM p.15); its exact place relative to the output stage, and the stage itself, are INFERRED (U-OUT-2).
+
+- **Before or after the output stage?** Before it. The stage's knee then stays a fixed level at the outputs. Turning Master Volume down always brings a patch below the knee, where the stage is the identity. After the stage, a loud patch would stay rounded off at any volume.
+- **Headroom effect.** The distortion and the effects now always see the voices at full Master Volume. With the voice bus gain, the reference chord reaches about full scale into them; effect feedback can still exceed it, but the effects are float and the output stage catches what reaches the outputs. Lowering Master Volume no longer lowers the level into the effects or the distortion's drive.
+- **Sound change for saved projects (intended).** Before #150 the distortion and the effects saw the bus × Master Volume; now they see the bus alone. At the default Master 0.7 that is 3.1 dB more drive into them (1 / 0.7). Patches therefore render differently when:
+  - the distortion is above 0 at any Master Volume below 1 (more harmonics);
+  - a nonlinear effect is on: the BBD delay saturates (`BbdDelay.h`);
+  - any effect is on, to a smaller degree: v · effect(x) and effect(v · x) round differently in float (a few ulp when v is not a power of two), and the delays' flush threshold (`flushTiny`, 1e-15) now acts on the full-level signal;
+  - Master Volume moves while a delay or reverb tail rings: the tail now follows the knob at once (an output level), where it used to keep the level it was captured at.
+- **What does not change (bit for bit).** With distortion 0 and the effects off, the output is as before when Master Volume is constant within a block. With linear effects on it matches only up to float rounding (see above). The volume is applied as (sum × bus gain) × volume with the same 20 ms smoother, in the engine or at the outputs. Small exceptions:
+  - **First prepare with a restored Master other than 0.7.** The old build glided from 0.7 to the restored value over the first 20 ms; the new one starts at it.
+  - **Very quiet tails.** The engine's `sanitize` (flush below 1e-20) now runs before the volume, so a sample between 1e-20 and 1e-20 / volume is kept, where it was flushed to 0. This is far below audibility and is not a denormal.
+  - **A Master Volume change inside a block** (host automation read at a later MIDI event) starts its glide at the block start rather than at that event.
+  - **Engine-only stereo with Pan Spread.** The engine now rounds as (x × bus) × volume there too, so this output can differ from the previous build by 1 ulp.
+- **Tests:**
+  - `tests/unit/test_master_volume.cpp`: the engine with its volume off, plus `MasterVolume`, equals the engine with its volume on, bit for bit, on the mono and Pan Spread paths, with knob moves;
+  - `test_plugin_output.cpp`: with the distortion at full, half the volume gives exactly half the output, so the distortion's harmonic content does not change; the same through a saturating test effect;
+  - `test_plugin_fx.cpp`: the distortion reference model, bit for bit, in the new order.
 
 ## Pan Spread (NOC-STEREO-001, #35)
 

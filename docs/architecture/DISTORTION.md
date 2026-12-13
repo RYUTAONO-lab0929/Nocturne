@@ -12,11 +12,11 @@ Code: `src/dsp/effects/Distortion.h`. Tests: `tests/unit/test_distortion.cpp`
 
 ## 1. Where it sits
 
-In Nocturne today: voices → sum × **Master Volume** → **distortion** → effects → output stage.
+In Nocturne: voices → sum → **distortion** → effects → **Master Volume** → output stage.
 
 - **Effects order.** Distortion → effects is a hypothesis (U-OUT-3, `SIGNAL_FLOW.md`).
 - **Program Volume** [D OM p.47] is not implemented yet (FEATURE_PARITY: NOT_STARTED). Where it sits relative to the distortion is unknown [U] (`SIGNAL_FLOW.md`).
-- **Master Volume does not belong here.** The engine applies the global Master Volume knob while summing the voices, so today it sits before the distortion and also sets how hard it is driven. `SIGNAL_FLOW.md` places Master Volume at the L/R outputs [D OM p.15], after everything, where it should change only the level. This is a known deviation, tracked in #150; moving Master Volume to the output is outside this change.
+- **Master Volume** sits at the L/R outputs [D OM p.15], after the effects (`dsp::MasterVolume`, NOC-DSP-VOL-001, #150). It changes only the level, not how hard the distortion is driven. Until #150 the engine applied it while summing the voices, before the distortion.
 
 ## 2. The curve
 

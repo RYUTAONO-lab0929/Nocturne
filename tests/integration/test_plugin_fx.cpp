@@ -6,6 +6,7 @@
 #include <cstring>
 #include <vector>
 
+#include "dsp/output/MasterVolume.h"
 #include "dsp/output/OutputStage.h"
 #include "dsp/params/HardwareMapping.h"
 #include "plugin/PluginProcessor.h"
@@ -195,8 +196,10 @@ TEST_CASE ("Effects Off: processor output is bit-identical to the voices rendere
 TEST_CASE ("Distortion: the voices go through fx::Distortion before the effects", "[plugin][fx][dist]")
 {
     // NOC-DSP-DIST-001: distortion 127 -> the summed voices processed by
-    // fx::Distortion at amount 1, then the output stage; bit for bit against the
-    // engine and a standalone Distortion. Default 0 is covered by the test above.
+    // fx::Distortion at amount 1, then Master Volume (at the outputs, #150),
+    // then the output stage; bit for bit against the engine (its own volume
+    // stage off), a standalone Distortion and a standalone MasterVolume.
+    // Default 0 is covered by the test above.
     juce::ScopedJuceInitialiser_GUI init;
     for (int channels : { 2, 1 })
     {
@@ -213,6 +216,7 @@ TEST_CASE ("Distortion: the voices go through fx::Distortion before the effects"
         const auto params = dsp::hw::toSynthParams (state::toHardwareValues (values));
         dsp::SynthEngine e;
         e.prepare (48000.0, 256);
+        e.setApplyMasterVolume (false);
         e.setParams (params);
         std::vector<float> l (256, 0.0f), r (256, 0.0f);
         float* rp = channels > 1 ? r.data() : l.data();
@@ -228,6 +232,9 @@ TEST_CASE ("Distortion: the voices go through fx::Distortion before the effects"
         d.setAmount (1.0);
         d.prepare (48000.0);
         d.process (l.data(), rp, 256);
+        dsp::MasterVolume vol;
+        vol.prepare (48000.0, params.masterVolume);
+        vol.process (l.data(), rp, 256);
         dsp::OutputStage::process (l.data(), 256);
         if (channels > 1)
             dsp::OutputStage::process (r.data(), 256);

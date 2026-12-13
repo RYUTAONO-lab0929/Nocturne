@@ -86,7 +86,7 @@ Evidence tags per `docs/research/REFERENCES.md`. `[D]` = DOCUMENTED, `[I]` = INF
  +--------------------------------------------------+
         v
  +--------------------------------------------------+
- | STEREO ANALOG DISTORTION, amount [D p.48]         |  Nocturne: fx::Distortion; Master Volume still applied before it (#150)
+ | STEREO ANALOG DISTORTION, amount [D p.48]         |  Nocturne: fx::Distortion
  +--------------------------------------------------+
         |  order DISTORTION -> FX : hypothesis [U]  (test U-OUT-3)
         v
@@ -101,6 +101,7 @@ Evidence tags per `docs/research/REFERENCES.md`. `[D]` = DOCUMENTED, `[I]` = INF
  +---------------------------------------------------------+---------+
         v
  Master Volume (global, not programmable) [D p.15] --> L/R out, headphones [D p.12]
+   (Nocturne: dsp::MasterVolume after the effects, then dsp::OutputStage; #150)
  Global Stereo/Mono [D p.17]
 ```
 
