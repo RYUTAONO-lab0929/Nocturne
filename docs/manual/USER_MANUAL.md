@@ -896,6 +896,11 @@ NRPNs land on the wrong control in a VST3 host, see the VST3 note under [MIDI](#
 **A control jumps back after I move it.** A MIDI controller or a MIDI clip is sending
 its CC or NRPN, or host automation is playing; the newest change wins.
 
+**Something misbehaves in Ableton Live.** Compare with the
+[Ableton Live checklist](../validation/ABLETON.md): it lists what to expect for loading,
+automation, MIDI CCs, tempo sync, freeze and export, sample rates and latency, and how to
+report a failure.
+
 **Osc Quality seems not to change a held note.** A quality change
 reaches each voice the next time it starts from silence.
 
