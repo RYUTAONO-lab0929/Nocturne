@@ -92,5 +92,13 @@ No tagged release exists, so ranges under version hint 1 may still change (CLAUD
 
 `hw::toSeqSettings` takes Clock Value from `toArpSettings` (shared, OM p.46) and Unison from `unison_on`. The sequence length and steps (NRPN 169, 256-1023) are sequence data saved with the program, not parameters; Seq Mode / Play Mode (170 / 171) are not implemented (U-SEQ-5). Behaviour: [SEQUENCER.md](SEQUENCER.md).
 
+## State data (not parameters)
+
+Some matrix rows are program data stored in the plug-in state outside the APVTS parameters, so they have no plug-in parameter ID. Each is listed here with the state element and the key of its data that carries it; `tools/analysis/tests/test_parameter_matrix.py` keeps the same list, checks that the processor writes and reads the element and that the key is defined in the element's format, and exempts only these rows from being a plug-in ID (a listed row may not be NOT_STARTED, a plug-in ID or an alias):
+
+- `seq_length`⇒`SEQUENCE.seq_length` — the sequence length ([SEQUENCER.md](SEQUENCER.md), `src/state/SequenceFormat.h`)
+- `seq_step_notes`⇒`SEQUENCE.seq_step` — the step notes
+- `seq_step_vel`⇒`SEQUENCE.seq_step` — the step velocities
+
 ## Not yet mapped
 BPM / tap tempo, program volume, master tune / transpose, alternative tunings, MPE and pedal parameters — added with their features.
