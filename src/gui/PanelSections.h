@@ -1,7 +1,7 @@
 // Which parameter appears in which panel section, and its short caption
 // (NOC-GUI-001). Section order follows the approved concept (Poly Mod, Osc,
 // Mixer, Filter / LFO, envelopes, HP filter) plus the added Nocturne sections
-// (Aftertouch, Glide, Voice, Chord, Vintage, Effects, Globals, Master). The exact
+// (Aftertouch, Glide, Voice, Chord, Arpeggiator, Vintage, Effects, Globals, Master). The exact
 // concept geometry is NOC-GUI-005 (#54); this table only decides grouping.
 // Each parameter ID may appear at most once. A parameter appended to the schema
 // but not yet listed here still gets a control: the editor puts it in a
@@ -109,6 +109,14 @@ inline const std::vector<PanelSection> kPanelSections = {
         { pid::chordNote4, "Note 4" },
         { pid::chordNote5, "Note 5" },
         { pid::chordNote6, "Note 6" } } },
+    // Arpeggiator and Hold (#48). Minimal section; the concept geometry (with
+    // the clock and sequencer) is NOC-GUI-005 (#54).
+    { "Arpeggiator",
+      { { pid::arpOn, "On" },
+        { pid::arpMode, "Mode" },
+        { pid::arpOctaves, "Octaves" },
+        { pid::clockValue, "Value" },
+        { pid::hold, "Hold" } } },
     { "Vintage", { { pid::slop, "Slop" }, { pid::vintageMode, "Vintage" } } },
     { "Effects",
       { { pid::distortion, "Distortion" },

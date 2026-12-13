@@ -59,8 +59,8 @@ using E = Evidence;
 // CC numbers with no row here are not parameters in Nocturne (yet): 0/32 bank
 // select and program change (no program banks), 3 BPM (the host clock rules,
 // docs/specs/CLOCK.md), 4 foot controller, 7/39 MIDI volume and 74 brightness
-// (performance controllers, not parameters; follow-up), 58-62 arpeggiator (not
-// implemented), 122 local control and 124-127 mode messages (no meaning in a
+// (performance controllers, not parameters; follow-up), 61 (no documented
+// assignment), 122 local control and 124-127 mode messages (no meaning in a
 // plug-in). 1, 64, 120, 121 and 123 are handled by the processor itself;
 // 6, 38, 96-101 drive the NRPN parser.
 inline constexpr CcMapping kCcMap[] = {
@@ -79,6 +79,10 @@ inline constexpr CcMapping kCcMap[] = {
     { 52, pid::fenvS, E::documented },
     { 53, pid::fenvR, E::documented },
     { 54, pid::hpfEnvAmt, E::inferred },    // 0-254 rescaled
+    { 58, pid::arpOn, E::inferred },        // on/off (#48)
+    { 59, pid::arpMode, E::inferred },      // 0-4 in 5 bins; mode order INFERRED (OM p.41)
+    { 60, pid::arpOctaves, E::inferred },   // 0-2 in 3 bins (1-3 octaves)
+    { 62, pid::clockValue, E::inferred },   // 0-9 in 10 bins; value order INFERRED (OM p.40)
     { 65, pid::glideOn, E::inferred },      // on/off
     { 67, pid::osc1Freq, E::inferred },     // 0-60 in 61 bins
     { 69, pid::osc1Level, E::documented },
@@ -100,7 +104,8 @@ inline constexpr CcMapping kCcMap[] = {
 };
 
 // NRPNs with no row are ignored on receive: 62 program volume (no parameter
-// yet), 160-171 arpeggiator / sequencer, 236-1023 name and sequence steps
+// yet), 167 BPM (the host tempo rules, docs/specs/CLOCK.md), 168-171
+// sequencer, 236-1023 name and sequence steps
 // (not implemented), 1024-1040 and 1044 globals that select hardware ports,
 // pot behaviour, jacks or tuning Nocturne does not have, 1088 sequencer
 // play/stop. 1027 (MIDI Clock) and 1033 (MIDI Out) are listed in
@@ -185,6 +190,10 @@ inline constexpr NrpnMapping kNrpnMap[] = {
     { 156, pid::unisonOn, E::documented },
     { 157, pid::unisonMode, E::inferred },  // identity 0-6 (REFERENCES #8); hardware order U-MIDI-1
     { 158, pid::keyMode, E::inferred },     // identity 0-5, order INFERRED (U-MIDI-1, NOC-VOICE-004)
+    { 160, pid::arpOn, E::documented },
+    { 161, pid::arpMode, E::inferred },     // 0-4 = Up, Down, Up+Down, Random, Assign: manual order (OM p.41)
+    { 162, pid::arpOctaves, E::inferred },  // 0-2 = 1-3 octaves (INFERRED)
+    { 163, pid::clockValue, E::inferred },  // 0-9 = Half … 32nd: manual order (OM p.40)
     { 1041, pid::velCurve, E::inferred },   // printed 0-3; accepts 0-7 (REFERENCES #11)
     { 1042, pid::atCurve, E::inferred },    // printed 0-3; accepts 0-7 (REFERENCES #5)
     { 1043, pid::stereoMono, E::unverified }, // identity 0 = Stereo, 1 = Mono; value order undocumented
