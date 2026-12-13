@@ -168,9 +168,17 @@ bool GoldKnob::setFromText (const juce::String& text)
 
 void GoldKnob::parameterChanged (float newValue)
 {
+    const bool changed = newValue != value;
     value = newValue;
     updateReadout();
     repaint();
+    if (changed)
+    {
+        // Screen readers hear the new value, as with JUCE's Slider (#54 review).
+        ++accessibleValueNotifications;
+        if (auto* handler = getAccessibilityHandler())
+            handler->notifyAccessibilityEvent (juce::AccessibilityEvent::valueChanged);
+    }
 }
 
 void GoldKnob::endDragGesture()

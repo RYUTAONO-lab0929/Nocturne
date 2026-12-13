@@ -71,11 +71,17 @@ public:
     static void drawLed (juce::Graphics&, juce::Rectangle<float> area, LedLevel, bool rectangular,
                          juce::Colour colour, bool glow);
 
+    /** Where a switch draws its caption in a ToggleButton of `bounds`: the caption
+        band less metrics::captionInset on either side. */
+    static juce::Rectangle<float> switchCaptionArea (juce::Rectangle<float> bounds) noexcept;
     /** Where a switch's LED sits in a ToggleButton of `bounds` (local coordinates). */
     static juce::Rectangle<float> switchLedArea (juce::Rectangle<float> bounds) noexcept;
     /** A ToggleButton with this property set to true has an Led component of its
         own (bound to the parameter), so drawToggleButton leaves the LED out. */
     static constexpr const char* externalLedProperty = "nocturneExternalLed";
+    /** A GroupComponent with this property set to true is a footer group (#54):
+        drawGroupComponentOutline draws only its title, small, with no plate. */
+    static constexpr const char* bareSectionProperty = "nocturneBareSection";
 
 private:
     juce::Typeface::Ptr labelTypeface, scriptTypeface;

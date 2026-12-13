@@ -14,6 +14,7 @@
 #include "gui/DesignSystem.h"
 #include "gui/GoldKnob.h"
 #include "gui/Led.h"
+#include "gui/LedSelector.h"
 #include "gui/SevenSegmentDisplay.h"
 #include "gui/NocturneEditor.h"
 #include "gui/PanelRenderer.h"
@@ -33,7 +34,7 @@ bool isControl (juce::Component& c)
 {
     return dynamic_cast<gui::GoldKnob*> (&c) != nullptr || dynamic_cast<juce::Slider*> (&c) != nullptr
            || dynamic_cast<juce::Button*> (&c) != nullptr
-           || dynamic_cast<juce::ComboBox*> (&c) != nullptr;
+           || dynamic_cast<juce::ComboBox*> (&c) != nullptr || dynamic_cast<gui::LedSelector*> (&c) != nullptr;
 }
 
 /** Every slider, button and combo box under `root`, not looking inside those controls. */
@@ -84,6 +85,14 @@ void moveControl (juce::Component& c)
     else if (auto* cb = dynamic_cast<juce::ComboBox*> (&c))
         cb->setSelectedItemIndex (cb->getSelectedItemIndex() == 0 ? cb->getNumItems() - 1 : 0,
                                   juce::sendNotificationSync);
+    else if (auto* sel = dynamic_cast<gui::LedSelector*> (&c)) // a click on the first or last row
+    {
+        const auto row = sel->rowArea (sel->getSelectedIndex() == 0 ? sel->getNumChoices() - 1 : 0);
+        const auto now = juce::Time::getCurrentTime();
+        sel->mouseDown (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), row.getCentre().toFloat(),
+                                          juce::ModifierKeys::leftButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, sel,
+                                          sel, now, row.getCentre().toFloat(), now, 1, false));
+    }
 }
 
 /** The control's position, normalised 0..1, for comparison with the parameter. */
@@ -97,6 +106,8 @@ float controlValue01 (juce::Component& c)
         return b->getToggleState() ? 1.0f : 0.0f;
     if (auto* cb = dynamic_cast<juce::ComboBox*> (&c))
         return (float) cb->getSelectedItemIndex() / (float) juce::jmax (1, cb->getNumItems() - 1);
+    if (auto* sel = dynamic_cast<gui::LedSelector*> (&c))
+        return sel->getNormalisedValue();
     return -1.0f;
 }
 

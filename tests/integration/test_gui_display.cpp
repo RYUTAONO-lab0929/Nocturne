@@ -7,12 +7,15 @@
 // them only through the message thread.
 #include <catch2/catch_test_macros.hpp>
 
+#include <functional>
+
 #include <limits>
 #include <map>
 #include <string>
 #include <thread>
 
 #include "gui/Led.h"
+#include "gui/LedSelector.h"
 #include "gui/NocturneEditor.h"
 #include "gui/ParameterReadout.h"
 #include "gui/SevenSegmentDisplay.h"
@@ -321,7 +324,29 @@ TEST_CASE ("Every editor switch has an LED that follows its parameter", "[gui][l
     std::vector<Led*> leds;
     collectLeds (*editor, leds);
     REQUIRE_FALSE (buttons.empty());
-    CHECK (leds.size() == buttons.size()); // no LED without a switch
+    // No LED without a switch, except the LED columns of the LED selectors (#54):
+    // one LED per choice, each bound to the selector's parameter.
+    size_t selectorLeds = 0;
+    for (auto* led : leds)
+        if (auto* sel = dynamic_cast<gui::LedSelector*> (led->getParentComponent()))
+        {
+            ++selectorLeds;
+            CHECK (led->getBoundParameter() == &sel->getParameter());
+        }
+    size_t choices = 0;
+    std::function<void (juce::Component&)> countChoices = [&] (juce::Component& c)
+    {
+        for (auto* child : c.getChildren())
+        {
+            if (auto* sel = dynamic_cast<gui::LedSelector*> (child))
+                choices += (size_t) sel->getNumChoices();
+            countChoices (*child);
+        }
+    };
+    countChoices (*editor);
+    CHECK (selectorLeds == choices);
+    CHECK (choices == 3 + 3 + 5); // LPF and HPF key amount, LFO shape
+    CHECK (leds.size() - selectorLeds == buttons.size());
 
     for (auto* b : buttons)
     {

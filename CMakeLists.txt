@@ -100,6 +100,7 @@ if(NOCTURNE_BUILD_PLUGIN)
         src/gui/Led.cpp
         src/gui/ParameterReadout.cpp
         src/gui/PanelRenderer.cpp
+        src/gui/LedSelector.cpp
         src/gui/NocturneEditor.cpp)
 
     target_sources(Nocturne PRIVATE
@@ -208,6 +209,7 @@ if(NOCTURNE_BUILD_TESTS)
             tests/integration/test_plugin_arp.cpp
             tests/integration/test_plugin_seq.cpp
             tests/integration/test_gui_panel.cpp
+            tests/integration/test_gui_layout.cpp
             src/plugin/PluginProcessor.cpp
             src/plugin/Parameters.cpp
             src/plugin/ParameterText.cpp
