@@ -40,7 +40,8 @@ python3 -m venv .venv          # .venv/ is git-ignored; delete it when done
 
 The report contains: signal (peak/RMS dBFS, DC, clipped and non-finite
 sample counts, counted at the format's full-scale code, e.g. +32767 and -32768
-for int16), spectrum (peak, centroid), pitch (f0, note, cents),
+for int16), spectrum (peak, centroid; taken after removing the DC offset,
+so a large DC does not hide the peak), pitch (f0, note, cents),
 harmonics (levels re fundamental, THD, THD+N), drift (pitch track stats),
 envelope (peak, 10-90 % attack, -60 dB decay, exponential decay fit) and
 stereo (L/R correlation, balance). Sections that do not apply (noise has no
@@ -89,6 +90,13 @@ Rules and limits:
   below the loudest frame, or whose halves differ by more than 6 dB (onsets,
   note ends), are skipped (nan); frames with no peak within +-100 cents of
   the global f0 fall back to per-frame YIN in [f0/2, 2*f0].
+- Drift depth: each frame averages the pitch over its length, so depth is
+  only accurate for modulation slower than about 1 / (2 x frame length)
+  (5 Hz with the default 0.1 s frames). Faster vibrato reads shallow:
+  +-30 cents at 6 Hz reads +-25 to +-26.5 cents with the default frames
+  and hop, depending on the start phase.
+  For fast vibrato pass a shorter `frame_s` (still >= 8 periods of f0);
+  0.025 s frames read the same vibrato within 0.5 cent.
 - Harmonic fit: rejected (ValueError; `harmonics.skipped` in a report) when
   the fundamental is more than 60 dB below the strongest harmonic (f0 is a
   subharmonic) or the harmonics carry < 10 % of the AC power.
@@ -113,6 +121,7 @@ f0, so it tracks drift and vibrato, not melodies.
 | Pitch track, glide | 0 -> +300 cents in 2 s, hint 440 Hz | 1 cent per frame |
 | Drift with noise tail | 1.5 s tone + 1 s noise at -80 dBFS | peak-to-peak < 0.05 cent |
 | Drift | +2.5 cents/s ramp; +-5 cent 0.5 Hz wobble | slope 0.01 c/s; extremes 0.02-0.05 c |
+| Fast vibrato (limit) | +-30 cents at 6 Hz: default 0.1 s frames / 0.025 s frames | reads +-24.5..27 (3 start phases) / +-30 cents, 0.5 c |
 | THD | H2 1 %, H3 0.5 %, off-bin f0; band-limited square | 0.1 % / 0.01 % relative |
 | THD+N | same + white noise sigma = 1e-3 | 2 % relative |
 | THD+N with DC | 0.2 DC + H2 1 % | 0.1 % relative |
@@ -124,7 +133,8 @@ f0, so it tracks drift and vibrato, not melodies.
 | Transfer function | same, white noise, Welch | complex error < 0.02 |
 | Deconvolution, weak band | first-difference excitation (DC 80 dB down) | IR error < 0.1 % of peak |
 | -3 dB interpolation | exact -6 dB/oct slope on an octave grid | 1e-9 relative |
-| Clipping | int16 and float, +-full scale | exact counts |
+| Clipping | int16, 24-bit, int32 and float, +-full scale | exact counts |
+| Spectrum with DC | 0.25 DC + 0.1 sine at 440 Hz | peak 0.01 Hz, centroid 1 % |
 | Stereo correlation | identical / inverted / independent / inverted with DC offsets | exact / exact / < 0.02 / exact |
 
 Mutation check (re-verified after the PR #176 review): 52 one-line mutants,
@@ -138,5 +148,10 @@ mono mix, frame level gate, deconvolution eps) and 16 for the review fixes
 (edge/sidelobe peak rejection, YIN fallbacks, short-signal window, frame
 length and stationarity gate, subharmonic and non-periodic rejection,
 integer clip levels, level-based steady segment, f0-scaled envelope window,
-too-short reason, low-pass check). The mutant list is not part of the
+too-short reason, low-pass check). Issue #182 added 6 more, all failing
+the suite: spectrum and centroid taken with the DC offset kept, int32 clip
+level 1.0 and 1 - 2^-24 (both miss positive full scale), and default pitch
+track frame 0.025 s (fails the fast-vibrato under-read test) and hop
+frame/8 (fails the low-note and noise-tail drift tests).
+The mutant list is not part of the
 repository; this is a record of a manual run.

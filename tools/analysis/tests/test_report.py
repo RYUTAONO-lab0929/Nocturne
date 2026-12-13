@@ -127,6 +127,40 @@ def test_float_clipping_at_exactly_full_scale():
     assert analyze(x, SR)["signal"]["clipped_samples"] == 2
 
 
+def _write_pcm24(path, codes, sr=SR):
+    """Mono 24-bit PCM WAV (write_wav and scipy cannot write 24-bit)."""
+    import struct
+    data = b"".join(int(c).to_bytes(3, "little", signed=True) for c in codes)
+    pad = b"\0" * (len(data) % 2)  # RIFF chunks are word-aligned: odd-sized data gets a pad byte
+    fmt = struct.pack("<HHIIHH", 1, 1, sr, 3 * sr, 3, 24)
+    path.write_bytes(b"RIFF" + struct.pack("<I", 4 + 8 + len(fmt) + 8 + len(data) + len(pad)) + b"WAVE"
+                     + b"fmt " + struct.pack("<I", len(fmt)) + fmt + b"data" + struct.pack("<I", len(data)) + data + pad)
+
+
+def test_24bit_and_int32_positive_full_scale_is_clipped(tmp_path):
+    from scipy.io import wavfile
+    sine = 0.5 * np.sin(2 * np.pi * 220.0 * np.arange(SR) / SR)
+    # 24-bit: +full scale (2^23 - 1), one code below it, -full scale.
+    codes = np.round(sine * 2 ** 23).astype(np.int64)
+    codes[100], codes[200], codes[300] = 2 ** 23 - 1, 2 ** 23 - 2, -2 ** 23
+    _write_pcm24(tmp_path / "p24.wav", codes)
+    r = analyze_file(tmp_path / "p24.wav", source="synthetic")
+    assert r["signal"]["sample_type"] == "int32" and r["signal"]["clipped_samples"] == 2
+    # int32: +full scale (2^31 - 1) and the 24-bit full-scale code (2^31 - 256) both count; 2^31 - 512 does not.
+    i32 = np.round(sine * 2 ** 31).astype(np.int32)
+    i32[100], i32[200], i32[300], i32[400] = 2 ** 31 - 1, 2 ** 31 - 256, 2 ** 31 - 512, -2 ** 31
+    wavfile.write(tmp_path / "p32.wav", SR, i32)
+    assert analyze_file(tmp_path / "p32.wav", source="synthetic")["signal"]["clipped_samples"] == 3
+
+
+def test_dc_offset_does_not_hide_the_spectrum_peak():
+    x = 0.25 + tone(440.0, 1.0, amps=(0.1,))
+    r = analyze(x, SR)
+    assert r["spectrum"]["peak_hz"] == pytest.approx(440.0, abs=0.01)
+    assert r["spectrum"]["centroid_hz"] == pytest.approx(440.0, rel=0.01)
+    assert r["signal"]["dc_offset"] == pytest.approx(0.25, abs=1e-4)
+
+
 def test_dc_offset_value():
     x = tone(220.0, 1.0, amps=(0.5,)) - 0.125
     assert analyze(x, SR)["signal"]["dc_offset"] == pytest.approx(-0.125, abs=1e-4)

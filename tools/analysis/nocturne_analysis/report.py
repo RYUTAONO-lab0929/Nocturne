@@ -89,8 +89,9 @@ def analyze(x, sr: float, *, f0: float | None = None, source: str = "nocturne-re
     if r["signal"]["non_finite_samples"] or rms == 0.0:
         r["skipped"] = "silent or non-finite signal"
         return r
-    f, m = magnitude_spectrum(mono, sr)
-    r["spectrum"] = {"peak_hz": peak_frequency(f, m, 1.0), "centroid_hz": spectral_centroid(mono, sr)}
+    ac = mono - mono.mean()  # a DC offset would otherwise dominate the peak search and pull the centroid down
+    f, m = magnitude_spectrum(ac, sr)
+    r["spectrum"] = {"peak_hz": peak_frequency(f, m, 1.0), "centroid_hz": spectral_centroid(ac, sr)}
     steady = steady_segment(mono, sr)
     r["signal"]["steady_segment_s"] = len(steady) / sr
     if f0 is None:

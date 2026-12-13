@@ -64,6 +64,20 @@ def test_sinusoidal_drift_depth():
     assert abs(s["mean_cents"]) < 0.05
 
 
+@pytest.mark.parametrize("phase", [0.0, 0.7, 1.9])
+def test_fast_vibrato_reads_shallow_with_long_frames(phase):
+    # +-30 cents at 6 Hz is faster than 1 / (2 * 0.1 s) = 5 Hz: the default 0.1 s frames
+    # average part of a cycle and read about +-25 to +-26.5 cents (where in the cycle the
+    # 0.05 s hop lands depends on the start phase). 25 ms frames (limit 20 Hz) read within 0.5 cent.
+    x = _swept(lambda t: 440.0 * 2 ** (30 * np.sin(2 * np.pi * 6.0 * t + phase) / 1200), 4.0)
+    s = drift_stats(*pitch_track(x, SR), ref_hz=440.0)
+    assert 24.5 < s["max_cents"] < 27.0
+    assert -27.0 < s["min_cents"] < -24.5
+    short = drift_stats(*pitch_track(x, SR, frame_s=0.025, hop_s=0.003125), ref_hz=440.0)
+    assert short["max_cents"] == pytest.approx(30.0, abs=0.5)
+    assert short["min_cents"] == pytest.approx(-30.0, abs=0.5)
+
+
 def test_steady_tone_has_no_drift():
     t, track = pitch_track(tone(330.0, 2.0), SR)
     s = drift_stats(t, track, ref_hz=330.0)

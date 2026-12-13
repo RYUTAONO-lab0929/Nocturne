@@ -115,7 +115,15 @@ def pitch_track(x, sr: float, frame_s: float | None = None, hop_s: float | None 
     max_step_db (onsets, note ends), are not analysed (nan). Frames where the hint
     range has no spectral peak fall back to a per-frame YIN estimate in
     [hint/2, 2*hint]. frame_s defaults to max(0.1 s, 8 periods of the
-    hint); hop_s to frame_s/2. Returns (frame_centre_times_s, f0_hz)."""
+    hint); hop_s to frame_s/2. Returns (frame_centre_times_s, f0_hz).
+
+    Each frame averages the pitch over its length, so drift depth is only
+    accurate for modulation slower than about 1 / (2 * frame_s) (5 Hz for
+    0.1 s frames). Faster vibrato reads shallow: +-30 cents at 6 Hz reads
+    +-25 to +-26.5 cents with the default 0.1 s frames
+    and hop (depending on the start phase); pass a shorter
+    frame_s (still >= 8 periods) to follow it, e.g. 0.025 s reads within
+    0.5 cent."""
     x = as_mono(x)
     if hint is None:
         hint = estimate_f0(x, sr, fmin, fmax)
