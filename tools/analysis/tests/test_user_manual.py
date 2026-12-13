@@ -14,7 +14,11 @@ under a "### <panel section>" heading, and one description bullet
 documented twice, unknown (renamed or removed), filed under the wrong section,
 given the wrong caption, range, choice list or automation flag, or left
 without a description. Choice lists are compared in order, because the index
-is what a host automates and a session stores."""
+is what a host automates and a session stores.
+
+Not checked: the Default and HW CC / NRPN columns (only that a default is
+present), the display units after the min-max, and the description text.
+Those were checked by hand and in review, not by this test."""
 import re
 from pathlib import Path
 
@@ -210,7 +214,8 @@ def problems(manual_text, params, panel):
             if CHOICES in rng:
                 out.append(f"{pid}: not a choice parameter but lists choices")
             want = "Off / On" if spec["kind"] == "toggle" else f"{number(spec['min'])}{DASH}{number(spec['max'])}"
-            if not rng.startswith(want):
+            # Anchored: "0-600" must not pass for "0-60".
+            if not re.match(re.escape(want) + r"(?![\d.])", rng):
                 out.append(f"{pid}: range '{rng}' does not start with '{want}'")
     for pid in params:
         if pid not in seen:
@@ -293,6 +298,8 @@ def test_toy_manual_passes():
         ("wrong choices", {**TOY_ROWS, "a_mode": TOY_ROWS["a_mode"].replace("Up / Down", "Down / Up")}, None, "Sec", "choices"),
         ("wrong flag", {**TOY_ROWS, "a_hidden": TOY_ROWS["a_hidden"].replace("| No |", "| Yes |")}, None, "Sec", "automatable"),
         ("wrong range", {**TOY_ROWS, "a_knob": TOY_ROWS["a_knob"].replace("0–127", "0–255")}, None, "Sec", "range"),
+        ("longer maximum", {**TOY_ROWS, "a_knob": TOY_ROWS["a_knob"].replace("0–127", "0–1270")}, None, "Sec", "range"),
+        ("decimal maximum", {**TOY_ROWS, "a_knob": TOY_ROWS["a_knob"].replace("0–127", "0–127.5")}, None, "Sec", "range"),
         ("wrong section", None, None, "Other", "panel has it in 'Sec'"),
         ("no description", None, {k: v for k, v in TOY_BULLETS.items() if k != "a_mode"}, "Sec", "no description"),
         ("duplicate", {**TOY_ROWS, "dup": TOY_ROWS["a_knob"]}, None, "Sec", "documented twice"),

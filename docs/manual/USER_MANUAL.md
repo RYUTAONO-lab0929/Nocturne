@@ -5,6 +5,7 @@ an original six-voice, analog-style software synthesizer for macOS on Apple sili
 (VST3, AU and Standalone). It was designed through a clean-room study of the
 Sequential Prophet-6's architecture. It is not affiliated with or endorsed by
 Sequential LLC, and "Prophet-6" is used only to name the instrument that was studied.
+Sequential, Prophet-6 and related names are trademarks of their owners.
 
 Everything here is written about Nocturne's own behaviour. Where the manual compares
 with the hardware it gives a page reference to the hardware's documentation
@@ -647,8 +648,8 @@ they are ordinary parameters saved with the session and with presets.
 ## Voices, unison and chord memory
 
 **Polyphony.** Nocturne has six voices. A new note takes, in this order: a voice
-already playing the same note, a free voice, the voice released longest ago, or the
-voice held longest. A voice taken over by a different note fades its old note out
+already playing the same note, a free voice, the released voice whose note started
+earliest, or the held voice whose note started earliest. A voice taken over by a different note fades its old note out
 over 3 ms first (allocation order and fade INFERRED, U-ENV-4). The sustain pedal
 (CC 64) holds released notes until the pedal comes up.
 
@@ -671,8 +672,8 @@ plays six voices on the key. To store a chord:
 
 1. Switch **Chord > Learn** on.
 2. Play up to six different keys (together or one after another).
-3. Switch **Learn** off. Size and Note 1–6 now hold the chord, lowest note first in
-   the order you pressed them.
+3. Switch **Learn** off. Size and Note 1–6 now hold the chord in the order you
+   pressed the keys; its lowest note is the one that lands on the key you play.
 
 The stored chord is written to the parameters by the plug-in's user-interface thread
 (about 30 times a second), so the host must be running normally; each changed value

@@ -49,8 +49,8 @@ benchmark (`tools/benchmarking/nocturne_bench`).
 
 - **Six voices** (`kNumVoices`), each a fully independent `Voice` (own oscillator
   phases, filter states, envelopes, noise generator, drift and smoothers).
-- **Allocation** (`pickVoice`): same note → free voice → oldest released → oldest
-  held. A voice given to a different note while sounding fades its old note out over
+- **Allocation** (`pickVoice`): same note → free voice → released voice that started
+  earliest → held voice that started earliest. A voice given to a different note while sounding fades its old note out over
   3 ms first (steal fade, `Voice::kStealFadeSeconds`).
 - **Sustain pedal**, All Notes Off, All Sound Off, Reset All Controllers.
 - **Unison** (`startUnison`, held-key stack of 16, key modes low / high / last with or

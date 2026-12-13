@@ -23,7 +23,7 @@ Plug-in parameters use the **Prophet-6 program value ranges** (DOCUMENTED, OM p.
 | hpf_env_amt | hpf_env_amount | 0–254 | 127 | amount = (v − 127)/127 | bipolar, centre 127 = 0; same env range as the LPF's (INFERRED); NOC-DSP-VCA-001 part 3 |
 | hpf_key_amt | hpf_key_track | 0/1/2 | 0 (Off) | 0 / 0.5 / 1 octave per octave | Off / Half / Full (DOCUMENTED), as the LPF's |
 | pbend_range | pbend_range | 0–12, stepped | 2 | semitones at full wheel = v | wheel −8192..8191 → ±1, × range; 0 = wheel off; range DOCUMENTED (OM p.59), default 2 = the fixed range used before; NOC-MOD-EXP-001 |
-| at_amount | at_amount | 0–254 | 127 | amount = (v − 127)/127, −1..1 | effect = amount × channel pressure (0–1), linear, 5 ms glide; response curves not yet (U-AT-1) |
+| at_amount | at_amount | 0–254 | 127 | amount = (v − 127)/127, −1..1 | effect = amount × channel pressure (0–1, after the `at_curve` response curve), 5 ms glide (U-AT-1) |
 | at_dest_freq1 / _freq2 / _lpf / _hpf / _amp / _lfo_amt | same | 0/1 | 0 | on/off | full scale (INFERRED, U-AT-1): Freq ±1 oct, LPF/HPF ±4 oct; Amp adds to Amp Env Amount, clamped 0–1 (no effect at full Env Amount, DOCUMENTED OM p.61); LFO Amt adds to the LFO depth, clamped −1..1, negative = inverted wave |
 | glide_on | glide_on | 0/1 | 0 | on/off | off keeps old states' sound; NOC-VOICE-003 |
 | glide_rate | glide_rate | 0–127 | 64 | seconds = 0.001 · 5000^(v/127), 0 = instant | FR: seconds per octave; FT: seconds per glide; read at note-on (a change reaches the next note; 0 ends a glide in progress); range and curve INFERRED (U-GLD-1) |
@@ -63,11 +63,11 @@ Defaults were chosen to keep the previous engine defaults (e.g. attack 17 → 2.
 
 ## ID differences (permanent IDs are kept)
 
-The plug-in IDs were fixed before the parameter matrix names settled. IDs are permanent, so the differences are recorded here rather than renamed: `osc1_level`↔`mix_osc1`, `osc2_level`↔`mix_osc2`, `sub_level`↔`mix_sub`, `noise_level`↔`mix_noise`, `lpf_env_amount`↔`lpf_env_amt`, `lpf_key_track`↔`lpf_key_amt`.
+The plug-in IDs were fixed before the parameter matrix names settled. IDs are permanent, so the differences are recorded here rather than renamed: `osc1_level`↔`mix_osc1`, `osc2_level`↔`mix_osc2`, `sub_level`↔`mix_sub`, `noise_level`↔`mix_noise`, `lpf_env_amount`↔`lpf_env_amt`, `lpf_key_track`↔`lpf_key_amt`, `hpf_env_amount`↔`hpf_env_amt`, `hpf_key_track`↔`hpf_key_amt`, `stereo_mono`↔`g_stereo_mono`, `vel_curve`↔`g_vel_response`, `at_curve`↔`g_at_response`. `osc1_fine` (a Nocturne extension) and `master_volume` (the hardware's global knob) have no row in PARAMETER_MATRIX.csv yet.
 
 ## Compatibility
 
-No tagged release exists, so changing ranges under version hint 1 is allowed (CLAUDE.md). States saved by development builds before this change load with wrong values; NOC-STATE-001 adds versioned migration for anything after the first release.
+No tagged release exists, so ranges under version hint 1 may still change (CLAUDE.md). Session state is versioned: development sessions saved in engine units (version 1) are migrated to these hardware units (version 2) on load, see [STATE_FORMAT.md](STATE_FORMAT.md).
 
 ## Not yet mapped
-Glide, unison, arp/sequencer, aftertouch/velocity curves and pedal parameters — added with their features.
+Arpeggiator, sequencer, hold, program volume, master tune / transpose, alternative tunings, MPE and pedal parameters — added with their features.

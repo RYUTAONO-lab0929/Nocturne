@@ -14,10 +14,10 @@ From a source checkout (your user account only, no sudo):
 ```bash
 ./scripts/build.sh release
 ./scripts/install.sh      # VST3 + AU into ~/Library/Audio/Plug-Ins, app into ~/Applications
-./scripts/update.sh       # latest GitHub release, checksum- and arm64-verified (--version X.Y.Z, --from-source)
+./scripts/update.sh --from-source   # fetch main, build, install (release mode needs a published release)
 ./scripts/uninstall.sh    # removes them again (kept in a backup folder, presets untouched)
 ```
-The previous version is kept in `~/Library/Application Support/Nocturne/backups/` (newest 3), and a failed install restores it. Local builds are ad-hoc signed, not notarized: they run on the Mac that built them. `./scripts/update.sh` installs the latest GitHub release after checking its SHA-256 checksums and arm64 architecture (`--version X.Y.Z` for another one, `--from-source` to build from git); see [Updating](docs/release/PACKAGING.md#updating).
+The previous version is kept in `~/Library/Application Support/Nocturne/backups/` (newest 3), and a failed install restores it. Local builds are ad-hoc signed, not notarized: they run on the Mac that built them. No GitHub release has been published yet, so today only `./scripts/update.sh --from-source` works. Once releases exist, `./scripts/update.sh` installs the latest one after checking its SHA-256 checksums and arm64 architecture (`--version X.Y.Z` for another one); see [Updating](docs/release/PACKAGING.md#updating).
 
 Release zips (arm64 VST3/AU/Standalone, SHA256SUMS, build report, SBOM; ad-hoc signed, not notarized): `./scripts/package.sh`, see [docs/release/PACKAGING.md](docs/release/PACKAGING.md). A downloaded zip's `README.txt` explains how to install it and how to get past the "unverified developer" warning for that one bundle; never turn Gatekeeper off.
 
@@ -37,6 +37,7 @@ cmake --preset dsp-only && cmake --build --preset dsp-only && ctest --preset dsp
 ./scripts/test.sh --asan     # the same, plus an ASan/UBSan build
 ./scripts/validate.sh        # pluginval strictness 10 on the built VST3
 cmake --build --preset release --target nocturne_plugin_tests   # plug-in integration tests
+./build/release/nocturne_plugin_tests_artefacts/Release/nocturne_plugin_tests
 tests/scripts/test_install.sh && tests/scripts/test_update.sh   # script tests (temporary HOME)
 cd tools/analysis && python3 -m venv .venv && .venv/bin/pip install --require-hashes -r requirements.txt && .venv/bin/python -m pytest
 ```
