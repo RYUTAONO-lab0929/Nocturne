@@ -100,6 +100,10 @@ private:
     void updateButtons();
     void disarmDelete();
     state::PresetRef selectedRef() const;
+    /** manager.currentRef(), looked up once per manager revision (rows paint often). */
+    state::PresetRef currentRefCached();
+    /** Keeps the name field within kMaxNameBytes of UTF-8 (whole characters). */
+    void limitNameBytes();
     const state::PresetBank* currentBank() const;
 
     PresetManager& manager;
@@ -115,6 +119,9 @@ private:
     state::PresetRef deleteArmed;
     bool messageIsError = false;
     std::uint32_t seenRevision = 0;
+    state::PresetRef cachedCurrent;
+    std::uint32_t cachedRevision = 0;
+    bool cacheValid = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PresetBrowser)
 };

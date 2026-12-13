@@ -18,22 +18,30 @@
 // shown is the file's `name` line. Other files are ignored. A file that is
 // too large, unreadable, corrupt or from a newer version is not listed; it is
 // reported in issues() with the reason, and the scan goes on. The scan never
-// throws (every filesystem call takes an error_code), never follows directory
-// symlinks, and stops after kMaxPresetsPerRoot files per root.
+// throws (every filesystem call takes an error_code). Symbolic links (to files
+// or folders) and hidden entries (names starting with '.') are skipped, so
+// nothing outside the roots is listed or written through. A scan stops after
+// limits().files preset files or limits().entries entries (files and folders)
+// per root, whichever comes first, and reports it.
 //
 // Writing (save as, overwrite, rename, delete) works on user banks only;
 // every factory preset is read-only. Files are written to a temporary file
-// in the same folder and renamed over the target, so a crash never leaves a
-// half-written preset. After every write the library rescans.
+// in the same folder (a unique hidden name per write, so two instances never
+// share one) and renamed over the target, so a crash of the plug-in or host
+// never leaves a half-written preset. There is no fsync: after a power loss
+// the newest write may be lost or empty (an empty file is then reported and
+// skipped). After every write the library rescans.
 //
 // Message thread only (the plug-in never touches it on the audio thread).
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -45,7 +53,8 @@ namespace nocturne::state
 {
 inline constexpr std::string_view kPresetExtension = ".nocturnepreset";
 inline constexpr int kMaxBankDepth = 4;                // folders below a root
-inline constexpr std::size_t kMaxPresetsPerRoot = 4096; // preset files read per root and scan
+inline constexpr std::size_t kMaxPresetsPerRoot = 4096;  // preset files read per root and scan
+inline constexpr std::size_t kMaxEntriesPerRoot = 65536; // entries (files and folders) visited per root and scan
 
 enum class PresetOrigin
 {
@@ -98,6 +107,15 @@ public:
         : factory (std::move (factoryRoot)), user (std::move (userRoot))
     {
     }
+
+    struct Limits
+    {
+        std::size_t files = kMaxPresetsPerRoot;
+        std::size_t entries = kMaxEntriesPerRoot;
+    };
+    /** Scan limits per root (tests lower them). */
+    void setLimits (Limits l) noexcept { scanLimits = l; }
+    const Limits& limits() const noexcept { return scanLimits; }
 
     void setRoots (std::filesystem::path factoryRoot, std::filesystem::path userRoot)
     {
@@ -260,9 +278,8 @@ public:
     /** Saves a new preset in user bank `bankIndex` (-1: the "User" bank).
         Refused when the name is not valid, the bank is a factory bank, or a
         preset of that name (ASCII case folded) or its file already exists
-        there, unless `replace`. */
-    PresetResult saveAs (int bankIndex, std::string_view rawName, const ParamValues& values, const dsp::SeqPattern& seq,
-                         bool replace = false)
+        there. */
+    PresetResult saveAs (int bankIndex, std::string_view rawName, const ParamValues& values, const dsp::SeqPattern& seq)
     {
         const auto name = trim (rawName);
         if (! detail::isValidName (name))
@@ -277,13 +294,10 @@ public:
         if (dir.empty())
             return failure ("no user preset folder");
         const auto target = dir / fileNameFor (name);
-        if (! replace && (nameTakenIn (dir, name, {}) || exists (target)))
+        if (nameTakenIn (dir, name, {}) || exists (target))
             return failure ("a preset named \"" + name + "\" already exists in this bank");
         if (auto err = writeAtomically (target, writePresetText (values, name, seq)); ! err.empty())
             return failure (err);
-        // A replaced preset of the same name in another file goes, so the bank holds one.
-        if (replace)
-            removeOthersNamed (dir, name, target);
         return rescanFor (target);
     }
 
@@ -431,8 +445,12 @@ private:
         std::filesystem::create_directories (target.parent_path(), ec);
         if (ec)
             return "cannot create the folder " + target.parent_path().string() + " (" + ec.message() + ")";
+        // Hidden (skipped by the scan) and unique per write: a random tag per
+        // process plus a counter, so two plug-in instances never share a file.
+        static const auto tag = std::to_string (std::random_device {}() % 1000000000u);
+        static std::atomic<unsigned> counter { 0 };
         auto tmp = target;
-        tmp.replace_filename ("." + target.filename().string() + ".tmp");
+        tmp.replace_filename ("." + target.filename().string() + "." + tag + "-" + std::to_string (counter++) + ".tmp");
         {
             std::ofstream out (tmp, std::ios::binary | std::ios::trunc);
             out.write (text.data(), (std::streamsize) text.size());
@@ -468,16 +486,6 @@ private:
                     if (p.path != except && fold (p.name) == fold (name))
                         return true;
         return false;
-    }
-
-    void removeOthersNamed (const std::filesystem::path& dir, std::string_view name, const std::filesystem::path& keep)
-    {
-        std::error_code ec;
-        for (const auto& b : bankList)
-            if (b.dir == dir && b.isUser())
-                for (const auto& p : b.presets)
-                    if (p.path != keep && fold (p.name) == fold (name) && ! std::filesystem::equivalent (p.path, keep, ec))
-                        std::filesystem::remove (p.path, ec);
     }
 
     PresetResult rescanFor (const std::filesystem::path& path)
@@ -528,7 +536,7 @@ private:
             issueList.push_back ({ root, "cannot open the folder (" + ec.message() + ")" });
             return;
         }
-        std::size_t files = 0;
+        std::size_t files = 0, entries = 0;
         for (const std::filesystem::recursive_directory_iterator end; it != end; it.increment (ec))
         {
             if (ec)
@@ -536,15 +544,23 @@ private:
                 issueList.push_back ({ root, "folder scan stopped (" + ec.message() + ")" });
                 break;
             }
+            if (++entries > scanLimits.entries)
+            {
+                issueList.push_back ({ root, "more than " + std::to_string (scanLimits.entries)
+                                                 + " files and folders: the rest are not scanned" });
+                break;
+            }
             const auto& p = it->path();
             const auto fileName = p.filename().string();
-            if (! fileName.empty() && fileName.front() == '.') // hidden files, our temporary files
+            std::error_code typeEc;
+            // Hidden entries (our temporary files among them) and symbolic links
+            // are skipped: nothing outside the root is listed or written through.
+            if ((! fileName.empty() && fileName.front() == '.') || it->is_symlink (typeEc))
             {
-                if (it->is_directory (ec))
+                if (it->is_directory (typeEc))
                     it.disable_recursion_pending();
                 continue;
             }
-            std::error_code typeEc;
             if (it->is_directory (typeEc))
             {
                 if (it.depth() + 1 > kMaxBankDepth) // a folder deeper than kMaxBankDepth
@@ -557,9 +573,9 @@ private:
             }
             if (! hasPresetExtension (p) || ! it->is_regular_file (typeEc))
                 continue;
-            if (++files > kMaxPresetsPerRoot)
+            if (++files > scanLimits.files)
             {
-                issueList.push_back ({ root, "more than " + std::to_string (kMaxPresetsPerRoot) + " presets: the rest are not listed" });
+                issueList.push_back ({ root, "more than " + std::to_string (scanLimits.files) + " presets: the rest are not listed" });
                 break;
             }
             auto loaded = readPreset (p);
@@ -577,5 +593,6 @@ private:
     std::filesystem::path factory, user;
     std::vector<PresetBank> bankList;
     std::vector<ScanIssue> issueList;
+    Limits scanLimits;
 };
 } // namespace nocturne::state

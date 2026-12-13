@@ -994,18 +994,23 @@ In the footer, between the value display and the logo:
   the bank's **PRESETS** on the right (the current one has a red LED), a status line,
   a **NAME** field and the buttons:
   - **Load** (or double-click, or Return) loads the selected preset.
-  - **Save** writes the sound over the current preset if it is one of yours; for a
-    factory preset (or none) it saves a new user preset of that name.
+  - **Save** writes the sound over the current preset if it is one of yours. With a
+    factory preset loaded it saves a new preset of the factory preset's name in
+    "User"; with no preset, one named "Init". If "User" already has a preset of that
+    name, nothing is saved and the status line says so: use Save As with another name.
   - **Save As** saves the sound as a new preset named as in the NAME field, in the
     selected user bank (in "User" when a factory bank is selected). A name that
-    already exists in the bank is refused.
+    already exists in the bank (in any mix of upper and lower case) is refused. Names
+    are up to 64 bytes: 64 plain letters, fewer for accented letters or other
+    scripts; the field stops at the limit and says so.
   - **Rename** renames the selected user preset (its file too) to the NAME field.
   - **Delete** deletes the selected user preset: press it, then **Confirm Delete**.
     The file is deleted for good (not moved to the Trash).
   - **Close** (or Escape, or a click outside the browser) closes it.
   Factory presets cannot be renamed, deleted or overwritten. Files that could not be
   read (damaged, too large, or from a newer Nocturne) are not listed; the status line
-  says how many and why.
+  says how many and why. Hidden files and folders (names starting with a dot) and
+  aliases / symbolic links are not listed either.
 - **Keyboard:** Tab moves between the lists, the field and the buttons; the arrow keys
   move in a list; Return loads; Delete / Backspace asks to delete; Escape closes.
 - Loading a preset sets every parameter and the step sequence; your MIDI-learn

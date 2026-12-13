@@ -86,7 +86,7 @@ public:
         const auto* b = owner.currentBank();
         if (b == nullptr || row < 0 || row >= (int) b->presets.size())
             return {};
-        const bool current = owner.manager.currentRef() == state::PresetRef { owner.selectedBank, row };
+        const bool current = owner.currentRefCached() == state::PresetRef { owner.selectedBank, row };
         return juce::String (row + 1) + " " + fromStd (b->presets[(std::size_t) row].name) + (current ? ", current" : "");
     }
 
@@ -100,7 +100,7 @@ public:
             g.setColour (palette::darkGold.withAlpha (0.55f));
             g.fillRect (0, 0, width, height);
         }
-        const bool current = owner.manager.currentRef() == state::PresetRef { owner.selectedBank, row };
+        const bool current = owner.currentRefCached() == state::PresetRef { owner.selectedBank, row };
         if (current) // the loaded preset: a lit red LED
             NocturneLookAndFeel::drawLed (g, juce::Rectangle<float> (8.0f, (float) height * 0.5f - 3.5f, 7.0f, 7.0f),
                                           NocturneLookAndFeel::LedLevel::on, false, palette::ledRed, true);
@@ -171,9 +171,11 @@ PresetBrowser::PresetBrowser (PresetManager& m, NocturneLookAndFeel& l) : manage
     nameField.setTitle ("Preset name");
     nameField.setDescription ("Name for Save As and Rename");
     nameField.setFont (lnf.labelFont (type::valueHeight + 1.0f));
-    nameField.setInputRestrictions ((int) state::kMaxNameBytes);
     nameField.setIndents (8, 6);
-    nameField.onTextChange = [this] { updateButtons(); };
+    nameField.onTextChange = [this] {
+        limitNameBytes();
+        updateButtons();
+    };
     nameField.onReturnKey = [this] { saveAsNew(); };
     nameField.onEscapeKey = [this] { close(); };
     addAndMakeVisible (nameField);
@@ -299,6 +301,32 @@ void PresetBrowser::open()
     toFront (false);
     if (isShowing())
         presetList.grabKeyboardFocus();
+}
+
+state::PresetRef PresetBrowser::currentRefCached()
+{
+    const auto rev = manager.getRevision();
+    if (! cacheValid || rev != cachedRevision)
+    {
+        cachedCurrent = manager.currentRef();
+        cachedRevision = rev;
+        cacheValid = true;
+    }
+    return cachedCurrent;
+}
+
+void PresetBrowser::limitNameBytes()
+{
+    const auto text = nameField.getText();
+    if (text.getNumBytesAsUTF8() <= state::kMaxNameBytes)
+        return;
+    // Drop whole characters from the end until it fits (the rule is bytes, not characters).
+    auto cut = text;
+    while (cut.getNumBytesAsUTF8() > state::kMaxNameBytes)
+        cut = cut.dropLastCharacters (1);
+    nameField.setText (cut, juce::dontSendNotification);
+    nameField.moveCaretToEnd();
+    setMessage ("Names are at most " + juce::String ((int) state::kMaxNameBytes) + " bytes", true);
 }
 
 void PresetBrowser::close()

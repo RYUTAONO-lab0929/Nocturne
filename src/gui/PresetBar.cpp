@@ -6,8 +6,6 @@ namespace nocturne::gui
 {
 namespace
 {
-constexpr int errorRefreshes = 45; // about 3 s at the editor's 15 Hz
-
 int displayWidth (int digits) { return digits * metrics::displayDigitWidth + 16; }
 } // namespace
 
@@ -149,6 +147,13 @@ void PresetBar::showError (const juce::String& message)
     refresh();
 }
 
+void PresetBar::timerTick()
+{
+    if (errorTicks > 0)
+        --errorTicks;
+    refresh();
+}
+
 juce::String PresetBar::getShownName() const { return name->text; }
 juce::Button& PresetBar::getPrevButton() noexcept { return *prev; }
 juce::Button& PresetBar::getNextButton() noexcept { return *next; }
@@ -174,13 +179,9 @@ void PresetBar::refresh()
                                + (modified ? ", edited" : ""));
 
     juce::String text = s.hasPreset ? s.name + (modified ? " *" : "") : juce::String ("No Preset");
-    bool isError = false;
-    if (errorTicks > 0)
-    {
-        --errorTicks;
+    const bool isError = errorTicks > 0;
+    if (isError)
         text = error;
-        isError = true;
-    }
     if (text != name->text || isError != name->isError || name->dim != ! s.hasPreset)
     {
         name->text = text;

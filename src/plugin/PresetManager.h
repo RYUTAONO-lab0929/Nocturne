@@ -29,9 +29,13 @@
 // session saved while modified restores as modified until the next load or
 // save, since the preset's own values are not in the session.
 //
-// Threads: actions and isModified() on the message thread; getStatus(),
-// writeState() and restoreState() on any thread (a mutex the audio thread
-// never takes).
+// Threads: actions and isModified() on the message thread (asserted in debug
+// builds); getStatus(), writeState() and restoreState() on any thread (a
+// mutex the audio thread never takes). Known race, the same class as two
+// overlapping applyProgram calls: a host restoring a session on another
+// thread while the user loads a preset on the message thread. Each applies
+// whole, the later one's values win, and the slot (name, modified) may then
+// describe the other one until the next load; no memory is shared unsafely.
 #pragma once
 
 #include <functional>

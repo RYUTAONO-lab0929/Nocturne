@@ -51,6 +51,9 @@ public:
 
     /** Reads the manager's slot and shows it. */
     void refresh();
+    /** The editor's timer: counts down a shown error (errorRefreshes ticks), then refreshes. */
+    void timerTick();
+    static constexpr int errorRefreshes = 45; // about 3 s at the editor's 15 Hz
     /** Shows `message` in red in place of the name for about three seconds. */
     void showError (const juce::String& message);
 

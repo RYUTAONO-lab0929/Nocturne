@@ -55,6 +55,16 @@ void writePreset (const juce::File& dir, const juce::String& stem, const juce::S
     REQUIRE (presetFile (dir, stem).replaceWithText (juce::String (state::writePresetText (v, name.toStdString()))));
 }
 
+/** Dispatches a key press the way a ComponentPeer does: the focused component
+    first, then each parent until one uses it. Returns the one that did. */
+juce::Component* dispatchKey (juce::Component& focused, const juce::KeyPress& key)
+{
+    for (auto* c = &focused; c != nullptr; c = c->getParentComponent())
+        if (c->keyPressed (key))
+            return c;
+    return nullptr;
+}
+
 juce::RangedAudioParameter& paramOf (NocturneProcessor& p, const char* id) { return *p.getState().getParameter (id); }
 float hostValue (NocturneProcessor& p, const char* id) { return p.getState().getRawParameterValue (id)->load(); }
 
@@ -403,12 +413,24 @@ TEST_CASE ("Presets: name and number persist in the session; old sessions load w
     loadState (r, fromXml (*junk));
     CHECK_FALSE (r.getPresetManager().getStatus().hasPreset);
     junk->getChildByName ("PRESET")->setAttribute ("name", "Escape");
-    junk->getChildByName ("PRESET")->setAttribute ("file", "user:../../secret.nocturnepreset");
     junk->getChildByName ("PRESET")->setAttribute ("program", "x7");
+    // A key that resolves to a listed preset is followed ...
+    junk->getChildByName ("PRESET")->setAttribute ("file", "factory:amber.nocturnepreset");
     loadState (r, fromXml (*junk));
-    CHECK (r.getPresetManager().getStatus().name == "Escape");
-    CHECK (r.getPresetManager().getStatus().program == 0);
-    CHECK_FALSE (r.getPresetManager().currentRef().valid());
+    CHECK (r.getPresetManager().currentRef() == state::PresetRef { 0, 0 });
+    // ... but not when it climbs out of its folder or is absolute, even though
+    // both of these name the same listed file.
+    const auto amber = presetFile (t.factory, "amber").getFullPathName();
+    for (const auto& key : { juce::String ("user:../factory/amber.nocturnepreset"), "user:" + amber, "factory:" + amber,
+                             juce::String ("factory:sub/../../factory/amber.nocturnepreset") })
+    {
+        INFO (key);
+        junk->getChildByName ("PRESET")->setAttribute ("file", key);
+        loadState (r, fromXml (*junk));
+        CHECK (r.getPresetManager().getStatus().name == "Escape");
+        CHECK (r.getPresetManager().getStatus().program == 0);
+        CHECK_FALSE (r.getPresetManager().currentRef().valid());
+    }
 }
 
 // ============================================================== GUI: footer strip
@@ -547,6 +569,21 @@ TEST_CASE ("Preset browser: every button does its action; factory presets are re
     CHECK (br->isMessageError());
     CHECK (br->getMessage().getText().contains ("already exists"));
 
+    // The name field keeps to 64 bytes of UTF-8, not 64 characters.
+    juce::String wide;
+    for (int i = 0; i < 40; ++i)
+        wide += juce::String::charToString ((juce::juce_wchar) 0xe9); // two bytes each
+    br->getNameField().setText (wide, true);
+    // onTextChange is posted: run the message loop until it has cut the text (2 s at most, #214).
+    for (int i = 0; i < 200 && br->getNameField().getText().getNumBytesAsUTF8() > 64; ++i)
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+    CHECK (br->getNameField().getText().getNumBytesAsUTF8() == 64);
+    CHECK (br->getNameField().getText().length() == 32);
+    CHECK (br->isMessageError());
+    br->getNameField().setText (juce::String::repeatedString ("n", 64), true);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+    CHECK (br->getNameField().getText().length() == 64);
+
     // Save writes over the current user preset.
     paramOf (p, kCutoff).setValueNotifyingHost (0.9f);
     click (br->getButton (gui::PresetBrowser::saveId));
@@ -592,7 +629,10 @@ TEST_CASE ("Preset browser: every button does its action; factory presets are re
     CHECK (p.getPresetManager().getStatus().name == "Amber");
     CHECK (br->getPresetList().keyPressed (juce::KeyPress (juce::KeyPress::downKey)));
     CHECK (br->getSelectedProgram() == 1);
-    CHECK (br->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
+    // Escape is pressed with the preset list focused: the list does not use it,
+    // so it travels up the parents (as the peer dispatches it) to the browser.
+    CHECK_FALSE (br->getPresetList().keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
+    CHECK (dispatchKey (br->getPresetList(), juce::KeyPress (juce::KeyPress::escapeKey)) == br);
     CHECK_FALSE (br->isVisible());
 
     // Close and reopen: the current preset is selected; bad files are reported.

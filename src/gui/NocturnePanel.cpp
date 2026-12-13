@@ -506,7 +506,7 @@ void NocturnePanel::openPresetBrowser()
 
 void NocturnePanel::refreshPresets()
 {
-    presetBar->refresh();
+    presetBar->timerTick();
     if (presetBrowser != nullptr)
         presetBrowser->refreshIfChanged();
 }

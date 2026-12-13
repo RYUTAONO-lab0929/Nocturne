@@ -8,6 +8,8 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <cmath>
+#include <limits>
 #include <random>
 #include <string>
 
@@ -210,6 +212,37 @@ TEST_CASE ("Preset values round-trip bit-exactly through a file", "[preset][libr
     CHECK (detail::formatFloatExact (0.1f) == "0.1");
     CHECK (detail::formatFloatExact (0.0f) == "0");
 
+    // Tiny values, subnormals, large values and negative zero round-trip too
+    // (exponent form when no fixed form of up to 12 decimals does).
+    const float special[] = { 1e-40f, -1e-40f, 1.4e-45f, std::numeric_limits<float>::denorm_min(),
+                              std::numeric_limits<float>::min(), -std::numeric_limits<float>::min(),
+                              1e-7f, 1.5e-5f, -3.3e-9f, 123456.78f, 9.99e6f, 3.0e38f,
+                              std::numeric_limits<float>::max(), -std::numeric_limits<float>::max(), -0.0f };
+    for (float v : special)
+    {
+        const auto text = detail::formatFloatExact (v);
+        INFO (text);
+        double back = 0.0;
+        REQUIRE (detail::parseNumber (text, back));
+        const float f = static_cast<float> (back);
+        CHECK (std::memcmp (&f, &v, sizeof (float)) == 0);
+    }
+    CHECK (detail::formatFloatExact (-0.0f) == "-0");
+    CHECK (detail::formatFloatExact (1e-40f).find ('e') != std::string::npos);
+    std::uniform_real_distribution<float> expo (-45.0f, 38.0f);
+    for (int i = 0; i < 20000; ++i)
+    {
+        const float v = (i % 2 ? -1.0f : 1.0f) * std::pow (10.0f, expo (rng));
+        if (! std::isfinite (v))
+            continue;
+        const auto text = detail::formatFloatExact (v);
+        INFO (text);
+        double back = 0.0;
+        REQUIRE (detail::parseNumber (text, back));
+        const float f = static_cast<float> (back);
+        REQUIRE (std::memcmp (&f, &v, sizeof (float)) == 0);
+    }
+
     TempDir tmp;
     PresetLibrary lib ({}, tmp.path);
     lib.scan();
@@ -295,7 +328,7 @@ TEST_CASE ("Preset library: save as, overwrite, rename and delete touch user pre
     CHECK_FALSE (lib.saveAs (-1, "", v, {}).ok);
     CHECK_FALSE (lib.saveAs (-1, std::string (65, 'n'), v, {}).ok);
     CHECK_FALSE (lib.saveAs (-1, "Tab\there", v, {}).ok);
-    CHECK (lib.saveAs (-1, "night mist", v, {}, true).ok); // explicit replace
+    CHECK_FALSE (lib.saveAs (-1, "NIGHT MIST", v, {}).ok);
     CHECK (lib.banks()[(std::size_t) lib.userRootBank()].presets.size() == 1);
 
     // Overwrite keeps name and file.
@@ -335,4 +368,81 @@ TEST_CASE ("Preset file names are safe for every file system", "[preset][library
     CHECK (PresetLibrary::fileNameFor ("..hidden.") == ext ("hidden"));
     CHECK (PresetLibrary::fileNameFor ("...") == ext ("Preset"));
     CHECK (PresetLibrary::fileNameFor ("Br\xC3\xBCme") == ext ("Br\xC3\xBCme")); // UTF-8 kept
+}
+
+TEST_CASE ("Preset library: a name clash is found whatever the file is called", "[preset][library]")
+{
+    TempDir tmp;
+    writeFile (tmp.path / "u" / ext ("a"), preset ("Night Mist"));
+    PresetLibrary lib ({}, tmp.path / "u");
+    lib.scan();
+    REQUIRE (lib.numPresets() == 1);
+    const auto clash = lib.saveAs (-1, "night mist", defaults(), {});
+    CHECK_FALSE (clash.ok);
+    CHECK (clash.error.find ("already exists") != std::string::npos);
+    CHECK_FALSE (fs::exists (tmp.path / "u" / ext ("night mist")));
+    REQUIRE (lib.saveAs (-1, "Other", defaults(), {}).ok);
+    CHECK_FALSE (lib.rename (lib.findByName ("Other"), "NIGHT MIST").ok);
+    CHECK (lib.numPresets() == 2);
+}
+
+TEST_CASE ("Preset library: symbolic links and hidden files are skipped", "[preset][library]")
+{
+    TempDir tmp;
+    const auto outside = tmp.path / "outside";
+    writeFile (outside / ext ("far"), preset ("Far Away"));
+    writeFile (tmp.path / "u" / ext ("real"), preset ("Real"));
+    writeFile (tmp.path / "u" / ext (".x"), preset ("Hidden"));
+    writeFile (tmp.path / "u" / ".cache" / ext ("y"), preset ("Hidden Folder"));
+    std::error_code ec;
+    fs::create_directory_symlink (outside, tmp.path / "u" / "Linked", ec);
+    REQUIRE_FALSE (ec);
+    fs::create_symlink (outside / ext ("far"), tmp.path / "u" / ext ("link"), ec);
+    REQUIRE_FALSE (ec);
+    PresetLibrary lib ({}, tmp.path / "u");
+    lib.scan();
+    CHECK (bankNames (lib) == std::vector<std::string> { "User" });
+    CHECK (presetNames (lib.banks()[0]) == std::vector<std::string> { "Real" });
+    CHECK (lib.issues().empty());
+    CHECK_FALSE (lib.findByName ("Far Away").valid());
+    CHECK_FALSE (lib.findByName ("Hidden").valid());
+}
+
+TEST_CASE ("Preset library: the scan stops after the per-root entry limit", "[preset][library]")
+{
+    TempDir tmp;
+    // Many folders and non-preset files, few presets: the entry cap applies.
+    for (int i = 0; i < 30; ++i)
+        writeFile (tmp.path / "f" / ("d" + std::to_string (i)) / "notes.txt", "x");
+    writeFile (tmp.path / "f" / ext ("p"), preset ("P"));
+    PresetLibrary lib (tmp.path / "f", {});
+    lib.setLimits ({ kMaxPresetsPerRoot, 20 });
+    lib.scan();
+    CHECK (lib.numPresets() <= 1);
+    REQUIRE (lib.issues().size() == 1);
+    CHECK (lib.issues()[0].error.find ("files and folders") != std::string::npos);
+    lib.setLimits ({});
+    lib.scan();
+    CHECK (lib.numPresets() == 1);
+    CHECK (lib.issues().empty());
+}
+
+TEST_CASE ("Preset library: a failed write leaves no temporary file", "[preset][library]")
+{
+    TempDir tmp;
+    const auto file = tmp.path / "u" / ext ("Keep");
+    writeFile (file, preset ("Keep"));
+    PresetLibrary lib ({}, tmp.path / "u");
+    lib.scan();
+    const auto ref = lib.findByName ("Keep");
+    REQUIRE (ref.valid());
+    // The target turns into a folder: the final rename fails.
+    fs::remove (file);
+    fs::create_directories (file / "inside");
+    const auto r = lib.overwrite (ref, defaults(), {});
+    CHECK_FALSE (r.ok);
+    CHECK (r.error.find ("cannot write") != std::string::npos);
+    CHECK (fs::is_directory (file));
+    for (const auto& e : fs::recursive_directory_iterator (tmp.path))
+        CHECK (e.path().filename().string().find (".tmp") == std::string::npos);
 }

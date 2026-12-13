@@ -23,6 +23,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -292,28 +293,70 @@ inline std::string formatNumber (double v)
     return frac.empty() ? s : s + "." + frac;
 }
 
-/** The shortest of 6..12 fixed decimals that parses back to exactly `v` as a
-    32-bit float (the type parameters are kept in), so a preset written and read
-    again holds bit-identical values (#55). Values that need no more than six
-    decimals are written as before (formatNumber). |v| < 1e6. */
+/** True when `a` and `b` are the same 32-bit pattern (so -0 differs from 0). */
+inline bool sameBits (float a, float b) noexcept { return std::memcmp (&a, &b, sizeof (float)) == 0; }
+
+/** Text that parses back (parseNumber) to exactly `v`, bit for bit, so a preset
+    written and read again holds identical values (#55):
+      - the shortest of 6..12 fixed decimals that does (values that need no more
+        than six are written as formatNumber always wrote them), for |v| < 1e6;
+      - otherwise (tiny values such as 1e-7, subnormals, large values) the
+        shortest decimal exponent form with 1..12 significant digits,
+        "1.4e-45", which parseNumber has always read;
+      - negative zero as "-0".
+    Non-finite values (never in a parameter) are written as "0". */
 inline std::string formatFloatExact (float v)
 {
-    std::string best;
-    for (int decimals = 6; decimals <= 12; ++decimals)
-    {
-        const double scale = std::pow (10.0, decimals);
-        const auto scaled = static_cast<long long> (std::llround (std::fabs ((double) v) * scale));
-        std::string s = (v < 0 && scaled != 0 ? "-" : "") + std::to_string (scaled / (long long) scale);
-        auto frac = std::to_string (scaled % (long long) scale);
-        frac.insert (0, (std::size_t) decimals - frac.size(), '0');
-        while (! frac.empty() && frac.back() == '0')
-            frac.pop_back();
-        best = frac.empty() ? s : s + "." + frac;
+    if (! std::isfinite (v))
+        return "0";
+    if (v == 0.0f)
+        return std::signbit (v) ? "-0" : "0";
+    const auto roundTrips = [v] (const std::string& text) {
         double back = 0.0;
-        if (parseNumber (best, back) && static_cast<float> (back) == v)
-            break;
-    }
-    return best;
+        return parseNumber (text, back) && sameBits (static_cast<float> (back), v);
+    };
+    const double mag = std::fabs ((double) v);
+    if (mag < 1.0e6)
+        for (int decimals = 6; decimals <= 12; ++decimals)
+        {
+            const auto scale = (long long) std::llround (std::pow (10.0, decimals));
+            const auto scaled = static_cast<long long> (std::llround (mag * (double) scale));
+            if (scaled == 0)
+                continue;
+            std::string s = (v < 0 ? "-" : "") + std::to_string (scaled / scale);
+            auto frac = std::to_string (scaled % scale);
+            frac.insert (0, (std::size_t) decimals - frac.size(), '0');
+            while (! frac.empty() && frac.back() == '0')
+                frac.pop_back();
+            s = frac.empty() ? s : s + "." + frac;
+            if (roundTrips (s))
+                return s;
+        }
+    // Exponent form: d[.ddd]e<exp>, the fewest significant digits that round-trip.
+    std::string last;
+    const int exp10 = (int) std::floor (std::log10 (mag));
+    for (int digits = 1; digits <= 12; ++digits)
+        for (int e : { exp10, exp10 - 1, exp10 + 1 }) // log10 may be off by one at the edges
+        {
+            const double scaled = mag / std::pow (10.0, e - (digits - 1));
+            auto m = (long long) std::llround (scaled);
+            if (m <= 0)
+                continue;
+            auto mantissa = std::to_string (m);
+            if ((int) mantissa.size() != digits)
+                continue; // not this exponent
+            std::string s = (v < 0 ? "-" : "") + mantissa.substr (0, 1);
+            auto rest = mantissa.substr (1);
+            while (! rest.empty() && rest.back() == '0')
+                rest.pop_back();
+            if (! rest.empty())
+                s += "." + rest;
+            s += "e" + std::to_string (e);
+            last = s;
+            if (roundTrips (s))
+                return s;
+        }
+    return last;
 }
 
 inline bool isIdChar (char c) noexcept { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; }

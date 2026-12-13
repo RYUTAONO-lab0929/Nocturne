@@ -43,6 +43,7 @@ juce::File PresetManager::defaultFactoryRoot()
 
 void PresetManager::setRoots (const juce::File& factoryRoot, const juce::File& userRoot)
 {
+    JUCE_ASSERT_MESSAGE_THREAD
     library.setRoots (toPath (factoryRoot), toPath (userRoot));
     scanned = false;
 }
@@ -56,6 +57,7 @@ state::PresetLibrary& PresetManager::getLibrary()
 
 void PresetManager::rescan()
 {
+    JUCE_ASSERT_MESSAGE_THREAD
     library.scan();
     scanned = true;
     // The current preset's numbers follow the library (files may have come or gone).
@@ -165,6 +167,7 @@ void PresetManager::setCurrent (state::PresetRef ref, const state::LoadResult* l
 
 PresetManager::Result PresetManager::load (state::PresetRef ref)
 {
+    JUCE_ASSERT_MESSAGE_THREAD
     auto& lib = getLibrary();
     const auto loaded = lib.load (ref);
     if (! loaded.ok)
@@ -209,6 +212,7 @@ PresetManager::Result PresetManager::previous()
 
 PresetManager::Result PresetManager::save()
 {
+    JUCE_ASSERT_MESSAGE_THREAD
     auto& lib = getLibrary();
     const auto ref = currentRef();
     if (ref.valid() && lib.banks()[(std::size_t) ref.bank].isUser())
@@ -225,6 +229,7 @@ PresetManager::Result PresetManager::save()
 
 PresetManager::Result PresetManager::saveAs (const juce::String& name, int userBank)
 {
+    JUCE_ASSERT_MESSAGE_THREAD
     auto& lib = getLibrary();
     const auto r = lib.saveAs (userBank, name.toStdString(), host.currentValues(), host.currentSequence());
     if (! r.ok)
@@ -235,6 +240,7 @@ PresetManager::Result PresetManager::saveAs (const juce::String& name, int userB
 
 PresetManager::Result PresetManager::rename (state::PresetRef ref, const juce::String& newName)
 {
+    JUCE_ASSERT_MESSAGE_THREAD
     auto& lib = getLibrary();
     const bool wasCurrent = ref.valid() && currentRef() == ref;
     const auto r = lib.rename (ref, newName.toStdString());
@@ -259,6 +265,7 @@ PresetManager::Result PresetManager::rename (state::PresetRef ref, const juce::S
 
 PresetManager::Result PresetManager::remove (state::PresetRef ref)
 {
+    JUCE_ASSERT_MESSAGE_THREAD
     auto& lib = getLibrary();
     const auto* e = lib.entry (ref);
     if (e == nullptr)
