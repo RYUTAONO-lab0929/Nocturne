@@ -122,9 +122,11 @@ public:
     }
 
     /** glide: slide from this voice's last pitch (if it has one) to the new
-        note, per `g` (the engine decides whether glide applies to this note). */
+        note, per `g` (the engine decides whether glide applies to this note).
+        retrigger = false on a voice whose gate is on: legato, only the pitch
+        moves; the envelopes and the velocity carry on (unison key modes). */
     void start (int midiNote, float vel, uint64_t timestamp, bool glide = false,
-                const SynthParams::Glide& g = {}) noexcept
+                const SynthParams::Glide& g = {}, bool retrigger = true) noexcept
     {
         // Pitch the voice is at now (its note plus any glide still in progress).
         const double from = static_cast<double> (note) + glideOffset;
@@ -137,6 +139,12 @@ public:
             // FR: a fixed rate (seconds per octave), so wider intervals take
             // longer; FT: every glide takes the same time.
             glideStep = g.fixedTime() ? std::abs (glideOffset) / samples : 12.0 / samples;
+        }
+        if (! retrigger && gate)
+        {
+            note = midiNote;
+            startedAt = timestamp;
+            return;
         }
         if (! isActive())
         {

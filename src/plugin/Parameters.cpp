@@ -87,7 +87,8 @@ ParameterSnapshot::ParameterSnapshot (juce::AudioProcessorValueTreeState& s)
       atF2 (raw (s, pid::atFreq2)), atLp (raw (s, pid::atLpf)), atHp (raw (s, pid::atHpf)), atAmpD (raw (s, pid::atAmp)),
       atLfo (raw (s, pid::atLfoAmt)),
       glOn (raw (s, pid::glideOn)), glRate (raw (s, pid::glideRate)), glMode (raw (s, pid::glideMode)),
-      pan (raw (s, pid::panSpread)), uniOn (raw (s, pid::unisonOn)), uniMode (raw (s, pid::unisonMode))
+      pan (raw (s, pid::panSpread)), uniOn (raw (s, pid::unisonOn)), uniMode (raw (s, pid::unisonMode)),
+      keyMode (raw (s, pid::keyMode))
 {
 }
 
@@ -153,6 +154,7 @@ dsp::SynthParams ParameterSnapshot::read (float pitchBendSemis) const noexcept
     h.panSpread = pan->load();
     h.unisonOn = on (uniOn);
     h.unisonMode = uniMode->load();
+    h.keyMode = keyMode->load();
     return hw::toSynthParams (h, pitchBendSemis);
 }
 
