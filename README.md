@@ -41,7 +41,7 @@ cmake --build --preset release --target nocturne_plugin_tests   # plug-in integr
 tests/scripts/test_install.sh && tests/scripts/test_update.sh   # script tests (temporary HOME)
 cd tools/analysis && python3 -m venv .venv && .venv/bin/pip install --require-hashes -r requirements.txt && .venv/bin/python -m pytest
 ```
-The Python suite includes doc checks: [`test_user_manual.py`](tools/analysis/tests/test_user_manual.py) fails if the user manual misses, misnames or mis-describes the range or choices of any parameter. CI (`.github/workflows/ci.yml`) runs all of these on every pull request. The test layers are described in [DSP_ARCHITECTURE.md](docs/architecture/DSP_ARCHITECTURE.md#5-testing-layers).
+The Python suite includes doc checks: [`test_user_manual.py`](tools/analysis/tests/test_user_manual.py) fails if the user manual misses, misnames or mis-describes the range or choices of any parameter. [`test_ableton_checklist.py`](tools/analysis/tests/test_ableton_checklist.py) fails if the Ableton checklist misses a MASTER_PLAN §17 item or marks one verified without naming a test. CI (`.github/workflows/ci.yml`) runs all of these on every pull request. The test layers are described in [DSP_ARCHITECTURE.md](docs/architecture/DSP_ARCHITECTURE.md#5-testing-layers).
 
 ## Documentation
 - [User manual](docs/manual/USER_MANUAL.md): every control, signal flow, MIDI, presets, troubleshooting.
@@ -49,6 +49,7 @@ The Python suite includes doc checks: [`test_user_manual.py`](tools/analysis/tes
 - Specs: [feature parity](docs/specs/FEATURE_PARITY.md), [parameter matrix](docs/specs/PARAMETER_MATRIX.csv), [parameter mapping](docs/specs/PARAMETER_MAPPING.md), [signal flow](docs/specs/SIGNAL_FLOW.md), [effects](docs/specs/EFFECTS.md), [state format](docs/specs/STATE_FORMAT.md).
 - Research on the reference instrument: [`docs/research/`](docs/research/) (open questions in [UNKNOWN_PARAMETERS.md](docs/research/UNKNOWN_PARAMETERS.md)).
 - [Packaging and release](docs/release/PACKAGING.md), [CPU benchmark](docs/perf/BENCHMARK.md), [analysis toolkit](docs/qa/ANALYSIS_TOOLKIT.md).
+- [Ableton Live 12 checklist](docs/validation/ABLETON.md): what CI proves outside the host, and the manual checks to run in Live (not run yet: host-unverified).
 
 ## Layout
 `src/dsp` JUCE-free engine · `src/plugin` JUCE wrapper · `src/state` parameter schema and state format · `src/gui` editor · `tests/` Catch2 tests · `tools/` render, benchmark & analysis · `docs/research` Prophet-6 study · `docs/specs` parity/parameter matrices · `project/` live status.
