@@ -1,0 +1,871 @@
+# Nocturne user manual
+
+This manual describes what **Nocturne** does today, control by control. Nocturne is
+an original six-voice, analog-style software synthesizer for macOS on Apple silicon
+(VST3, AU and Standalone). It was designed through a clean-room study of the
+Sequential Prophet-6's architecture. It is not affiliated with or endorsed by
+Sequential LLC, and "Prophet-6" is used only to name the instrument that was studied.
+
+Everything here is written about Nocturne's own behaviour. Where the manual compares
+with the hardware it gives a page reference to the hardware's documentation
+(`[OM p.N]` = Prophet-6 Operation Manual, `[ADD p.N]` = the OS 1.6.7 addendum) and an
+evidence tag:
+
+- **DOCUMENTED**: the hardware's documentation says so.
+- **INFERRED**: Nocturne's own choice, reasoned from the documentation; the hardware
+  may differ.
+- **UNVERIFIED**: unknown on the hardware; Nocturne uses a placeholder.
+- **UNSUPPORTED**: not a hardware feature (a Nocturne-only setting).
+
+No hardware measurements exist yet. Nocturne does **not** claim to sound like a
+Prophet-6. Ranges, curves and timings that the manual gives in seconds, hertz,
+octaves or decibels are Nocturne's choices (INFERRED) unless it says otherwise. The
+open questions are listed in [UNKNOWN_PARAMETERS.md](../research/UNKNOWN_PARAMETERS.md).
+
+Contents: [Quick start](#quick-start) · [Signal flow](#signal-flow) ·
+[Using the panel](#using-the-panel) · [Controls](#controls) ·
+[Voices, unison and chord memory](#voices-unison-and-chord-memory) ·
+[Effects](#effects) · [Global settings](#global-settings) · [MIDI](#midi) ·
+[Presets and state](#presets-and-state) ·
+[Known differences from the hardware](#known-differences-from-the-hardware) ·
+[Troubleshooting](#troubleshooting)
+
+## Quick start
+
+1. Install Nocturne (see the [README](../../README.md#install-update-uninstall)) and
+   load it on a MIDI (instrument) track in your DAW, or open `Nocturne.app`.
+2. Play. The initial patch is a single sawtooth (Osc 1) through an open low-pass
+   filter with a short amp envelope.
+3. Turn **Filter > Cutoff** down and **Resonance** up, then raise **Env Amt** to let
+   the filter envelope open the filter on every note.
+4. Bring in **Mixer > Osc 2**, detune it with **Oscillator 2 > Fine**, and add
+   **Vintage > Slop** for slow analog-style drift.
+5. Switch **Effects > FX On** on and pick an effect for **Effect A** and **Effect B**.
+
+## Signal flow
+
+Each of the six voices has its own copy of everything up to the VCA:
+
+```
+            Osc 2 (master) ──sync──▶ Osc 1 (slave) ──▶ Sub (triangle, 1 octave below Osc 1)
+               │                        │                  │
+               │      white noise       │                  │
+               ▼          ▼             ▼                  ▼
+          ┌──────────────── Mixer (4 levels, soft overdrive above a knee) ────────────────┐
+                                         ▼
+                      HP filter (2-pole) ──▶ LP filter (4-pole, self-oscillating)
+                                         ▼
+                      VCA (amp envelope × Amount × velocity, LFO, aftertouch)
+                                         ▼
+                      Pan Spread (voices alternate left / right)
+   all six voices ──▶ sum ──▶ Distortion ──▶ Effect A ──▶ Effect B ──▶ Master Volume ──▶ output stage ──▶ L / R
+```
+
+Modulation inside each voice: the filter envelope (to both filters and to Poly Mod),
+the amp envelope (to the VCA), Poly Mod (the voice's own filter envelope and Osc 2,
+to Osc 1's pitch, shape and pulse width and to both filter cutoffs), key tracking
+and velocity. Shared by all voices: one LFO, the mod wheel, aftertouch (channel
+pressure) and the pitch wheel.
+
+Evidence: the order of the two filters is a hypothesis (HPF first, INFERRED; the
+hardware order is UNVERIFIED, U-FLT-5, [FILTER_ORDER.md](../architecture/FILTER_ORDER.md)),
+and so is the place of the distortion before the effects (U-OUT-3). The full
+diagram with page references is in [SIGNAL_FLOW.md](../specs/SIGNAL_FLOW.md); the
+engine itself is described in [DSP_ARCHITECTURE.md](../architecture/DSP_ARCHITECTURE.md).
+
+**Latency.** Below a 176.4 kHz sample rate the LP filter runs at twice the sample
+rate, which delays the whole output by 47 samples (about 1 ms at 48 kHz). Nocturne
+reports this to the host, so DAWs compensate for it. From 176.4 kHz up the latency
+is 0.
+
+## Using the panel
+
+The editor shows every control, grouped into the sections listed below. The section
+layout is still preliminary: the finished panel (walnut frame, displays, LEDs) is
+planned in [#54](https://github.com/RYUTAONO-lab0929/Nocturne/issues/54),
+[#51](https://github.com/RYUTAONO-lab0929/Nocturne/issues/51) and
+[#53](https://github.com/RYUTAONO-lab0929/Nocturne/issues/53). Captions are printed in
+capitals on the panel.
+
+- **Knobs**: drag up or down (hold Shift or Cmd for fine moves), use the mouse wheel,
+  or focus the knob and use the arrow keys (Shift = fine), Page Up / Page Down (big
+  steps) and Home / End (minimum / maximum). Double-click resets the knob to its
+  default. While a knob is hovered or dragged its value is shown under it, with units.
+- **Switches** (on / off) toggle with a click.
+- **Menus** (choice controls) open with a click.
+- The window has a fixed size. Resizing, MIDI learn and an undo/redo history inside
+  the plug-in are planned ([#56](https://github.com/RYUTAONO-lab0929/Nocturne/issues/56));
+  your DAW's own undo and automation work today.
+
+Opening or closing the editor does not change the sound.
+
+## Controls
+
+How to read the tables:
+
+- **Control**: the caption on the panel. The host shows the longer parameter name
+  (for example "LPF Cutoff"), which the descriptions also give.
+- **ID**: the permanent parameter ID. Sessions, preset files and automation use it.
+- **Range**: the parameter's own range, then what the panel and the host display.
+  Choice controls list their choices in index order (index 0 first).
+- **Default**: the value of the initial patch (and of a double-click reset).
+- **Auto**: whether the host can automate the control.
+- **HW CC / NRPN**: the controller and NRPN numbers the *hardware* documents for the
+  same function, from [PARAMETER_MATRIX.csv](../specs/PARAMETER_MATRIX.csv) (OM
+  p.76, p.79-80). **Nocturne does not respond to them yet**: receiving the documented
+  CC/NRPN map is planned in [#57](https://github.com/RYUTAONO-lab0929/Nocturne/issues/57).
+  "—" = no documented number. Today, use your DAW's automation or its own MIDI
+  mapping to move these controls.
+
+Bipolar controls (0–254) have their zero at the centre, 127. Bipolar percentages run
+from −100 % (full negative) through 0 % to +100 %.
+
+<!-- controls:begin -->
+
+### Poly Mod
+
+Poly Mod lets two sources in each voice modulate parts of the same voice: that
+voice's own **filter envelope** and its own **Osc 2** output (at audio rate, so it
+can do FM). The two amounts are added and sent to every destination that is
+switched on. [OM p.36-37] DOCUMENTED for the sources, amounts and destinations; the
+full-scale depths are INFERRED (U-PM-1).
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| Filter Env | `polymod_fenv_amt` | 0–254, shown −100 % … +100 % | 127 (0 %) | Yes | NRPN 143 |
+| Osc 2 | `polymod_osc2_amt` | 0–254, shown −100 % … +100 % | 127 (0 %) | Yes | NRPN 144 |
+| Freq 1 | `polymod_dest_freq1` | Off / On | Off | Yes | NRPN 145 |
+| Shape 1 | `polymod_dest_shape1` | Off / On | Off | Yes | NRPN 146 |
+| PW 1 | `polymod_dest_pw1` | Off / On | Off | Yes | NRPN 147 |
+| LP Filter | `polymod_dest_lpf` | Off / On | Off | Yes | NRPN 148 |
+| HP Filter | `polymod_dest_hpf` | Off / On | Off | Yes | NRPN 149 |
+
+- **Filter Env** (`polymod_fenv_amt`) — "Poly Mod Filter Env". How much of the
+  voice's filter envelope goes into Poly Mod, positive or negative. Combined with the
+  filter's own Env Amt it can reshape the filter sweep (the hardware's "response"
+  technique, [OM p.25-26]); in Nocturne both paths currently scale the same way, so
+  the combination only changes the depth (INFERRED, U-ENV-3, [#25](https://github.com/RYUTAONO-lab0929/Nocturne/issues/25)).
+- **Osc 2** (`polymod_osc2_amt`) — "Poly Mod Osc 2". How much of Osc 2's waveform
+  goes into Poly Mod. With **Freq 1** on this is frequency modulation of Osc 1 by
+  Osc 2; with Osc 2's **Low Freq** on, Osc 2 acts as a second, per-voice LFO.
+- **Freq 1** (`polymod_dest_freq1`) — "Poly Mod Dest Freq 1". Sends Poly Mod to
+  Osc 1's pitch, exponentially, ±4 octaves at full amount (INFERRED). The sub
+  oscillator follows Osc 1.
+- **Shape 1** (`polymod_dest_shape1`) — "Poly Mod Dest Shape 1". Moves Osc 1's
+  shape by up to its whole range (clamped at the ends, INFERRED).
+- **PW 1** (`polymod_dest_pw1`) — "Poly Mod Dest PW 1". Moves Osc 1's pulse width by
+  up to ±45 % of the cycle, kept within 2–98 % (INFERRED). Only heard when Osc 1's
+  shape contains the pulse.
+- **LP Filter** (`polymod_dest_lpf`) — "Poly Mod Dest LP Filter". Moves the LP
+  filter cutoff by up to ±7 octaves (INFERRED).
+- **HP Filter** (`polymod_dest_hpf`) — "Poly Mod Dest HP Filter". Moves the HP
+  filter cutoff by up to ±7 octaves (INFERRED).
+
+### Oscillator 1
+
+Each voice has two band-limited oscillators whose shape morphs continuously from
+triangle through sawtooth to pulse [OM p.17-18]. The phase runs freely (it is not
+reset on a new note). The morph model is described in
+[OSC_MORPH.md](../architecture/OSC_MORPH.md) (INFERRED; the hardware's morph curve is
+UNVERIFIED, U-OSC-1).
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| Frequency | `osc1_freq` | 0–60 in semitone steps, shown −24 st … +36 st | 24 (0 st) | Yes | CC 67 · NRPN 0 |
+| Fine | `osc1_fine` | 0–254, shown −50 ct … +50 ct | 127 (0 ct) | Yes | — |
+| Shape | `osc1_shape` | 0–254, shown as the raw value | 127 (sawtooth) | Yes | CC 70 · NRPN 3 |
+| Pulse Width | `osc1_pw` | 0–255, shown as the raw value | 127.5 (square) | Yes | CC 71 · NRPN 4 |
+| Sync | `osc1_sync` | Off / On | Off | Yes | NRPN 1 |
+
+- **Frequency** (`osc1_freq`) — "Osc 1 Frequency". Coarse tuning in semitones.
+  24 plays the note you press; each step is one semitone, so the range is two
+  octaves down to three octaves up. The 0–60 range is DOCUMENTED [OM p.18, p.79];
+  which value is "in tune" is INFERRED (U-OSC-3).
+- **Fine** (`osc1_fine`) — "Osc 1 Fine". Fine tuning, ±50 cents, linear. A Nocturne
+  addition: the hardware has a fine control on Osc 2 only, so there is no hardware
+  number for it.
+- **Shape** (`osc1_shape`) — "Osc 1 Shape". 0 = triangle, 127 = sawtooth,
+  254 = pulse. From 0 to 127 the triangle's peak slides to the end of the cycle until
+  it becomes a sawtooth (the level stays even); from 127 to 254 the sawtooth
+  crossfades into the pulse.
+- **Pulse Width** (`osc1_pw`) — "Osc 1 Pulse Width". The pulse's duty cycle. The
+  centre is a square wave; it narrows toward both ends (5 % … 95 % of the cycle,
+  linear, INFERRED; U-OSC-2). Only audible where the shape contains the pulse
+  (above 127).
+- **Sync** (`osc1_sync`) — "Osc 1 Sync". Hard sync: Osc 1 restarts its cycle
+  whenever Osc 2 starts a new one, so Osc 2 sets the pitch and Osc 1's Frequency
+  changes the timbre [OM p.19]. The reset is band-limited.
+
+### Oscillator 2
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| Frequency | `osc2_freq` | 0–60 in semitone steps, shown −24 st … +36 st | 24 (0 st) | Yes | CC 75 · NRPN 5 |
+| Fine | `osc2_fine` | 0–254, shown −50 ct … +50 ct | 127 (0 ct) | Yes | CC 76 · NRPN 6 |
+| Shape | `osc2_shape` | 0–254, shown as the raw value | 127 (sawtooth) | Yes | CC 78 · NRPN 8 |
+| Pulse Width | `osc2_pw` | 0–255, shown as the raw value | 127.5 (square) | Yes | CC 79 · NRPN 9 |
+| Low Freq | `osc2_low_freq` | Off / On | Off | Yes | NRPN 10 |
+| Keyboard | `osc2_keyboard` | Off / On | On | Yes | NRPN 11 |
+
+- **Frequency** (`osc2_freq`) — "Osc 2 Frequency". As Osc 1's Frequency.
+- **Fine** (`osc2_fine`) — "Osc 2 Fine". ±50 cents (span DOCUMENTED [OM p.18];
+  centre at 127 and linear law INFERRED). Detune Osc 2 slightly against Osc 1 for a
+  thicker sound.
+- **Shape** (`osc2_shape`) — "Osc 2 Shape". As Osc 1's Shape.
+- **Pulse Width** (`osc2_pw`) — "Osc 2 Pulse Width". As Osc 1's Pulse Width.
+- **Low Freq** (`osc2_low_freq`) — "Osc 2 Low Freq". Drops Osc 2 seven octaves
+  (1/128 of its pitch, e.g. A3 → 1.7 Hz), so it can serve as a slow per-voice
+  modulation source through Poly Mod [OM p.19]. The ratio is INFERRED (U-OSC-4).
+- **Keyboard** (`osc2_keyboard`) — "Osc 2 Keyboard". On: Osc 2 follows the notes.
+  Off: Osc 2 ignores them and stays at C4 (plus its Frequency and Fine and the pitch
+  wheel), which is useful for drones and fixed-pitch modulation [OM p.19]. The C4
+  base note is INFERRED. Glide moves Osc 2 only when Keyboard is on.
+
+### Mixer
+
+The four sources are summed before the filters. One source at full level passes
+cleanly; several sources near full level drive the summing stage into a soft,
+slightly asymmetric overdrive, as the hardware's mixer can be overdriven [OM p.21].
+The curve is INFERRED (U-FLT-3, [MIXER_MODEL.md](../architecture/MIXER_MODEL.md)).
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| Osc 1 | `osc1_level` | 0–127, shown as the raw value | 102 | Yes | CC 69 · NRPN 2 |
+| Osc 2 | `osc2_level` | 0–127, shown as the raw value | 0 | Yes | CC 77 · NRPN 7 |
+| Sub | `sub_level` | 0–127, shown as the raw value | 0 | Yes | CC 8 · NRPN 27 |
+| Noise | `noise_level` | 0–127, shown as the raw value | 0 | Yes | NRPN 32 |
+
+- **Osc 1** (`osc1_level`) — "Osc 1 Level". Level of Osc 1, linear.
+- **Osc 2** (`osc2_level`) — "Osc 2 Level". Level of Osc 2, linear. Off in the
+  initial patch.
+- **Sub** (`sub_level`) — "Sub Level". A triangle wave one octave below Osc 1
+  [OM p.21]. It is derived from Osc 1, so it follows Osc 1's pitch, modulation and
+  sync (derivation INFERRED, U-OSC-5).
+- **Noise** (`noise_level`) — "Noise Level". White noise, one independent generator
+  per voice [OM p.21].
+
+### Filter
+
+The low-pass filter: four poles (24 dB per octave), resonant, and able to
+self-oscillate [OM p.22]. Nocturne's model is a generic nonlinear four-stage
+cascade solved at twice the sample rate. It is **not** a model of the hardware
+circuit and is not calibrated (INFERRED, [LPF_MODELS.md](../architecture/LPF_MODELS.md)).
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| Cutoff | `lpf_cutoff` | 0–164 in semitone steps, shown 1.54 Hz … 20.0 kHz | 164 (20.0 kHz) | Yes | CC 102 · NRPN 45 |
+| Resonance | `lpf_resonance` | 0–255, shown as the raw value | 0 | Yes | CC 103 · NRPN 46 |
+| Env Amt | `lpf_env_amount` | 0–254, shown −100 % … +100 % | 127 (0 %) | Yes | CC 47 · NRPN 77 |
+| Keyboard | `lpf_key_track` | Choices: Off / Half / Full | Off | Yes | CC 104 · NRPN 47 |
+| Velocity | `lpf_velocity` | Off / On | Off | Yes | CC 105 · NRPN 48 |
+
+- **Cutoff** (`lpf_cutoff`) — "LPF Cutoff". Each step is one semitone; the top
+  (164) is 20 kHz (scale INFERRED, U-FLT-1). The engine does not go below 10 Hz, so
+  values under about 32 sound the same until modulation raises the cutoff.
+- **Resonance** (`lpf_resonance`) — "LPF Resonance". Emphasis at the cutoff. Near
+  the top of the range the filter oscillates by itself and produces a sine-like tone
+  that follows Cutoff and key tracking. The hardware's resonance range (0–127 vs
+  0–255) is discussed in [REFERENCES.md](../research/REFERENCES.md) #4.
+- **Env Amt** (`lpf_env_amount`) — "LPF Env Amount". How far the filter envelope
+  moves the cutoff, up (positive) or down (negative); ±7 octaves at full amount
+  (INFERRED, U-FLT-6).
+- **Keyboard** (`lpf_key_track`) — "LPF Key Amount". How the cutoff follows the
+  note: Off; Half (half an octave per octave); Full (one octave per octave), pivoting
+  on middle C (C4). The three settings are DOCUMENTED [OM p.23]; the pivot is
+  INFERRED.
+- **Velocity** (`lpf_velocity`) — "LPF Velocity". When on, the note's velocity
+  (after the velocity curve) scales Env Amt, so harder notes open the filter further
+  [OM p.23]. Linear law INFERRED.
+
+### HP Filter
+
+A two-pole (12 dB per octave) resonant high-pass filter in each voice [OM p.22], a
+state-variable design. Used together with the low-pass filter it gives a band-pass.
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| Cutoff | `hpf_cutoff` | 0–164 in semitone steps, shown 1.54 Hz … 20.0 kHz | 0 (1.54 Hz, open) | Yes | CC 106 · NRPN 49 |
+| Resonance | `hpf_resonance` | 0–255, shown as the raw value | 0 | Yes | CC 107 · NRPN 50 |
+| Env Amt | `hpf_env_amount` | 0–254, shown −100 % … +100 % | 127 (0 %) | Yes | CC 54 · NRPN 82 |
+| Keyboard | `hpf_key_track` | Choices: Off / Half / Full | Off | Yes | CC 108 · NRPN 51 |
+| Velocity | `hpf_velocity` | Off / On | Off | Yes | CC 109 · NRPN 52 |
+
+- **Cutoff** (`hpf_cutoff`) — "HPF Cutoff". Same scale as the LP filter. The engine
+  does not go below 5 Hz, so the bottom of the range (under about 20) is fully open.
+- **Resonance** (`hpf_resonance`) — "HPF Resonance". From no emphasis (Q 0.5) up to
+  a sharp peak (Q 10). In Nocturne's model the HP filter does not self-oscillate;
+  whether the hardware's does is UNVERIFIED (U-FLT-4).
+- **Env Amt** (`hpf_env_amount`) — "HPF Env Amount". The same filter envelope moves
+  the HP cutoff, with its own bipolar amount and the same ±7-octave range as the LP
+  filter (INFERRED).
+- **Keyboard** (`hpf_key_track`) — "HPF Key Amount". Off / Half / Full, as the LP
+  filter's.
+- **Velocity** (`hpf_velocity`) — "HPF Velocity". Velocity scales the HP filter's
+  Env Amt, as for the LP filter.
+
+### Env (Filter)
+
+The filter envelope is an ADSR shared by both filters and by Poly Mod's Filter Env
+source [OM p.24]. Each voice runs its own copy. Its segments are exponential like a
+capacitor charging and discharging; the attack aims past full level so it has the
+familiar concave shape. A new note on a sounding voice continues from the current
+level, so there are no clicks. Curves and the 0.5 ms … 20 s time range are INFERRED
+(U-ENV-1, U-ENV-2, [ENVELOPES.md](../architecture/ENVELOPES.md)).
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| Attack | `fenv_attack` | 0–127, shown 0.50 ms … 20.0 s | 17 (2.07 ms) | Yes | CC 50 · NRPN 78 |
+| Decay | `fenv_decay` | 0–127, shown 0.50 ms … 20.0 s | 80 (396 ms) | Yes | CC 51 · NRPN 79 |
+| Sustain | `fenv_sustain` | 0–127, shown as the raw value | 0 | Yes | CC 52 · NRPN 80 |
+| Release | `fenv_release` | 0–127, shown 0.50 ms … 20.0 s | 77 (308 ms) | Yes | CC 53 · NRPN 81 |
+
+- **Attack** (`fenv_attack`) — "Filter Env Attack". Time to rise to full level.
+  The knob is exponential: equal turns multiply the time.
+- **Decay** (`fenv_decay`) — "Filter Env Decay". Time to fall from full level to
+  the sustain level (to within about 1 %).
+- **Sustain** (`fenv_sustain`) — "Filter Env Sustain". Level held while the key is
+  down, 0 = none, 127 = full.
+- **Release** (`fenv_release`) — "Filter Env Release". Time to fall to zero after
+  the key (or the sustain pedal) is released.
+
+### Env (Amplifier)
+
+The amp envelope opens the VCA of each voice [OM p.26-28]. Same envelope shape and
+time range as the filter envelope.
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| Attack | `aenv_attack` | 0–127, shown 0.50 ms … 20.0 s | 17 (2.07 ms) | Yes | CC 43 · NRPN 67 |
+| Decay | `aenv_decay` | 0–127, shown 0.50 ms … 20.0 s | 80 (396 ms) | Yes | CC 44 · NRPN 68 |
+| Sustain | `aenv_sustain` | 0–127, shown as the raw value | 127 | Yes | CC 45 · NRPN 69 |
+| Release | `aenv_release` | 0–127, shown 0.50 ms … 20.0 s | 77 (308 ms) | Yes | CC 46 · NRPN 70 |
+| Amount | `aenv_amount` | 0–127, shown as the raw value | 127 | Yes | CC 40 · NRPN 66 |
+| Velocity | `aenv_velocity` | Off / On | On | Yes | CC 41 · NRPN 71 |
+
+- **Attack** (`aenv_attack`) — "Amp Env Attack". As the filter envelope's.
+- **Decay** (`aenv_decay`) — "Amp Env Decay". As the filter envelope's.
+- **Sustain** (`aenv_sustain`) — "Amp Env Sustain". As the filter envelope's; full
+  in the initial patch.
+- **Release** (`aenv_release`) — "Amp Env Release". As the filter envelope's.
+- **Amount** (`aenv_amount`) — "Amp Env Amount". How far the envelope opens the
+  VCA, linear (INFERRED). At 0 the voice is silent unless aftertouch to Amp adds to
+  it.
+- **Velocity** (`aenv_velocity`) — "Amp Velocity". When on, velocity sets the
+  voice's loudness: gain = 0.3 + 0.7 × velocity, so the softest note is about
+  −10 dB (law INFERRED). Off: every note plays at full level.
+
+A note that takes over a voice still sounding a different note first fades the old
+note out over 3 ms, so voice stealing does not click (INFERRED, U-ENV-4).
+
+### LFO
+
+One LFO shared by all six voices (INFERRED, U-LFO-2) with five shapes and six
+destinations [OM p.34-35]. Its depth is **Initial Amt** plus the mod wheel (MIDI
+CC 1) [OM p.35, p.58], plus aftertouch when **Aftertouch > LFO Amt** is on; the sum is
+limited to full depth (law INFERRED, U-LFO-3). When you press a key while no other
+key (or sustained note) is held, the LFO starts its cycle again (key reset; not while
+synced, INFERRED).
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| Frequency | `lfo_freq` | 0–254, shown as the raw value | 102 (≈ 2.0 Hz) | Yes | NRPN 88 |
+| Initial Amt | `lfo_initial_amt` | 0–255, shown as the raw value | 0 | Yes | NRPN 89 |
+| Shape | `lfo_shape` | Choices: Triangle / Sawtooth / Reverse Sawtooth / Square / Random | Triangle | Yes | NRPN 90 |
+| Sync | `lfo_sync` | Off / On | Off | Yes | NRPN 91 |
+| Freq 1 | `lfo_dest_freq1` | Off / On | Off | Yes | NRPN 93 |
+| Freq 2 | `lfo_dest_freq2` | Off / On | Off | Yes | NRPN 94 |
+| PW 1+2 | `lfo_dest_pw12` | Off / On | Off | Yes | NRPN 95 |
+| Amp | `lfo_dest_amp` | Off / On | Off | Yes | NRPN 96 |
+| LP Filter | `lfo_dest_lpf` | Off / On | Off | Yes | NRPN 97 |
+| HP Filter | `lfo_dest_hpf` | Off / On | Off | Yes | NRPN 98 |
+
+- **Frequency** (`lfo_freq`) — "LFO Frequency". The panel shows the raw value.
+  Free-running, 0 … 254 spans 0.05 Hz … 500 Hz exponentially (102 ≈ 2 Hz; range
+  INFERRED, U-LFO-1). With **Sync** on it chooses one of 19 note lengths instead,
+  from 8 bars (slowest) down to a 64th note (fastest), in equal steps of the knob
+  (table INFERRED, [MODULATION_MODEL.md](../research/MODULATION_MODEL.md) §1.1). With the
+  Random shape, Sync off and Frequency at 254, the LFO puts out white noise instead
+  [OM p.34-35].
+- **Initial Amt** (`lfo_initial_amt`) — "LFO Initial Amount". The LFO depth with
+  the mod wheel down, linear.
+- **Shape** (`lfo_shape`) — "LFO Shape". Triangle and Random swing both ways around
+  zero; Sawtooth, Reverse Sawtooth and Square only go upward from zero [OM p.34-35].
+  Random holds a new random value for each cycle (sample and hold). The index order
+  is INFERRED (U-LFO-1).
+- **Sync** (`lfo_sync`) — "LFO Sync". Locks the LFO's phase to the host's tempo and
+  bar position, so it stays on the grid when you loop or jump [OM p.35]. Without a
+  host transport the LFO follows an internal 120 BPM clock.
+- **Freq 1** (`lfo_dest_freq1`) — "LFO Dest Freq 1". Vibrato on Osc 1 (and the
+  sub), ±1 octave at full depth (INFERRED).
+- **Freq 2** (`lfo_dest_freq2`) — "LFO Dest Freq 2". Vibrato on Osc 2, the same
+  depth.
+- **PW 1+2** (`lfo_dest_pw12`) — "LFO Dest PW 1+2". Pulse-width modulation of both
+  oscillators, ±45 % of the cycle at full depth (INFERRED).
+- **Amp** (`lfo_dest_amp`) — "LFO Dest Amp". Tremolo: the LFO lowers the VCA gain
+  from full by up to the depth.
+- **LP Filter** (`lfo_dest_lpf`) — "LFO Dest LP Filter". Moves the LP cutoff, ±4
+  octaves at full depth (INFERRED).
+- **HP Filter** (`lfo_dest_hpf`) — "LFO Dest HP Filter". Moves the HP cutoff, ±4
+  octaves at full depth (INFERRED).
+
+### Aftertouch
+
+Channel pressure (aftertouch) with one bipolar amount and six destinations
+[OM p.60-61]. The effect is amount × pressure (after the **AT Curve**, see Globals)
+and glides over about 5 ms. The full-scale depths are INFERRED (U-AT-1). Polyphonic
+(per-key) pressure is not used.
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| Amount | `at_amount` | 0–254, shown −100 % … +100 % | 127 (0 %) | Yes | NRPN 109 |
+| Freq 1 | `at_dest_freq1` | Off / On | Off | Yes | NRPN 110 |
+| Freq 2 | `at_dest_freq2` | Off / On | Off | Yes | NRPN 111 |
+| LP Filter | `at_dest_lpf` | Off / On | Off | Yes | NRPN 112 |
+| HP Filter | `at_dest_hpf` | Off / On | Off | Yes | NRPN 113 |
+| Amp | `at_dest_amp` | Off / On | Off | Yes | NRPN 114 |
+| LFO Amt | `at_dest_lfo_amt` | Off / On | Off | Yes | NRPN 115 |
+
+- **Amount** (`at_amount`) — "Aftertouch Amount". How strongly pressure acts,
+  positive or negative.
+- **Freq 1** (`at_dest_freq1`) — "Aftertouch Freq 1". Bends Osc 1, ±1 octave at
+  full amount and pressure.
+- **Freq 2** (`at_dest_freq2`) — "Aftertouch Freq 2". Bends Osc 2, the same range.
+- **LP Filter** (`at_dest_lpf`) — "Aftertouch LPF". Moves the LP cutoff, ±4 octaves.
+- **HP Filter** (`at_dest_hpf`) — "Aftertouch HPF". Moves the HP cutoff, ±4 octaves.
+- **Amp** (`at_dest_amp`) — "Aftertouch Amp". Adds to the amp envelope's Amount,
+  limited to full. So with Amount at 127, positive pressure cannot make the note
+  louder: lower Amount first [OM p.61; additive law INFERRED].
+- **LFO Amt** (`at_dest_lfo_amt`) — "Aftertouch LFO Amt". Adds to the LFO depth; a
+  negative amount adds depth of the inverted LFO wave.
+
+### Glide
+
+Portamento [OM p.49-50]. Glide is polyphonic: each voice slides from the pitch it
+played last to its new note, in a straight line in pitch. Osc 2 glides only when its
+Keyboard switch is on.
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| Glide | `glide_on` | Off / On | Off | Yes | CC 65 · NRPN 29 |
+| Rate | `glide_rate` | 0–127, shown Off, then 1.07 ms … 5.00 s | 64 (73.1 ms) | Yes | NRPN 30 |
+| Mode | `glide_mode` | Choices: Fixed Rate / Fixed Rate Auto / Fixed Time / Fixed Time Auto | Fixed Rate | Yes | CC 5 · NRPN 28 |
+
+- **Glide** (`glide_on`) — "Glide". Switches glide on or off. Switching it off ends
+  a glide in progress at once.
+- **Rate** (`glide_rate`) — "Glide Rate". 0 = no glide; otherwise 1 ms … 5 s,
+  exponential (INFERRED, U-GLD-1). In the Fixed Rate modes the time is per octave
+  (wider leaps take longer); in the Fixed Time modes every glide takes this time. The
+  rate is read when a note starts.
+- **Mode** (`glide_mode`) — "Glide Mode". Fixed Rate and Fixed Time glide on every
+  note. The Auto modes glide only when a key is already held when the new note
+  starts (legato playing); a note kept by the sustain pedal counts as held
+  (INFERRED, U-GLD-2). The four modes are DOCUMENTED [OM p.49-50]; their index order
+  is INFERRED.
+
+### Voice
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| Unison | `unison_on` | Off / On | Off | Yes | NRPN 156 |
+| Unison Mode | `unison_mode` | Choices: 1 Voice / 2 Voices / 3 Voices / 4 Voices / 5 Voices / 6 Voices / Chord | 6 Voices | Yes | NRPN 157 |
+| Key Mode | `key_mode` | Choices: Low / Low Retrig / High / High Retrig / Last / Last Retrig | Last Retrig | Yes | NRPN 158 |
+| Pan Spread | `pan_spread` | 0–127, shown as the raw value | 0 | Yes | NRPN 63 |
+
+- **Unison** (`unison_on`) — "Unison". Stacks voices on a single note (a monophonic
+  mode) [OM p.50-53]. See [Voices, unison and chord memory](#voices-unison-and-chord-memory).
+- **Unison Mode** (`unison_mode`) — "Unison Mode". How many voices sound per note
+  in unison (1 … 6), or Chord: each key plays the stored chord (see Chord). The index
+  meaning is INFERRED (U-MIDI-1, [REFERENCES.md](../research/REFERENCES.md) #8).
+- **Key Mode** (`key_mode`) — "Key Mode". Which held key the unison stack plays:
+  the lowest, the highest or the last pressed. The "Retrig" modes restart the
+  envelopes whenever the sounding note changes; the others glide over legato (only
+  the pitch changes) [OM p.52, p.59]. Applies in unison only. Index order INFERRED
+  (U-MIDI-1, U-UNI-1).
+- **Pan Spread** (`pan_spread`) — "Pan Spread". Spreads the voices across the
+  stereo field: successive notes alternate left and right, and the far side is
+  turned down by the spread. At 0 the output is mono (both channels identical);
+  at 127 each voice is fully on its side [OM p.59]. Law and side order INFERRED
+  (U-OUT-1). Global **Output = Mono** overrides it.
+
+### Chord
+
+Chord memory for the unison Chord mode [OM p.51-52]. Nocturne stores the chord as
+plain parameters, saved with your session and preset. How a chord is captured on
+the hardware is UNVERIFIED (U-UNI-3); Nocturne uses a Learn switch instead.
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| Learn | `chord_learn` | Off / On | Off | No | — |
+| Size | `unison_chord_size` | 0–6 notes, shown as the number | 0 (no chord) | No | — |
+| Note 1 | `unison_chord_note1` | 0–127, shown as a note name (C-1 … G9, C4 = 60) | 60 (C4) | No | — |
+| Note 2 | `unison_chord_note2` | 0–127, shown as a note name (C-1 … G9, C4 = 60) | 60 (C4) | No | — |
+| Note 3 | `unison_chord_note3` | 0–127, shown as a note name (C-1 … G9, C4 = 60) | 60 (C4) | No | — |
+| Note 4 | `unison_chord_note4` | 0–127, shown as a note name (C-1 … G9, C4 = 60) | 60 (C4) | No | — |
+| Note 5 | `unison_chord_note5` | 0–127, shown as a note name (C-1 … G9, C4 = 60) | 60 (C4) | No | — |
+| Note 6 | `unison_chord_note6` | 0–127, shown as a note name (C-1 … G9, C4 = 60) | 60 (C4) | No | — |
+
+- **Learn** (`chord_learn`) — "Chord Learn". Turn it on, play the chord (the first
+  six different keys you press are kept, in the order pressed; letting go of a key
+  does not remove it), then turn it off: the keys are stored in Size and Note 1–6.
+  Turning it off with no key pressed keeps the chord you had. An action rather than a
+  sound setting (UNSUPPORTED: a Nocturne-only stand-in for the hardware gesture), so
+  it is not automatable and always loads switched off.
+- **Size** (`unison_chord_size`) — "Unison Chord Size". How many notes the stored
+  chord has. 0 = no chord: Chord mode then plays six voices on the key.
+- **Note 1** (`unison_chord_note1`) — "Unison Chord Note 1". First stored note. The
+  notes can also be set by hand, with the knob or from the host (which accepts note
+  names such as C4 or note numbers).
+- **Note 2** (`unison_chord_note2`) — "Unison Chord Note 2". Second stored note.
+- **Note 3** (`unison_chord_note3`) — "Unison Chord Note 3". Third stored note.
+- **Note 4** (`unison_chord_note4`) — "Unison Chord Note 4". Fourth stored note.
+- **Note 5** (`unison_chord_note5`) — "Unison Chord Note 5". Fifth stored note.
+- **Note 6** (`unison_chord_note6`) — "Unison Chord Note 6". Sixth stored note.
+  Notes past Size are ignored.
+
+Size and the notes are not automatable: they are stored program data, and every
+change releases the chord that is sounding.
+
+### Vintage
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| Slop | `slop` | 0–127, shown as the raw value | 0 | Yes | NRPN 33 |
+| Vintage | `vintage_mode` | Off / On | Off | Yes | — |
+
+- **Slop** (`slop`) — "Slop". Slow, random pitch drift of every oscillator, each on
+  its own, like an analog synthesizer that never quite holds its tuning [OM p.20].
+  0 = perfectly stable. The drift grows with the square of the knob (subtle at low
+  settings, about 25 cents RMS at full) and wanders on a time scale of about a second;
+  it is never sample-by-sample noise. Model and numbers INFERRED (U-SLOP-1,
+  [VINTAGE_MODEL.md](../research/VINTAGE_MODEL.md)). In unison, Slop is what detunes the
+  stacked voices.
+- **Vintage** (`vintage_mode`) — "Vintage Mode". When on, Slop also gives every
+  voice fixed differences of its own: oscillator tuning, filter cutoff, envelope
+  times and VCA level, growing with Slop (at full Slop roughly 8 cents, 0.15 octave,
+  ±16 % and 0.75 dB as typical deviations) [ADD p.5]. Model and sizes INFERRED
+  (U-VINT-1). On the hardware this is a global setting; Nocturne saves it with the
+  session and preset.
+
+### Effects
+
+A stereo distortion followed by two effect slots in series [OM p.28-33, p.48]. See
+[Effects](#effects) below for what each type does and what Param 1 and Param 2 mean.
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| Distortion | `distortion` | 0–127, shown as the raw value | 0 | Yes | CC 9 · NRPN 64 |
+| FX On | `fx_on` | Off / On | Off | Yes | NRPN 135 |
+| Effect A | `fx_a_type` | Choices: Off / BBD Delay / Digital Delay / Chorus / Phaser 1 / Phaser 2 / Phaser 3 / Ring Mod / Flanger 1 / Flanger 2 | Off | Yes | NRPN 119 |
+| A Mix | `fx_a_mix` | 0–127, shown as the raw value | 64 | Yes | NRPN 120 |
+| A Param 1 | `fx_a_param1` | 0–255, shown as the raw value | 128 | Yes | NRPN 121 |
+| A Param 2 | `fx_a_param2` | 0–127, shown as the raw value | 64 | Yes | NRPN 122 |
+| A Sync | `fx_a_sync` | Off / On | Off | Yes | NRPN 123 |
+| Effect B | `fx_b_type` | Choices: Off / BBD Delay / Digital Delay / Chorus / Phaser 1 / Phaser 2 / Phaser 3 / Ring Mod / Flanger 1 / Flanger 2 / Hall / Room / Plate / Spring | Off | Yes | NRPN 127 |
+| B Mix | `fx_b_mix` | 0–127, shown as the raw value | 64 | Yes | NRPN 128 |
+| B Param 1 | `fx_b_param1` | 0–255, shown as the raw value | 128 | Yes | NRPN 129 |
+| B Param 2 | `fx_b_param2` | 0–127, shown as the raw value | 64 | Yes | NRPN 130 |
+| B Sync | `fx_b_sync` | Off / On | Off | Yes | NRPN 131 |
+
+- **Distortion** (`distortion`) — "Distortion". Stereo overdrive on the sum of the
+  voices, before the effect slots. Turning it up raises the drive to about 5× (+14 dB
+  for small signals) on a smooth, symmetrical curve, so it adds odd harmonics. At 0
+  the signal passes untouched. Curve and range INFERRED (U-DIST-1,
+  [DISTORTION.md](../architecture/DISTORTION.md)); its place before the effects is a
+  hypothesis (U-OUT-3). It works whether FX On is on or off.
+- **FX On** (`fx_on`) — "Effects On". Switches both effect slots on or off. When
+  off (and after a 10 ms fade) the effects are bypassed completely: the output is
+  bit-identical to the dry signal [OM p.28].
+- **Effect A** (`fx_a_type`) — "Effect A Type". The effect in the first slot.
+  Reverbs are not available in slot A [OM p.29]. Changing the type fades the slot
+  briefly and starts the new effect from silence.
+- **A Mix** (`fx_a_mix`) — "Effect A Mix". Dry/wet balance of slot A: 0 = dry,
+  127 = only the effect (linear crossfade, INFERRED, U-FX-5).
+- **A Param 1** (`fx_a_param1`) — "Effect A Param 1". First setting of the effect
+  in slot A; its meaning depends on the type (table in [Effects](#effects)).
+- **A Param 2** (`fx_a_param2`) — "Effect A Param 2". Second setting of the effect
+  in slot A.
+- **A Sync** (`fx_a_sync`) — "Effect A Clock Sync". For the two delays: Param 1
+  picks a note length at the host tempo instead of a free time. Other types ignore it.
+- **Effect B** (`fx_b_type`) — "Effect B Type". The effect in the second slot, after
+  slot A. Slot B adds four reverbs [OM p.30].
+- **B Mix** (`fx_b_mix`) — "Effect B Mix". As A Mix, for slot B.
+- **B Param 1** (`fx_b_param1`) — "Effect B Param 1". As A Param 1, for slot B.
+- **B Param 2** (`fx_b_param2`) — "Effect B Param 2". As A Param 2, for slot B.
+- **B Sync** (`fx_b_sync`) — "Effect B Clock Sync". As A Sync, for slot B.
+
+### Globals
+
+Settings that are global on the hardware [OM p.13-17, p.59; ADD p.5]. In Nocturne
+they are ordinary parameters saved with the session and with presets.
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| Bend Range | `pbend_range` | 0–12 in semitone steps, shown 0 st … 12 st | 2 (2 st) | Yes | NRPN 31 |
+| Vel Curve | `vel_curve` | Choices: Curve 1 / Curve 2 / Curve 3 / Curve 4 / Curve 5 / Curve 6 / Curve 7 / Curve 8 | Curve 4 | Yes | NRPN 1041 |
+| AT Curve | `at_curve` | Choices: Curve 1 / Curve 2 / Curve 3 / Curve 4 / Curve 5 / Curve 6 / Curve 7 / Curve 8 | Curve 4 | Yes | NRPN 1042 |
+| Output | `stereo_mono` | Choices: Stereo / Mono | Stereo | Yes | NRPN 1043 |
+| Osc Quality | `osc_quality` | Choices: Eco / Normal / High | Normal | Yes | — |
+
+- **Bend Range** (`pbend_range`) — "Pitch Wheel Range". How far the pitch wheel
+  bends at full deflection, in semitones; 0 switches the wheel off [OM p.59]. A
+  change also applies to a wheel that is being held. (The hardware's NRPN table
+  prints 0–24; see [REFERENCES.md](../research/REFERENCES.md) #3.)
+- **Vel Curve** (`vel_curve`) — "Velocity Curve". How key velocity maps to the
+  velocity Nocturne uses everywhere (VCA, filter velocity, unison). Curve 4 is
+  linear; Curves 1–3 respond more to soft playing, Curves 5–8 need harder playing
+  (power curves from about x^0.35 to x^4). The hardware has eight curves [OM p.16]
+  whose shapes are not documented: Nocturne's shapes are INFERRED (U-VEL-1); the
+  hardware's NRPN range 0–3 is discussed in [REFERENCES.md](../research/REFERENCES.md) #11.
+- **AT Curve** (`at_curve`) — "Aftertouch Curve". The same family of curves applied
+  to channel pressure [ADD p.5]. INFERRED (U-AT-1; REFERENCES #5).
+- **Output** (`stereo_mono`) — "Stereo/Mono". Mono centres every voice (Pan Spread
+  has no effect), so both outputs carry the same voice mix [OM p.17]. The distortion
+  and effects stay stereo (INFERRED, U-OUT-4,
+  [#170](https://github.com/RYUTAONO-lab0929/Nocturne/issues/170)). Switching glides
+  over 5 ms.
+- **Osc Quality** (`osc_quality`) — "Oscillator Quality". How much the oscillators
+  are oversampled to reduce aliasing (a Nocturne setting, UNSUPPORTED on the
+  hardware). Eco: at the host sample rate. Normal: about 96 kHz (2× at 44.1/48 kHz).
+  High: about 192 kHz (4× at 44.1/48 kHz, 2× at 88.2/96 kHz). At 176.4 kHz and above
+  all three run at 1×. Higher settings cost more CPU. A change reaches each voice
+  the next time it starts from silence. See
+  [OSC_ALIASING.md](../validation/OSC_ALIASING.md).
+
+### Master
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| Volume | `master_volume` | 0–1, shown 0 % … 100 % | 0.7 (70 %) | Yes | — |
+
+- **Volume** (`master_volume`) — "Master Volume". Output level, linear, smoothed over
+  20 ms. It sits after the distortion and the effects, so it changes the level only,
+  not how hard they are driven [OM p.15]. On the hardware this is a global knob that
+  is not stored in programs; Nocturne saves it with the session and preset files.
+
+<!-- controls:end -->
+
+## Voices, unison and chord memory
+
+**Polyphony.** Nocturne has six voices. A new note takes, in this order: a voice
+already playing the same note, a free voice, the voice released longest ago, or the
+voice held longest. A voice taken over by a different note fades its old note out
+over 3 ms first (allocation order and fade INFERRED, U-ENV-4). The sustain pedal
+(CC 64) holds released notes until the pedal comes up.
+
+**Unison** (Voice > Unison, Unison Mode, Key Mode). With Unison on, Nocturne plays
+one note at a time on a stack of 1–6 voices. Each voice keeps its own Slop drift, so
+Slop sets how detuned the stack is. Nocturne remembers up to 16 held keys; the key
+mode chooses which one sounds (lowest, highest or last) and whether moving to another
+key restarts the envelopes (Retrig) or only changes the pitch (legato). The first key
+after all keys are up always restarts the envelopes. With Pan Spread up, even-numbered
+voices of the stack sit left and odd ones right. Switching Unison on or off, or
+changing the voice count, releases the notes that are sounding. Priority details are
+INFERRED (U-UNI-1).
+
+**Chord memory** (Voice > Unison Mode = Chord, and the Chord section). With Unison on
+and Unison Mode set to Chord, every key plays the stored chord, one voice per chord
+note, moved so that the chord's lowest note lands on the key you press. Notes that
+would leave the MIDI range fold back by octaves. Key modes, retrigger, glide and the
+sustain pedal work as for a unison stack. With no chord stored (Size 0), Chord mode
+plays six voices on the key. To store a chord:
+
+1. Switch **Chord > Learn** on.
+2. Play up to six different keys (together or one after another).
+3. Switch **Learn** off. Size and Note 1–6 now hold the chord, lowest note first in
+   the order you pressed them.
+
+The stored chord is written to the parameters by the plug-in's user-interface thread
+(about 30 times a second), so the host must be running normally; each changed value
+can appear as its own step in the host's undo history. Which note lands on the key
+and the other playing rules are INFERRED (U-UNI-2, U-UNI-3).
+
+**Hold / latch** is not implemented yet; it is planned with the arpeggiator
+([#48](https://github.com/RYUTAONO-lab0929/Nocturne/issues/48)).
+
+## Effects
+
+**Order.** Voices → Distortion → slot A → slot B → Master Volume. **FX On** switches
+both slots; Distortion has its own amount and is not affected by FX On. With FX On
+off the slots are bypassed bit-exactly. Turning the effects on starts every slot from
+silence, so no old echo tails come back. Mix, type and on/off changes ramp over 10 ms.
+
+**Types and parameters.** The algorithms are Nocturne's own designs. What Param 1 and
+Param 2 control follows the hardware's description of each type [OM p.29-33]; all
+the ranges below are Nocturne's choices (INFERRED, U-FX-1 … U-FX-6; details in
+[EFFECTS.md](../specs/EFFECTS.md)).
+
+| Type | Slots | Param 1 (0–255) | Param 2 (0–127) | Nocturne model |
+|---|---|---|---|---|
+| Off | A, B | — | — | passes the signal through |
+| BBD Delay | A, B | time, 10 ms … 500 ms | feedback | darker, warmer repeats; treble loss grows with the delay time; soft saturation in the loop |
+| Digital Delay | A, B | time, 5 ms … 1 s | feedback, up to 0.95 | clean full-bandwidth repeats |
+| Chorus | A, B | rate, 0.1 … 10 Hz | depth | one modulated delay per side, right side a quarter cycle behind |
+| Phaser 1 | A, B | rate, 0.05 … 10 Hz | depth | 6 stages, strong resonance |
+| Phaser 2 | A, B | rate, 0.05 … 10 Hz | depth | 6 stages, gentler resonance |
+| Phaser 3 | A, B | rate, 0.05 … 10 Hz | depth | 4 stages, no feedback, both sides in step |
+| Ring Mod | A, B | frequency, 10 Hz … 5 kHz (or ±2 octaves around the lowest held note when tracking) | below the middle: tracking off; above: follows the lowest held note | balanced ring modulation |
+| Flanger 1 | A, B | rate, 0.05 … 10 Hz | depth | strong feedback (resonant) |
+| Flanger 2 | A, B | rate, 0.05 … 10 Hz | depth | light feedback |
+| Hall | B | reverb time, 1 … 8 s | early reflections | largest space |
+| Room | B | reverb time, 0.3 … 2.5 s | early reflections | smaller, darker space |
+| Plate | B | reverb time, 0.5 … 5 s | early reflections | dense, bright, almost no pre-delay |
+| Spring | B | decay, 0.5 … 4 s | tone (dark … bright) | two springs with the typical chirp |
+
+The flangers' parameter meanings are not documented for the hardware (U-FX-2);
+Nocturne uses rate and depth. The reverb times are the low-frequency decay; treble
+dies away sooner.
+
+**Clock sync.** With a slot's Sync on and a delay selected, Param 1 picks one of 11
+note lengths (from 4 beats down to a sixteenth, including dotted and triplet values)
+at the host tempo, in equal steps of the knob. A synced time longer than 1 s is halved
+until it fits [OM p.31]. Without a host tempo the clock keeps the last tempo it had
+(120 BPM if it never had one). Sync does
+nothing for the other types.
+
+**Tail.** Nocturne reports an 8-second tail to the host (the longest hall), so
+offline renders and freeze keep reverb tails.
+
+## Global settings
+
+On the hardware these live in a separate globals menu; in Nocturne they are panel
+parameters (Globals, Vintage and Master sections), saved with the session and the
+preset:
+
+| Setting | Where | Notes |
+|---|---|---|
+| Pitch wheel range | Globals > Bend Range | per program on the hardware too |
+| Velocity curve, aftertouch curve | Globals > Vel Curve, AT Curve | 8 curves each, shapes INFERRED |
+| Stereo / Mono | Globals > Output | Mono defeats Pan Spread |
+| Oscillator quality | Globals > Osc Quality | Nocturne only |
+| Vintage mode | Vintage > Vintage | global on the hardware [ADD p.5] |
+| Master volume | Master > Volume | not part of a program on the hardware |
+
+Not implemented yet (planned, no issue yet; see [FEATURE_PARITY.md](../specs/FEATURE_PARITY.md)):
+master tune and transpose, the 16 alternative tunings, program volume, and an
+internal BPM with tap tempo (planned with the arpeggiator and sequencer, #48 and #49).
+MIDI channel, local control, pot modes, pedal settings, calibration and other
+hardware-only globals are out of scope for a plug-in; the host handles MIDI routing.
+
+## MIDI
+
+**Received today** (on every MIDI channel the host passes to Nocturne):
+
+| Message | What Nocturne does |
+|---|---|
+| Note On / Note Off | plays and releases notes; velocity through the Vel Curve; Note On with velocity 0 = Note Off |
+| Pitch Bend | bends all oscillators by up to Bend Range semitones |
+| CC 1 (mod wheel) | adds LFO depth on top of Initial Amt [OM p.58] |
+| Channel pressure | aftertouch, through the AT Curve and the Aftertouch section |
+| CC 64 (sustain) | holds released notes while down (≥ 64) |
+| CC 120 (All Sound Off) | silences every voice at once and clears held pressure |
+| CC 123 (All Notes Off) | releases every note (release stages play out) |
+| CC 121 (Reset All Controllers) | mod wheel and pressure to 0 (5 ms glide), pitch bend centred, sustain released (what it resets is INFERRED) |
+
+Tempo and bar position come from the host transport (the hardware uses MIDI clock).
+
+**Not received yet (planned):**
+
+- The documented parameter CC and NRPN map (the "HW CC / NRPN" column), CC 7 volume
+  and CC 74 brightness: [#57](https://github.com/RYUTAONO-lab0929/Nocturne/issues/57).
+- MIDI learn: [#56](https://github.com/RYUTAONO-lab0929/Nocturne/issues/56).
+- MPE (per-note pitch bend and CC 74, OS 1.6.7): [#58](https://github.com/RYUTAONO-lab0929/Nocturne/issues/58).
+- Program Change and bank select: with the preset browser,
+  [#55](https://github.com/RYUTAONO-lab0929/Nocturne/issues/55).
+- MIDI output (arpeggiator / sequencer notes): [#48](https://github.com/RYUTAONO-lab0929/Nocturne/issues/48),
+  [#49](https://github.com/RYUTAONO-lab0929/Nocturne/issues/49).
+
+Polyphonic key pressure is ignored. SysEx (program and global dumps) is out of scope.
+The hardware's complete MIDI implementation is summarised in
+[MIDI_IMPLEMENTATION.md](../research/MIDI_IMPLEMENTATION.md).
+
+## Presets and state
+
+- **Sessions.** Your DAW saves every Nocturne parameter with the project, including
+  the globals, the chord and Master Volume. Sessions carry a format version and are
+  migrated when the format changes; a damaged or unexpected value falls back to its
+  default or is clamped, so a project always opens
+  ([STATE_FORMAT.md](../specs/STATE_FORMAT.md)). Chord Learn is always loaded off.
+- **Host programs.** The host's program list shows a single program, "Init".
+- **Preset files.** Nocturne has a strict, versioned text preset format
+  (`NOCTURNE-PRESET 2`, one `id value` line per parameter), validated before anything
+  is applied. There is no way to browse, load or save preset files from the editor
+  yet: the **preset browser** is planned in
+  [#55](https://github.com/RYUTAONO-lab0929/Nocturne/issues/55), and the library of
+  original factory presets in [#60](https://github.com/RYUTAONO-lab0929/Nocturne/issues/60).
+  Nocturne does not ship or import any factory content of the hardware.
+- **Your files are safe.** Installing, updating or uninstalling never touches presets
+  or settings ([PACKAGING.md](../release/PACKAGING.md)).
+
+## Known differences from the hardware
+
+- **Sound.** No hardware measurements exist. Every model (oscillator morph, filters,
+  envelopes, mixer overdrive, distortion, effects) and every curve is INFERRED and
+  uncalibrated; calibration against a real instrument is planned (#70-#72). The
+  questions only a measurement can answer are listed in
+  [UNKNOWN_PARAMETERS.md](../research/UNKNOWN_PARAMETERS.md).
+- **Filter order.** Nocturne puts the HP filter before the LP filter (hypothesis H1);
+  the hardware order is UNVERIFIED (U-FLT-5).
+- **Not implemented yet:** arpeggiator ([#48](https://github.com/RYUTAONO-lab0929/Nocturne/issues/48)),
+  step sequencer ([#49](https://github.com/RYUTAONO-lab0929/Nocturne/issues/49)),
+  hold/latch (#48), preset browser ([#55](https://github.com/RYUTAONO-lab0929/Nocturne/issues/55)),
+  factory presets (#60), MIDI learn ([#56](https://github.com/RYUTAONO-lab0929/Nocturne/issues/56)),
+  CC/NRPN receive ([#57](https://github.com/RYUTAONO-lab0929/Nocturne/issues/57)),
+  MPE ([#58](https://github.com/RYUTAONO-lab0929/Nocturne/issues/58)), program volume,
+  master tune and transpose, alternative tunings, internal BPM and tap tempo, and the
+  filter-envelope "response" technique as a distinct mechanism
+  ([#25](https://github.com/RYUTAONO-lab0929/Nocturne/issues/25)). The parity status
+  of every feature is in [FEATURE_PARITY.md](../specs/FEATURE_PARITY.md).
+- **Nocturne additions:** Osc 1 Fine, Osc Quality, the Chord Learn switch (stands in
+  for the hardware's capture gesture), Master Volume and the global settings saved per
+  session and preset.
+- **Choices with more values than the hardware's NRPN tables print:** velocity and
+  aftertouch curves (8 each), effect types, pitch-bend range; the decisions are in
+  [REFERENCES.md](../research/REFERENCES.md).
+- **Out of scope** (hardware-only): poly chain, MIDI ports and USB settings, local
+  control, pot modes, pedal jacks, calibration routines, OS updates, SysEx dumps and
+  the 1000-program bank layout.
+
+## Troubleshooting
+
+**Nocturne does not appear in my DAW.** Nocturne is arm64 only: run the DAW natively,
+not under Rosetta. Rescan plug-ins. Downloaded release builds are ad-hoc signed and not
+notarized, so macOS may block them: follow the README inside the zip (it removes the
+quarantine from that one bundle) or install from source with `scripts/install.sh`
+([PACKAGING.md](../release/PACKAGING.md)). `scripts/doctor.sh` reports the toolchain and
+which Nocturne bundles are installed.
+
+**No sound.** Check that the track sends MIDI to Nocturne; that Amp Env Amount and
+Sustain (or Decay) are up; that Mixer > Osc 1 (or another source) is up; that the LP
+filter Cutoff is not at the bottom and the HP filter Cutoff not at the top; and that
+Master > Volume is up. In Chord mode with an odd chord, check Size and the notes.
+
+**Notes stop when I change Unison, Unison Mode or the chord.** Intended: the notes
+were laid out for the old setting, so they are released.
+
+**The mod wheel does nothing.** It adds LFO depth: switch on at least one LFO
+destination.
+
+**Aftertouch to Amp does nothing.** At Amp Env Amount 127 positive pressure cannot
+add level; lower Amount, or use a negative Aftertouch Amount.
+
+**Pitch bend does nothing.** Globals > Bend Range is 0.
+
+**My controller's knobs (CCs) do not move Nocturne's controls.** The documented CC/NRPN
+map is not received yet (#57). Use your DAW's MIDI mapping or automation for now.
+
+**Osc Quality seems not to change a held note.** A quality change
+reaches each voice the next time it starts from silence.
+
+**The sound is late against other tracks.** Nocturne reports 47 samples of latency
+below 176.4 kHz; make sure your DAW's plug-in delay compensation is on.
+
+**It distorts or sounds squashed.** Several mixer sources at full level overdrive the
+mixer on purpose, and peaks above −1 dBFS are rounded off by the output stage. Lower
+the mixer levels, Distortion or Master Volume.
+
+**High CPU.** Set Osc Quality to Eco, switch off effects you do not need, or raise the host's buffer size. Benchmarks are in
+[BENCHMARK.md](../perf/BENCHMARK.md).
+
+**Something else.** Please open an issue on
+[GitHub](https://github.com/RYUTAONO-lab0929/Nocturne/issues) with your macOS and DAW
+versions, the sample rate and buffer size, and the steps to reproduce.
