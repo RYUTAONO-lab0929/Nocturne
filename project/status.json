@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-13",
   "level": "pre-A",
-  "iteration": 37,
+  "iteration": 38,
   "toolchain": {
     "os": "macOS 26.6 arm64",
     "clang": "Apple clang 21.0.0",
@@ -16,14 +16,15 @@
     "standalone": "ok (local + CI build)"
   },
   "tests": {
-    "dsp_unit": "335/335 pass",
-    "asan_ubsan": "CI ASan/UBSan green on PR #155 (a6eb147); merges gated on gh pr view --json statusCheckRollup (all COMPLETED/SUCCESS)",
-    "plugin_integration": "29 cases / 767 assertions pass locally (PR #155); CI green",
+    "dsp_unit": "342/342 pass",
+    "asan_ubsan": "CI ASan/UBSan green on PR #157 (a420c6e); merges gated on gh pr view --json statusCheckRollup (all COMPLETED/SUCCESS)",
+    "plugin_integration": "30 cases pass locally (PR #157); CI green",
     "pluginval_vst3_strict10": "SUCCESS (local + CI); local 44.1–192 kHz run SUCCESS",
     "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI"
   },
   "in_progress": [
     "NOC-MOD-EXP-001 (#29): part 1 done (aftertouch amount + 6 destinations, Pitch Wheel Range; #153); aftertouch/velocity response curves open",
+    "NOC-STEREO-001 (#35): part 1 done (per-voice Pan Spread, #157); global Stereo/Mono mode open",
     "NOC-PERF-001 (partial: engine benchmark on M2)",
     "NOC-DSP-MIX-001 (#19): parts 1-2 done (bus gain; summing stage with THD vs level); per-voice mixer spread open",
     "NOC-GUI-001 (#50): Orca worker, PR #129 changes requested; blocked on macOS Desktop access (owner)",
@@ -33,7 +34,7 @@
   "next": [
     "NOC-DSP-VOL-001 (#150): move Master Volume after the distortion (to the outputs)",
     "NOC-DSP-MIX-002 (#145): stale headroom pulse record (1.27 vs 1.15)",
-    "M4 voice issues: key modes #34, unison #32, pan spread #35",
+    "M4 voice issues: key modes #34, unison #32",
     "NOC-DSP-MIX-001 part 3 (#19): per-voice mixer spread (held until there is data, MIXER_MODEL.md)"
   ],
   "ableton_verified": false,
@@ -86,6 +87,7 @@
     "NOC-DSP-ENV-002 part 1 (#25): envelope knob->time mapping documented and tested end to end; response procedure analysed (#147)",
     "NOC-DSP-DIST-001 (#26): stereo distortion, 4x IIR oversampling + ADAA + droop EQ, bit-exact at 0; parameter `distortion` appended (#149, test fix #151)",
     "NOC-MOD-EXP-001 part 1 (#29): aftertouch (amount x pressure, 5 ms glide) to Freq 1/2, LPF, HPF, Amp (adds to Amp Env Amount), LFO Amt (negative = inverted wave); pbend_range 0-12; 8 parameter IDs appended, 76 total (#153)",
-    "NOC-VOICE-003 (#33): polyphonic glide FR/FRA/FT/FTA, each voice from its own last pitch; rate 0 = instant, else 1 ms-5 s (INFERRED); 3 parameter IDs appended, 79 total (#155)"
+    "NOC-VOICE-003 (#33): polyphonic glide FR/FRA/FT/FTA, each voice from its own last pitch; rate 0 = instant, else 1 ms-5 s (INFERRED); 3 parameter IDs appended, 79 total (#155)",
+    "NOC-STEREO-001 part 1 (#35): per-voice Pan Spread, notes alternate sides, balance law far side 1 - w (INFERRED); pan_spread appended, 80 total (#157)"
   ]
 }
