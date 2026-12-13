@@ -58,6 +58,14 @@ void NocturneEditor::addControl (Section& section, juce::AudioProcessorValueTree
             auto b = std::make_unique<juce::ToggleButton> (caption);
             b->setClickingTogglesState (true);
             buttonAttachments.push_back (std::make_unique<ButtonAttachment> (apvts, paramId, *b));
+            // The LED is its own component, bound to the parameter (not to the button).
+            cell.led = std::make_unique<Led>();
+            cell.led->setComponentID (juce::String (paramId) + ledIdSuffix);
+            cell.led->setLampSize (metrics::switchLedDiameter, metrics::switchLedDiameter);
+            cell.led->setAccessible (false); // the switch itself reports its state
+            cell.led->bindToParameter (*param, Led::whenOn());
+            b->getProperties().set (NocturneLookAndFeel::externalLedProperty, true);
+            b->addAndMakeVisible (*cell.led);
             cell.control = std::move (b);
             cell.width = cellWidthFor (state::Kind::toggle);
             break;
@@ -147,6 +155,9 @@ NocturneEditor::NocturneEditor (juce::AudioProcessor& owner,
             }
     }
 
+    readout = std::make_unique<ParameterReadout> (owner);
+    addAndMakeVisible (*readout);
+
     // Flow the sections into rows no wider than metrics::maxRowWidth.
     rows.emplace_back();
     int rowWidth = 0;
@@ -225,6 +236,11 @@ void NocturneEditor::resized()
                 else
                     cell.control->setBounds (area);
 
+                if (cell.led != nullptr)
+                    cell.led->setBounds (NocturneLookAndFeel::switchLedArea (cell.control->getLocalBounds().toFloat())
+                                             .withSizeKeepingCentre (22.0f, 22.0f)
+                                             .toNearestInt());
+
                 if (cell.caption != nullptr)
                     cell.caption->setBounds (area.withTop (controlBand.getBottom()));
                 cx += cell.width;
@@ -233,5 +249,11 @@ void NocturneEditor::resized()
         }
         y += sectionHeight + metrics::sectionGap;
     }
+
+    // Footer: the 7-segment read-out at the left, the logotype at the right (paint).
+    const auto footerTop = getHeight() - metrics::footerHeight;
+    readout->setBounds (metrics::panelMargin, footerTop + 6 + (metrics::footerHeight - 6 - metrics::displayHeight) / 2,
+                        ParameterReadout::numDigits * metrics::displayDigitWidth + 28 + metrics::displayNameWidth,
+                        metrics::displayHeight);
 }
 } // namespace nocturne::gui

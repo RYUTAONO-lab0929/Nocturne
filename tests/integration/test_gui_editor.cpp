@@ -13,6 +13,8 @@
 
 #include "gui/DesignSystem.h"
 #include "gui/GoldKnob.h"
+#include "gui/Led.h"
+#include "gui/SevenSegmentDisplay.h"
 #include "gui/NocturneEditor.h"
 #include "gui/PanelSections.h"
 #include "plugin/PluginProcessor.h"
@@ -489,4 +491,65 @@ TEST_CASE ("Gold knob specimen renders like the stored reference image", "[gui][
         gui::NocturneLookAndFeel::drawKnobFocusRing (g, knobs[2]->getBounds().toFloat());
     }
     checkSnapshot (img, "gold_knob_specimen.png");
+}
+
+TEST_CASE ("7-segment and LED specimen renders like the stored reference image", "[gui][snapshot][display][led]")
+{
+    // NOC-GUI-004 (#53): every glyph, decimal points, a refused text (dashes), a
+    // display without glow, and LEDs round and rectangular in each state.
+    JuceSession s;
+    gui::NocturneLookAndFeel lnf;
+    juce::Component sheet;
+    sheet.setLookAndFeel (&lnf);
+    struct ResetLookAndFeel
+    {
+        juce::Component& c;
+        ~ResetLookAndFeel() { c.setLookAndFeel (nullptr); }
+    } resetLookAndFeel { sheet };
+
+    constexpr int digits = 10, w = digits * gui::metrics::displayDigitWidth + 16, h = gui::metrics::displayHeight;
+    sheet.setSize (2 * w + 3 * 8, 3 * (h + 8) + 8 + 34);
+
+    std::vector<std::unique_ptr<juce::Component>> parts;
+    const char* texts[] = { "0123456789", "AbCcdEFGHh", "JLnoOPrStU", "uy-_ .1.2.3.", "P-06 b-1", "12345678901" };
+    for (int i = 0; i < 6; ++i)
+    {
+        auto d = std::make_unique<gui::SevenSegmentDisplay> (digits);
+        const bool accepted = d->setText (texts[i]);
+        CHECK (accepted == (i != 5)); // the last one is too long: dashes
+        if (i == 4)
+            d->setGlow (false);
+        d->setBounds (8 + (i % 2) * (w + 8), 8 + (i / 2) * (h + 8), w, h);
+        parts.push_back (std::move (d));
+    }
+
+    using L = gui::Led;
+    int x = 12;
+    const int y = 3 * (h + 8) + 8;
+    for (auto shape : { L::Shape::round, L::Shape::rectangular })
+        for (auto state : { L::State::off, L::State::dim, L::State::on, L::State::on })
+        {
+            auto led = std::make_unique<L> (shape);
+            led->setState (state);
+            const bool lastOfShape = x == 12 + 3 * 40 || x == 12 + 7 * 40;
+            led->setGlow (! lastOfShape); // the fourth of each shape: lit without glow
+            if (shape == L::Shape::round)
+                led->setLampSize (8.0f, 8.0f);
+            else
+                led->setLampSize (16.0f, 7.0f);
+            led->setBounds (x, y, 34, 26);
+            parts.push_back (std::move (led));
+            x += 40;
+        }
+
+    for (auto& part : parts)
+        sheet.addAndMakeVisible (*part);
+
+    juce::Image img (juce::Image::ARGB, sheet.getWidth(), sheet.getHeight(), true, juce::SoftwareImageType {});
+    {
+        juce::Graphics g (img);
+        g.fillAll (gui::palette::panelBlack);
+        sheet.paintEntireComponent (g, false);
+    }
+    checkSnapshot (img, "seven_segment_specimen.png");
 }

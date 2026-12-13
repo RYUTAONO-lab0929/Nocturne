@@ -22,6 +22,10 @@ inline const juce::Colour displayBg { 0xff130504 };     // 7-segment display win
 
 /** Unlit LED: the LED red at low brightness, so off and on read as one part. */
 inline juce::Colour ledOff() { return ledRed.withMultipliedBrightness (0.28f).withMultipliedSaturation (0.7f); }
+/** Dim LED (#53): between off and on, for a secondary state. */
+inline juce::Colour ledDim() { return ledRed.withMultipliedBrightness (0.6f); }
+/** An unlit 7-segment segment (#53): the digit red, faint over displayBg. */
+inline juce::Colour segmentOff() { return displayBg.interpolatedWith (ledRed, 0.12f); }
 } // namespace palette
 
 /** Typography. Both faces are SIL OFL 1.1, bundled from assets/fonts/. */
@@ -54,6 +58,11 @@ inline constexpr int sectionGap = 10;
 inline constexpr int panelMargin = 16;
 inline constexpr int footerHeight = 58;
 inline constexpr int maxRowWidth = 1328; // sections wrap to a new row beyond this
+inline constexpr int displayHeight = 38; // footer 7-segment display window (#53)
+inline constexpr int displayDigitWidth = 24; // one digit cell of that display, with its point
+inline constexpr int displayNameWidth = 260; // the parameter name next to it
+inline constexpr float segmentSlant = 0.08f;    // italic lean of the digits (x per unit of height)
+inline constexpr float switchLedDiameter = 7.0f;
 inline constexpr float sectionCornerRadius = 3.0f;
 inline constexpr float lineThickness = 1.0f;
 } // namespace metrics

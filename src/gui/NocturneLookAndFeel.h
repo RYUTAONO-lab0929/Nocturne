@@ -55,8 +55,27 @@ public:
     void drawValueReadout (juce::Graphics&, juce::Rectangle<float> area, const juce::String& text);
     juce::Font readoutFont() const;
 
-    /** Draws one LED (used by switches; later by the panel's status LEDs). */
+    /** Draws one round red LED, off or on (used by the specimen and by switches
+        without an Led component). */
     static void drawLed (juce::Graphics&, juce::Rectangle<float> area, bool lit);
+
+    enum class LedLevel
+    {
+        off,
+        dim,
+        on
+    };
+    /** The LED lamp in `area` (#53): round (diameter = the shorter side) or
+        rectangular (the whole area), off / dim / on in `colour`, with an
+        optional halo (one radial gradient fill) when not off. */
+    static void drawLed (juce::Graphics&, juce::Rectangle<float> area, LedLevel, bool rectangular,
+                         juce::Colour colour, bool glow);
+
+    /** Where a switch's LED sits in a ToggleButton of `bounds` (local coordinates). */
+    static juce::Rectangle<float> switchLedArea (juce::Rectangle<float> bounds) noexcept;
+    /** A ToggleButton with this property set to true has an Led component of its
+        own (bound to the parameter), so drawToggleButton leaves the LED out. */
+    static constexpr const char* externalLedProperty = "nocturneExternalLed";
 
 private:
     juce::Typeface::Ptr labelTypeface, scriptTypeface;
