@@ -97,6 +97,10 @@ The last two rows record a known problem; they are not acceptance criteria. A fi
 
 `tests/unit/test_headroom.cpp` still measures the engine output before this stage. Its characterisation rows above full scale stay, because they describe what the stage receives.
 
+## Pan Spread (NOC-STEREO-001, #35)
+
+Pan Spread uses a balance law: a voice stays at unity on its own side and is scaled by 1 − w on the other. A channel therefore never carries more than the sum of the voices' magnitudes, the same worst-case bound as the centred mono sum, so the knee and limits above still hold. Within one sample a panned channel can be louder than the mono sum when voices cancel in the sum (for example two detuned voices in anti-phase); it cannot exceed the bound.
+
 ## Still open
 
 - **Levels that the stage now clips hard.** The HPF-resonance cluster (+12.6 dBFS into the stage), LPF resonance with Poly Mod (+5.5 dBFS, simulated before the mixer model) and effects with feedback (up to +9 dB) are audibly saturated at Master 1. The pulse voicings dropped from +4.6 to +1.2 dBFS with the mixer model (NOC-DSP-MIX-001 part 2, `MIXER_MODEL.md`). Whether the resonant levels are right is a question for the filter models and for calibration (NOC-CAL-*), not for the output stage.

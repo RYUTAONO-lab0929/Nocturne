@@ -98,9 +98,9 @@ TEST_CASE ("Pan Spread 0, or one output channel, keeps the mono path exactly", "
     CHECK (oneChannel.l == mono.l); // one channel: spread ignored
 }
 
-TEST_CASE ("Full spread: even voices left, odd voices right", "[pan]")
+TEST_CASE ("Full spread: notes alternate left and right", "[pan]")
 {
-    // Voice 0 takes 57 (220 Hz), voice 1 takes 64 (~329.6 Hz).
+    // The first note (57, 220 Hz) goes left, the second (64, ~329.6 Hz) right.
     const auto s = play (base (1.0f), { 57, 64 });
     const auto only57 = play (base (0.0f), { 57 }, 0.3, true);
     CHECK (std::abs (estimateFrequency (s.l) - 220.0) < 0.5);
@@ -207,4 +207,84 @@ TEST_CASE ("Hardware mapping: Pan Spread 0-127 -> 0..1", "[pan][mapping]")
     CHECK (hw::toSynthParams (h).panSpread == 1.0f);
     h.panSpread = std::numeric_limits<float>::quiet_NaN();
     CHECK (hw::toSynthParams (h).panSpread == 0.0f);
+}
+
+TEST_CASE ("A single-note line alternates sides; a sounding voice keeps its side", "[pan]")
+{
+    SynthEngine e;
+    e.prepare (kSr, 512);
+    e.setParams (base (1.0f));
+    std::vector<float> l (480), r (480);
+    auto energy = [&] (double& el, double& er) {
+        el = er = 0.0;
+        for (int k = 0; k < 10; ++k)
+        {
+            e.render (l.data(), r.data(), 480);
+            for (int i = 0; i < 480; ++i) { el += (double) l[(size_t) i] * l[(size_t) i]; er += (double) r[(size_t) i] * r[(size_t) i]; }
+        }
+    };
+    double el = 0.0, er = 0.0;
+    for (int k = 0; k < 4; ++k) // each note ends before the next: always voice 0
+    {
+        CAPTURE (k);
+        e.noteOn (57 + k, 1.0f);
+        energy (el, er);
+        CHECK ((k % 2 == 0 ? er : el) == 0.0); // left, right, left, right
+        CHECK ((k % 2 == 0 ? el : er) > 0.0);
+        e.noteOff (57 + k);
+        for (int j = 0; j < 20; ++j)
+            e.render (l.data(), r.data(), 480);
+        REQUIRE (e.activeVoiceCount() == 0);
+    }
+    // Retrigger of a sounding note: same voice, same side (no jump).
+    e.noteOn (70, 1.0f); // fifth note: left
+    energy (el, er);
+    REQUIRE (er == 0.0);
+    e.noteOn (70, 1.0f);
+    energy (el, er);
+    CHECK (er == 0.0);
+}
+
+TEST_CASE ("Pan Spread carries the LFO and aftertouch to every voice", "[pan][lfo][aftertouch]")
+{
+    // At full spread with two notes, L + R is the mono sum (each voice on one
+    // side at unity). With the LFO on Freq 1 and aftertouch on the Amp, that
+    // must still hold: the panned path passes the same modulation to the voices.
+    auto p = base (0.0f);
+    p.lfo.shape = 0;
+    p.lfo.rateHz = 5.0f;
+    p.lfo.initialAmount = 0.3f;
+    p.lfo.toFreq1 = true;
+    p.ampEnvAmount = 0.5f;
+    p.aftertouch.amount = 0.5f;
+    p.aftertouch.toAmp = true;
+    auto render = [] (const SynthParams& q, bool mono) {
+        SynthEngine e;
+        e.prepare (kSr, 512);
+        e.setParams (q);
+        e.setPressure (1.0f);
+        e.noteOn (57, 1.0f);
+        e.noteOn (64, 1.0f);
+        Stereo s { std::vector<float> (19200), std::vector<float> (19200) };
+        for (int pos = 0; pos < 19200; pos += 480)
+            e.render (s.l.data() + pos, mono ? s.l.data() + pos : s.r.data() + pos, 480);
+        return s;
+    };
+    const auto mono = render (p, true);
+    auto wide = p;
+    wide.panSpread = 1.0f;
+    const auto s = render (wide, false);
+    double err = 0.0, ref = 0.0;
+    for (size_t i = 0; i < mono.l.size(); ++i)
+    {
+        err += std::pow ((double) s.l[i] + s.r[i] - mono.l[i], 2.0);
+        ref += std::pow ((double) mono.l[i], 2.0);
+    }
+    CHECK (std::sqrt (err / ref) < 1.0e-5);
+    // The modulation is really there: without it the sum differs.
+    const auto plain = render (base (0.0f), true);
+    double diff = 0.0;
+    for (size_t i = 0; i < mono.l.size(); ++i)
+        diff += std::pow ((double) plain.l[i] - mono.l[i], 2.0);
+    CHECK (std::sqrt (diff / ref) > 0.1);
 }
