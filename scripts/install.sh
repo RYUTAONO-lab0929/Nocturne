@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install Nocturne into the current user's Library (no sudo). NOC-REL-001.
 #
-#   scripts/install.sh [--from <artefact dir>] [--no-resign]
+#   scripts/install.sh [--from <artefact dir> | --from-backup <backup set>] [--no-resign]
 #
 # Default source: build/release/Nocturne_artefacts/Release (run scripts/build.sh first).
 # Installs
@@ -20,15 +20,19 @@
 # e.g. a future Developer ID one, is kept as is. Nothing claims Developer ID or
 # notarization, and Gatekeeper settings are not changed. --no-resign (used by
 # scripts/update.sh for downloaded releases) refuses such a bundle instead of signing it.
+# --from-backup takes the bundles from a backup set's slots 0/1/2 (used by
+# scripts/update.sh --rollback). The set is only copied, never moved or pruned, by this run.
 source "$(dirname "$0")/lib.sh"
 
 src="$NOCTURNE_ROOT/build/release/Nocturne_artefacts/Release"
 resign_ok=1
+from_backup=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --from) [ $# -ge 2 ] || die "--from needs a directory"; src="$2"; shift 2 ;;
+    --from-backup) [ $# -ge 2 ] || die "--from-backup needs a backup set"; from_backup="$2"; shift 2 ;;
     --no-resign) resign_ok=0; shift ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) die "unknown option '$1' (see --help)" ;;
   esac
 done
@@ -45,9 +49,15 @@ stamp="$(date -u +%Y%m%dT%H%M%SZ)-$(printf '%010d' $$)"
 staging="$support/staging-$stamp"
 backup="$support/backups/$stamp"
 
+srcs=()
+for i in 0 1 2; do
+  if [ -n "$from_backup" ]; then srcs+=("$from_backup/$i"); else srcs+=("$src/${names[$i]}"); fi
+done
+
 # 1. Check every source before changing anything.
 for i in 0 1 2; do
-  b="$src/${names[$i]}"
+  b="${srcs[$i]}"
+  [ -z "$from_backup" ] || [ -d "$b" ] || die "missing $b (slot $i of the backup set); nothing was changed"
   [ -d "$b" ] || die "missing $b — build first (scripts/build.sh release) or pass --from"
   exe="$b/Contents/MacOS/Nocturne"
   [ -f "$exe" ] || die "missing executable $exe"
@@ -60,7 +70,7 @@ mkdir -p "$staging" || die "cannot create $staging"
 cleanup_staging() { rm -rf "$staging"; }
 trap 'cleanup_staging; die "interrupted; nothing was changed"' INT TERM HUP
 for i in 0 1 2; do
-  if ! ditto "$src/${names[$i]}" "$staging/$i"; then
+  if ! ditto "${srcs[$i]}" "$staging/$i"; then
     cleanup_staging; die "copy of ${names[$i]} failed; nothing was changed"
   fi
   if ! codesign --verify --deep --strict "$staging/$i" 2>/dev/null; then
@@ -119,10 +129,15 @@ trap - INT TERM HUP
 cleanup_staging
 
 # 4. Prune install backup sets: keep this run's set and the 2 newest others
-#    (names sort by UTC time; uninstall sets are left alone).
+#    (names sort by UTC time; uninstall sets are left alone). The set restored by
+#    --from-backup counts as one of the others but is never pruned by its own run.
 if [ -d "$support/backups" ]; then
+  keep="${from_backup:+$(basename "$from_backup")}"
   find "$support/backups" -mindepth 1 -maxdepth 1 -type d ! -name '*-uninstall' ! -name "$stamp" -exec basename {} \; \
-    | sort -r | tail -n +3 | while IFS= read -r old; do rm -rf "${support:?}/backups/$old"; done
+    | sort -r | tail -n +3 | while IFS= read -r old; do
+        [ "$old" != "$keep" ] || continue
+        rm -rf "${support:?}/backups/$old"
+      done
 fi
 
 for d in "${dests[@]}"; do info "Installed $d"; done
