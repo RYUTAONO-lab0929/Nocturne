@@ -81,8 +81,8 @@ struct SynthParams
     } unison;
     // Pan Spread, NOC-STEREO-001 (OM p.59): 0..1, voices alternate left and right.
     float panSpread = 0.0f;
-    // Global Stereo/Mono, NOC-STEREO-001 part 2 (OM p.17): Mono defeats the pan
-    // spread, so the voices are centred whatever Pan Spread is.
+    // Global Stereo/Mono, NOC-STEREO-001 part 2 (OM p.17): in Mono the voices
+    // are centred regardless of Pan Spread.
     bool monoOutput = false;
     float slop = 0.0f;       // 0..1, Slop knob (OM p.20); 0 = perfectly stable
     bool vintage = false;    // Vintage mode (ADD p.5): global, Slop sets the voice spread

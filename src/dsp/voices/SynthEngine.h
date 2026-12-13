@@ -267,8 +267,9 @@ public:
     }
 
     /** Renders the voices into L and R (overwrites). n <= maxBlockSize is not
-        required. With Pan Spread 0, or when right is null or aliases left (one
-        output channel), the voices are summed to mono and copied to both. */
+        required. With Pan Spread 0, in global Mono (after its 5 ms glide), or
+        when right is null or aliases left (one output channel), the voices are
+        summed to mono and copied to both. */
     void render (float* left, float* right, int n) noexcept
     {
         for (int i = 0; i < n; ++i)
@@ -405,8 +406,8 @@ public:
     }
 
 private:
-    /** Pan width target: Pan Spread, or 0 in global Mono (OM p.17: Mono defeats
-        the pan spread). Switching glides over the same 5 ms as the knob. */
+    /** Pan width target: Pan Spread, or 0 in global Mono (OM p.17: Mono centres
+        the voices). Switching glides over the same 5 ms as the knob. */
     float panTarget() const noexcept { return params.monoOutput ? 0.0f : clamp (params.panSpread, 0.0f, 1.0f); }
 
     /** Unison: voices 0..n-1 all start the note (n = the Unison voice count,

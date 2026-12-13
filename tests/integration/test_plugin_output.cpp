@@ -327,8 +327,8 @@ TEST_CASE ("Master Volume after the effects: a nonlinear effect sees the same dr
 
 TEST_CASE ("Plug-in Stereo/Mono: Mono centres the voices whatever Pan Spread is", "[plugin][output][pan][stereomono]")
 {
-    // NOC-STEREO-001 part 2 (OM p.17): the global Mono setting defeats the pan
-    // spread; the output is the centred mono sum, bit for bit.
+    // NOC-STEREO-001 part 2 (OM p.17): in global Mono the voices are centred
+    // regardless of Pan Spread; the output is the centred mono sum, bit for bit.
     JuceSession session;
     NocturneProcessor monoSet, centred;
     for (auto* p : { &monoSet, &centred })
@@ -338,9 +338,12 @@ TEST_CASE ("Plug-in Stereo/Mono: Mono centres the voices whatever Pan Spread is"
     const auto m = renderHeld (monoSet, 2, { 57, 64 }, 1);
     const auto c = renderHeld (centred, 2, { 57, 64 }, 1);
     CHECK (peakAfterOnset (m, 1) > 0.01f); // the right channel is not silent (with spread it would hold only voice 1)
-    bool same = true;
+    bool same = true, lr = true;
     for (int ch = 0; ch < 2; ++ch)
         for (int i = 0; i < m.getNumSamples(); ++i)
             same = same && m.getSample (ch, i) == c.getSample (ch, i);
+    for (int i = 0; i < m.getNumSamples(); ++i)
+        lr = lr && m.getSample (0, i) == m.getSample (1, i);
     CHECK (same);
+    CHECK (lr); // with the spread, voice 0 would be left only and voice 1 right only
 }

@@ -291,7 +291,8 @@ TEST_CASE ("Pan Spread carries the LFO and aftertouch to every voice", "[pan][lf
 
 TEST_CASE ("Global Mono defeats Pan Spread: both channels carry the centred mono sum, bit for bit", "[pan][stereomono]")
 {
-    // NOC-STEREO-001 part 2 (OM p.17): Mono setting defeats the pan spread.
+    // NOC-STEREO-001 part 2 (OM p.17): in global Mono the voices are centred
+    // regardless of Pan Spread.
     auto mono = base (1.0f);
     mono.monoOutput = true;
     const auto m = play (mono, { 48, 52, 55, 60 });
@@ -342,7 +343,20 @@ TEST_CASE ("Global Mono switched while notes sound glides the width, then is the
     CHECK (early < 0.5);
     for (int i = 2400; i < 4800; ++i)
         late = std::max (late, (double) std::abs (r[(size_t) i] - l[(size_t) i]));
-    CHECK (late == 0.0); // 50 ms later: L == R, the gate (kDepthOff) puts it back on the mono path
+    CHECK (late == 0.0); // 50 ms in: the width has glided to ~0, and 1 - w rounds to exactly 1
+    // The next block, after the glide: bit for bit the centred engine on both
+    // channels. (The kDepthOff gate then also puts the engine back on its mono
+    // path; that only saves CPU and is not observable in the output.)
+    std::fill (l.begin(), l.end(), 0.0f);
+    std::fill (r.begin(), r.end(), 0.0f);
+    std::fill (rl.begin(), rl.end(), 0.0f);
+    std::fill (rr.begin(), rr.end(), 0.0f);
+    e.render (l.data(), r.data(), 4800);
+    ref.render (rl.data(), rr.data(), 4800);
+    bool same = true;
+    for (size_t i = 0; i < l.size(); ++i)
+        same = same && l[i] == rl[i] && r[i] == rr[i];
+    CHECK (same);
 }
 
 TEST_CASE ("Stereo/Mono hardware value maps to the engine flag", "[pan][stereomono]")
