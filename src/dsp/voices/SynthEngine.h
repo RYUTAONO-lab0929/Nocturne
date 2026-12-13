@@ -36,7 +36,7 @@ public:
         transportPpq = 0.0;
         transportRate = 120.0 / (60.0 * sr);
         lfoDepth.reset (sr, 0.005 / 4.6, lfoDepthTarget());
-        pressure.reset (sr, 0.005 / 4.6, pressureTarget);
+        atEffect.reset (sr, 0.005 / 4.6, atEffectTarget());
         depthPrimed = false;
         clock = 0;
         sustainDown = false;
@@ -50,8 +50,12 @@ public:
             voice.setQuality (p.oscQuality);
         volume.setTarget (p.masterVolume);
         lfoDepth.setTarget (lfoDepthTarget());
+        atEffect.setTarget (atEffectTarget());
         if (! depthPrimed) // first parameters after prepare(): start at the target, no 5 ms fade-in
+        {
             lfoDepth.snap (lfoDepthTarget());
+            atEffect.snap (atEffectTarget());
+        }
         depthPrimed = true;
     }
     const SynthParams& getParams() const noexcept { return params; }
@@ -98,13 +102,16 @@ public:
         lfoDepth.setTarget (lfoDepthTarget());
     }
 
-    /** Channel pressure 0..1 (OM p.59-61). Its effect, amount x pressure, glides
-        over ~5 ms like the LFO depth; with LFO Amt as a destination it adds to
-        the LFO depth (a negative amount adds depth of the inverted wave). */
+    /** Channel pressure 0..1 (OM p.59-61). Its effect on the voices, amount x
+        pressure, glides over ~5 ms whether the pressure or the amount moves; with
+        LFO Amt as a destination it adds to the LFO depth, which glides the same
+        way (a negative amount adds depth of the inverted wave). Switching a
+        destination on or off takes effect at once, as the LFO's do. */
     void setPressure (float p) noexcept
     {
         pressureTarget = std::isfinite (p) ? clamp (p, 0.0f, 1.0f) : 0.0f;
         lfoDepth.setTarget (lfoDepthTarget());
+        atEffect.setTarget (atEffectTarget());
     }
 
     void setSustain (bool down) noexcept
@@ -192,19 +199,19 @@ public:
             transportPpq += transportRate;
             return lastLfo = lfo.processSynced (shape, cycles - cycle, cycle);
         };
-        // Aftertouch on the voices: amount x pressure, per sample. Off (the
-        // common case) leaves the paths below exactly as without aftertouch.
-        const auto& at = params.aftertouch;
-        const float atAmount = at.anyVoiceDest() ? clamp (at.amount, -1.0f, 1.0f) : 0.0f;
-        pressure.setTarget (pressureTarget);
-        const bool atLive = atAmount != 0.0f && (pressure.getTarget() > kDepthOff || pressure.value() > kDepthOff);
+        // Aftertouch on the voices: smoothed amount x pressure, per sample. Off
+        // (the common case) leaves the paths below exactly as without aftertouch;
+        // the effect is gated off once it has glided below kDepthOff (the step
+        // there is at most 1e-5 of full scale).
+        atEffect.setTarget (atEffectTarget());
+        const bool atLive = std::abs (atEffect.getTarget()) > kDepthOff || std::abs (atEffect.value()) > kDepthOff;
         if (std::abs (lfoDepth.getTarget()) <= kDepthOff && std::abs (lfoDepth.value()) <= kDepthOff && ! atLive)
         {
             for (int i = 0; i < n; ++i)
             {
                 nextLfo();
                 lfoDepth.next();
-                pressure.next();
+                atEffect.next();
             }
             for (auto& v : voices)
                 v.render (params, left, n);
@@ -226,7 +233,7 @@ public:
                     // Negative depth (aftertouch to LFO Amt) is depth of the
                     // inverted wave: unipolar 1 - uni in place of uni.
                     lfoAmp[(size_t) i] = d >= 0.0f ? 1.0f - d * (1.0f - uni) : 1.0f + d * uni;
-                    pressureValue[(size_t) i] = atAmount * pressure.next();
+                    pressureValue[(size_t) i] = atEffect.next();
                 }
                 LfoBlock block = active ? LfoBlock { lfoValue.data(), lfoAmp.data() } : LfoBlock {};
                 if (atLive)
@@ -272,7 +279,6 @@ private:
         return best;
     }
 
-    /** Depth = initial amount + mod wheel, clamped (combination law INFERRED). */
     /** Initial Amount + mod wheel (0..1), plus amount x pressure when LFO Amt is
         an aftertouch destination; the sum is clamped to -1..1 (law INFERRED, U-LFO-3). */
     float lfoDepthTarget() const noexcept
@@ -294,8 +300,15 @@ private:
     float lastLfo = 0.0f;
     float modWheel = 0.0f;
     bool depthPrimed = false;
+    /** Aftertouch effect on the voices: amount x pressure, 0 with no voice destination. */
+    float atEffectTarget() const noexcept
+    {
+        const auto& at = params.aftertouch;
+        return at.anyVoiceDest() ? clamp (at.amount, -1.0f, 1.0f) * pressureTarget : 0.0f;
+    }
+
     std::array<float, kLfoChunk> lfoValue {}, lfoAmp {}, pressureValue {};
-    Smoother pressure;
+    Smoother atEffect;
     float pressureTarget = 0.0f;
     std::array<Voice, kNumVoices> voices;
     std::array<bool, kNumVoices> sustained {};

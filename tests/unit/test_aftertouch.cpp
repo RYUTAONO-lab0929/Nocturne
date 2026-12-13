@@ -150,7 +150,7 @@ TEST_CASE ("Aftertouch to the filters and the amp", "[aftertouch]")
         const double up = hp (0.25f), none = hp (0.0f), down = hp (-0.25f);
         INFO ("up=" << up << " none=" << none << " down=" << down);
         CHECK (up < 0.85 * none);
-        CHECK (down > none);
+        CHECK (down > 1.2 * none);
     }
     SECTION ("Amp: amount x pressure adds to Amp Env Amount, clamped to 0..1")
     {
@@ -209,38 +209,142 @@ TEST_CASE ("Aftertouch to LFO Amt adds depth; a negative amount adds depth of th
     CHECK (rms (slice (y, 0.6, 0.95)) / rms (slice (ref, 0.6, 0.95)) == Catch::Approx (1.0).epsilon (0.01));
 }
 
-TEST_CASE ("Pressure changes glide over a few milliseconds", "[aftertouch]")
+namespace
 {
-    // Amp destination: Env Amount 0.25 + 0.25 x pressure, so the gain doubles
-    // when pressure jumps 0 -> 1.
-    SynthEngine e;
-    e.prepare (kSr, 512);
+// Two identical engines (Amp destination, osc 1 square) run 0.5 s; then `change`
+// is applied to the second only. Returns the per-sample gain of the second
+// relative to the first over the next 0.2 s (samples where the first is below
+// 30 % of its peak are skipped, marked NaN: near the edges the filtering makes
+// the ratio meaningless). The signals are otherwise identical, so the
+// ratio is the VCA gain change itself, independent of waveform phase.
+std::vector<double> gainAfter (const std::function<void (SynthParams&)>& setup, float pressure,
+                               const std::function<void (SynthEngine&, SynthParams&)>& change)
+{
+    SynthEngine a, b;
+    SynthParams p;
+    p.lpfCutoffHz = 20000.0f;
+    p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.05f };
+    p.masterVolume = 1.0f;
+    p.osc1.shape = 1.0f; // pulse at 50 %: near-constant magnitude, so few samples are skipped
+    p.osc2.level = 0.0f;
+    p.aftertouch.toAmp = true;
+    setup (p);
+    for (auto* e : { &a, &b })
+    {
+        e->prepare (kSr, 512);
+        e->setParams (p);
+        e->setPressure (pressure);
+        e->noteOn (57, 1.0f);
+    }
+    std::vector<float> la (480), ra (480), lb (480), rb (480);
+    for (int k = 0; k < 50; ++k)
+    {
+        a.render (la.data(), ra.data(), 480);
+        b.render (lb.data(), rb.data(), 480);
+    }
+    float peak = 0.0f;
+    for (float v : la)
+        peak = std::max (peak, std::abs (v));
+    change (b, p);
+    std::vector<double> g;
+    for (int k = 0; k < 20; ++k)
+    {
+        a.render (la.data(), ra.data(), 480);
+        b.render (lb.data(), rb.data(), 480);
+        for (int i = 0; i < 480; ++i)
+            g.push_back (std::abs (la[(size_t) i]) > 0.3f * peak ? (double) lb[(size_t) i] / la[(size_t) i]
+                                                          : std::numeric_limits<double>::quiet_NaN());
+    }
+    return g;
+}
+
+// Largest change of the gain per sample between consecutive valid samples.
+double largestStep (const std::vector<double>& g)
+{
+    double prev = std::numeric_limits<double>::quiet_NaN(), worst = 0.0;
+    int gap = 0;
+    for (double v : g)
+        if (++gap; ! std::isnan (v))
+        {
+            if (! std::isnan (prev))
+                worst = std::max (worst, std::abs (v - prev) / gap);
+            prev = v;
+            gap = 0;
+        }
+    return worst;
+}
+
+double meanTail (const std::vector<double>& g)
+{
+    double s = 0.0;
+    int n = 0;
+    for (size_t i = g.size() - 2400; i < g.size(); ++i)
+        if (! std::isnan (g[i])) { s += g[i]; ++n; }
+    return s / n;
+}
+} // namespace
+
+TEST_CASE ("Aftertouch changes glide: pressure up, pressure released, amount moved under held pressure", "[aftertouch]")
+{
+    // A 5 ms one-pole moves at most ~2 % of the change per sample; a step moves
+    // all of it at once. Every case below changes the gain by 0.5 or more.
+    SECTION ("pressure 0 -> 1: gain 1 -> 2 (Env Amount 0.25 + 0.25)")
+    {
+        const auto g = gainAfter ([] (SynthParams& p) { p.ampEnvAmount = 0.25f; p.aftertouch.amount = 0.25f; }, 0.0f,
+                                  [] (SynthEngine& e, SynthParams&) { e.setPressure (1.0f); });
+        INFO ("largest step=" << largestStep (g) << " final=" << meanTail (g));
+        CHECK (largestStep (g) < 0.05);
+        CHECK (meanTail (g) == Catch::Approx (2.0).epsilon (0.002));
+    }
+    SECTION ("pressure 1 -> 0: gain 2 -> 1, no step at the hand-off to the off path")
+    {
+        const auto g = gainAfter ([] (SynthParams& p) { p.ampEnvAmount = 0.25f; p.aftertouch.amount = 0.25f; }, 1.0f,
+                                  [] (SynthEngine& e, SynthParams&) { e.setPressure (0.0f); });
+        INFO ("largest step=" << largestStep (g) << " final=" << meanTail (g));
+        CHECK (largestStep (g) < 0.05);
+        CHECK (meanTail (g) == Catch::Approx (0.5).epsilon (0.002)); // relative to the engine still pressed
+    }
+    SECTION ("amount 0.5 -> 0 with pressure held: gain 1 -> 0.5 (Env Amount 0.5)")
+    {
+        const auto g = gainAfter ([] (SynthParams& p) { p.ampEnvAmount = 0.5f; p.aftertouch.amount = 0.5f; }, 1.0f,
+                                  [] (SynthEngine& e, SynthParams& p) { p.aftertouch.amount = 0.0f; e.setParams (p); });
+        INFO ("largest step=" << largestStep (g) << " final=" << meanTail (g));
+        CHECK (largestStep (g) < 0.05);
+        CHECK (meanTail (g) == Catch::Approx (0.5).epsilon (0.002));
+    }
+}
+
+TEST_CASE ("Released pressure returns to the no-aftertouch level", "[aftertouch]")
+{
+    // Pressure on (Amp and LPF), then off: once the effect has glided out, the
+    // level matches an engine that never saw pressure.
     SynthParams p;
     p.lpfCutoffHz = 20000.0f;
     p.ampEnv = { 0.0005f, 0.001f, 1.0f, 0.05f };
     p.masterVolume = 1.0f;
     p.osc1.shape = 0.0f;
     p.osc2.level = 0.0f;
-    p.ampEnvAmount = 0.25f;
-    p.aftertouch.amount = 0.25f;
+    p.ampEnvAmount = 0.5f;
+    p.aftertouch.amount = 0.5f;
     p.aftertouch.toAmp = true;
-    e.setParams (p);
-    e.noteOn (57, 1.0f);
-    // 0.5 s first: the level is still settling over the first ~0.1 s.
-    std::vector<float> l (24000), r (24000);
-    for (int pos = 0; pos < 24000; pos += 480)
-        e.render (l.data() + pos, r.data() + pos, 480);
-    const double before = rms (std::vector<float> (l.end() - 2400, l.end()));
-    e.setPressure (1.0f);
-    std::vector<float> a (96), b (96), c (4800), d (4800);
-    e.render (a.data(), b.data(), 96); // first 2 ms
-    e.render (c.data(), d.data(), 4800);
-    const double peakEarly = [&] { double m = 0; for (float v : a) m = std::max (m, (double) std::abs (v)); return m; }();
-    const double peakBefore = [&] { double m = 0; for (float v : l) m = std::max (m, (double) std::abs (v)); return m; }();
-    const double after = rms (std::vector<float> (c.end() - 2400, c.end()));
-    INFO ("early peak / peak before=" << peakEarly / peakBefore << " after/before=" << after / before);
-    CHECK (peakEarly < 1.7 * peakBefore); // no step to 2x in the first 2 ms
-    CHECK (after / before == Catch::Approx (2.0).epsilon (0.005));
+    p.aftertouch.toLpf = true;
+    SynthEngine a, b;
+    for (auto* e : { &a, &b })
+    {
+        e->prepare (kSr, 512);
+        e->setParams (p);
+        e->noteOn (57, 1.0f);
+    }
+    std::vector<float> la (480), ra (480), lb (480), rb (480);
+    b.setPressure (1.0f);
+    for (int k = 0; k < 20; ++k) { a.render (la.data(), ra.data(), 480); b.render (lb.data(), rb.data(), 480); }
+    REQUIRE (lb != la); // the pressure really changed the sound
+    b.setPressure (0.0f);
+    for (int k = 0; k < 20; ++k) { a.render (la.data(), ra.data(), 480); b.render (lb.data(), rb.data(), 480); }
+    // The filter state differs after the cutoff moved, so compare levels.
+    double ea = 0.0, eb = 0.0;
+    for (int i = 0; i < 480; ++i) { ea += (double) la[(size_t) i] * la[(size_t) i]; eb += (double) lb[(size_t) i] * lb[(size_t) i]; }
+    CHECK (std::sqrt (eb / ea) == Catch::Approx (1.0).epsilon (0.001));
 }
 
 TEST_CASE ("Hardware mapping: aftertouch amount, destinations and pitch wheel range", "[aftertouch][mapping]")
