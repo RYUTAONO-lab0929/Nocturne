@@ -37,7 +37,7 @@ public:
         transportRate = 120.0 / (60.0 * sr);
         lfoDepth.reset (sr, 0.005 / 4.6, lfoDepthTarget());
         atEffect.reset (sr, 0.005 / 4.6, atEffectTarget());
-        panWidth.reset (sr, 0.005 / 4.6, clamp (params.panSpread, 0.0f, 1.0f));
+        panWidth.reset (sr, 0.005 / 4.6, panTarget());
         depthPrimed = false;
         clock = 0;
         sustainDown = false;
@@ -75,7 +75,7 @@ public:
         {
             lfoDepth.snap (lfoDepthTarget());
             atEffect.snap (atEffectTarget());
-            panWidth.snap (clamp (params.panSpread, 0.0f, 1.0f));
+            panWidth.snap (panTarget());
         }
         depthPrimed = true;
     }
@@ -267,8 +267,9 @@ public:
     }
 
     /** Renders the voices into L and R (overwrites). n <= maxBlockSize is not
-        required. With Pan Spread 0, or when right is null or aliases left (one
-        output channel), the voices are summed to mono and copied to both. */
+        required. With Pan Spread 0, in global Mono (after its 5 ms glide), or
+        when right is null or aliases left (one output channel), the voices are
+        summed to mono and copied to both. */
     void render (float* left, float* right, int n) noexcept
     {
         for (int i = 0; i < n; ++i)
@@ -278,7 +279,7 @@ public:
         if (right == nullptr) // one channel: same as right aliasing left
             right = left;
         const bool stereo = right != left;
-        panWidth.setTarget (stereo ? clamp (params.panSpread, 0.0f, 1.0f) : 0.0f);
+        panWidth.setTarget (stereo ? panTarget() : 0.0f);
         const bool panLive = stereo && (panWidth.getTarget() > kDepthOff || panWidth.value() > kDepthOff);
         if (panLive)
             for (int i = 0; i < n; ++i)
@@ -405,6 +406,10 @@ public:
     }
 
 private:
+    /** Pan width target: Pan Spread, or 0 in global Mono (OM p.17: Mono centres
+        the voices). Switching glides over the same 5 ms as the knob. */
+    float panTarget() const noexcept { return params.monoOutput ? 0.0f : clamp (params.panSpread, 0.0f, 1.0f); }
+
     /** Unison: voices 0..n-1 all start the note (n = the Unison voice count,
         OM p.50-53). Each voice keeps its own Slop drift, which detunes the
         stack. retrigger restarts the envelopes; otherwise voices whose gate is

@@ -144,6 +144,8 @@ struct HardwareValues
     // NOC-VOICE-004 (OM p.52, p.59): Key Mode 0-5 = LO, LOr, Hi, Hir, LAS, LAr
     // (index order INFERRED, U-MIDI-1); default LAr.
     float keyMode = 5.0f;
+    // NOC-STEREO-001 part 2 (OM p.17): global Stereo/Mono, 0 = Stereo, 1 = Mono.
+    float stereoMono = 0.0f;
 };
 
 /** Glide Rate 0-127 -> seconds (INFERRED, U-GLD-1): 0 = instant, otherwise
@@ -256,6 +258,7 @@ inline SynthParams toSynthParams (const HardwareValues& h, float pitchBendSemis 
         p.unison.voices = m == 6 ? 6 : m + 1;
     }
     p.unison.keyMode = std::isfinite (h.keyMode) ? static_cast<int> (std::round (clamp (h.keyMode, 0.0f, 5.0f))) : 5;
+    p.monoOutput = std::isfinite (h.stereoMono) && h.stereoMono >= 0.5f;
     p.pitchBendSemis = pitchBendSemis;
     return p;
 }

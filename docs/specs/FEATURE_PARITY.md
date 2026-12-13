@@ -56,7 +56,7 @@ Evidence: D = DOCUMENTED, I = INFERRED, U = UNVERIFIED (see `docs/research/REFER
 | Velocity curves (8) | D (OM p.16) | P2 | NOT_STARTED | Shapes U |
 | Aftertouch curves (8, OS1.6.7) | D (ADD p.5) | P2 | NOT_STARTED | Shapes U |
 | Alternative tunings (16 built-in) | D (OM p.68-71) | P2 | NOT_STARTED | Tables documented; SysEx import out of scope |
-| Stereo/Mono global | D (OM p.17) | P2 | NOT_STARTED | |
+| Stereo/Mono global | D (OM p.17) | P2 | DONE_BASELINE | plug-in parameter `stereo_mono` (global, saved with the state like Vintage mode); Mono defeats Pan Spread (D, OM p.17): the voices are centred, bit for bit the mono sum; switching glides the width over 5 ms; the distortion and effects stay stereo (INFERRED, U-OUT-4); like Vintage mode and Master Volume it is also written to preset files, so loading a preset sets it (#35) |
 | MIDI CC map (documented numbers) | D (OM p.76) | P1 | NOT_STARTED | |
 | NRPN receive (documented numbers) | D (OM p.79-80) | P2 | NOT_STARTED | |
 | CC74 brightness, CC64 sustain, CC7 volume | D (OM p.74) | P1 | NOT_STARTED | |

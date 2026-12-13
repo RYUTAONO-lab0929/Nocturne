@@ -288,3 +288,85 @@ TEST_CASE ("Pan Spread carries the LFO and aftertouch to every voice", "[pan][lf
         diff += std::pow ((double) plain.l[i] - mono.l[i], 2.0);
     CHECK (std::sqrt (diff / ref) > 0.1);
 }
+
+TEST_CASE ("Global Mono defeats Pan Spread: both channels carry the centred mono sum, bit for bit", "[pan][stereomono]")
+{
+    // NOC-STEREO-001 part 2 (OM p.17): in global Mono the voices are centred
+    // regardless of Pan Spread.
+    auto mono = base (1.0f);
+    mono.monoOutput = true;
+    const auto m = play (mono, { 48, 52, 55, 60 });
+    const auto centred = play (base (0.0f), { 48, 52, 55, 60 });
+    const auto spread = play (base (1.0f), { 48, 52, 55, 60 });
+    REQUIRE (rms (centred.l) > 0.01);
+    bool same = true, differs = false;
+    for (size_t i = 0; i < m.l.size(); ++i)
+    {
+        same = same && m.l[i] == centred.l[i] && m.r[i] == centred.r[i];
+        differs = differs || spread.l[i] != centred.l[i];
+    }
+    CHECK (same);
+    CHECK (differs); // the spread really would have placed them
+}
+
+TEST_CASE ("Global Mono switched while notes sound glides the width, then is the mono sum", "[pan][stereomono]")
+{
+    auto p = base (1.0f);
+    SynthEngine e, ref;
+    e.prepare (kSr, 512);
+    ref.prepare (kSr, 512);
+    e.setParams (p);
+    ref.setParams (base (0.0f));
+    e.noteOn (57, 1.0f); // voice 0: left only at full spread
+    ref.noteOn (57, 1.0f);
+    std::vector<float> l (4800), r (4800), rl (4800), rr (4800);
+    e.render (l.data(), r.data(), 4800);
+    ref.render (rl.data(), rr.data(), 4800);
+    REQUIRE (rms (l, 2400) > 0.01);
+    CHECK (rms (r, 2400) == 0.0); // stereo, full spread: right silent
+    p.monoOutput = true;
+    e.setParams (p);
+    std::fill (l.begin(), l.end(), 0.0f);
+    std::fill (r.begin(), r.end(), 0.0f);
+    std::fill (rl.begin(), rl.end(), 0.0f);
+    std::fill (rr.begin(), rr.end(), 0.0f);
+    e.render (l.data(), r.data(), 4800);
+    ref.render (rl.data(), rr.data(), 4800);
+    // A glide, not a step: the right channel comes in over a few ms.
+    double early = 0.0, late = 0.0;
+    // Over the first 0.5 ms (about half the 1.09 ms time constant) the right
+    // channel stays below half the centred level; a step would give 1.
+    for (int i = 0; i < 24; ++i)
+        if (std::abs (rl[(size_t) i]) > 0.01f)
+            early = std::max (early, (double) std::abs (r[(size_t) i]) / std::abs (rl[(size_t) i]));
+    CHECK (early > 0.0);
+    CHECK (early < 0.5);
+    for (int i = 2400; i < 4800; ++i)
+        late = std::max (late, (double) std::abs (r[(size_t) i] - l[(size_t) i]));
+    CHECK (late == 0.0); // 50 ms in: the width has glided to ~0, and 1 - w rounds to exactly 1
+    // The next block, after the glide: bit for bit the centred engine on both
+    // channels. (The kDepthOff gate then also puts the engine back on its mono
+    // path; that only saves CPU and is not observable in the output.)
+    std::fill (l.begin(), l.end(), 0.0f);
+    std::fill (r.begin(), r.end(), 0.0f);
+    std::fill (rl.begin(), rl.end(), 0.0f);
+    std::fill (rr.begin(), rr.end(), 0.0f);
+    e.render (l.data(), r.data(), 4800);
+    ref.render (rl.data(), rr.data(), 4800);
+    bool same = true;
+    for (size_t i = 0; i < l.size(); ++i)
+        same = same && l[i] == rl[i] && r[i] == rr[i];
+    CHECK (same);
+}
+
+TEST_CASE ("Stereo/Mono hardware value maps to the engine flag", "[pan][stereomono]")
+{
+    hw::HardwareValues h;
+    CHECK_FALSE (hw::toSynthParams (h).monoOutput); // default Stereo
+    h.stereoMono = 1.0f;
+    CHECK (hw::toSynthParams (h).monoOutput);
+    h.stereoMono = 0.4f;
+    CHECK_FALSE (hw::toSynthParams (h).monoOutput);
+    h.stereoMono = std::numeric_limits<float>::quiet_NaN();
+    CHECK_FALSE (hw::toSynthParams (h).monoOutput);
+}
