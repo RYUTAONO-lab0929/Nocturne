@@ -128,11 +128,17 @@ struct SeqSettings
 
 /** The arpeggiator and the sequencer exclude each other (OM p.38, p.41). In
     Nocturne the sequencer wins while it plays or records (INFERRED, U-SEQ-4):
-    the arpeggiator then acts as if it were off, so keys play along. */
+    the arpeggiator then acts as if it were off, so keys play along. Hold acts
+    as off too: with the arpeggiator off it would be the engine's sustain and
+    hold every sequencer note into a wash (the manual's Hold, OM p.49, says
+    nothing about the sequencer). The sustain pedal still sustains. */
 inline ArpSettings arpWithSequencer (ArpSettings a, const SeqSettings& s) noexcept
 {
     if (s.play || s.record)
+    {
         a.on = false;
+        a.hold = false;
+    }
     return a;
 }
 
@@ -266,7 +272,7 @@ public:
         {
             recDown[(size_t) note] = false;
             if (--downCount == 0)
-                commitPending(); // all keys up: the chord is a step (OM p.42)
+                commitPending(); // all keys up: the chord is a step (INFERRED from OM p.42)
         }
         return false;
     }

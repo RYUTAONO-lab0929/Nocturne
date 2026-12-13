@@ -93,4 +93,57 @@ public:
 private:
     TripleBuffer<SeqSlot> toAudio, fromAudio;
 };
+
+/** The sequence as saved, with its hand-over (NocturneProcessor and the soak
+    rig both use it). Message-side calls (set, get, collect) must be serialised
+    by the caller; the audio thread uses receive() and publish() only. */
+class SequenceStore
+{
+public:
+    /** A load (state, preset, setSequence): the saved sequence, handed to the
+        audio thread at its next block start under a new epoch. */
+    void set (const SeqPattern& p) noexcept
+    {
+        // A recording still in flight carries an older epoch: collect() drops it.
+        saved = p;
+        saved.sanitize();
+        exchange.post (saved, ++epoch);
+    }
+    /** The saved sequence, after taking any recording on the current epoch. */
+    const SeqPattern& get() noexcept
+    {
+        collect();
+        return saved;
+    }
+    /** Takes what recording published. Only a recording made on the sequence
+        last loaded counts: one tagged with an older epoch (made before the
+        audio thread took the newest load) is dropped. True when the saved
+        sequence changed. */
+    bool collect() noexcept
+    {
+        const auto* rec = exchange.collect();
+        if (rec == nullptr || rec->epoch != epoch || rec->pattern == saved)
+            return false;
+        saved = rec->pattern;
+        return true;
+    }
+
+    // Audio thread.
+    /** A newer load, if any: play it from now on (its epoch tags recordings). */
+    const SeqSlot* receive() noexcept
+    {
+        const auto* s = exchange.receive();
+        if (s != nullptr)
+            audioEpoch = s->epoch;
+        return s;
+    }
+    /** A sequence changed by recording, tagged with the epoch it was made on. */
+    void publish (const SeqPattern& p) noexcept { exchange.publish (p, audioEpoch); }
+
+private:
+    SequenceExchange exchange;
+    SeqPattern saved;            // message side
+    std::uint32_t epoch = 0;     // message side: the newest load
+    std::uint32_t audioEpoch = 0; // audio thread: the load it plays
+};
 } // namespace nocturne::dsp

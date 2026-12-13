@@ -192,11 +192,8 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     // sample are applied before a tick at that sample (NOC-SEQ-001).
     EngineSink sink { engine };
     // A sequence loaded on the message thread takes over at the block start (NOC-SEQ-002).
-    if (const auto* loaded = seqExchange.receive())
-    {
-        audioSeqEpoch = loaded->epoch;
+    if (const auto* loaded = seqStore.receive())
         seq.setPattern (loaded->pattern, sink);
-    }
     // The sequencer, then the arpeggiator; while the sequencer plays or
     // records, the arpeggiator acts as off (they exclude each other, OM p.41).
     auto seqSettings = snapshot.seqSettings();
@@ -241,7 +238,7 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     renderTo (numSamples);
     // A sequence changed by recording goes to the message side for saving.
     if (seq.takeRecordedChange())
-        seqExchange.publish (seq.pattern(), audioSeqEpoch);
+        seqStore.publish (seq.pattern());
 
     // Distortion on the summed voices, before the effects (NOC-DSP-DIST-001;
     // the order is a hypothesis, U-OUT-3). Amount 0 leaves the buffer untouched.
@@ -339,32 +336,39 @@ juce::AudioProcessorEditor* NocturneProcessor::createEditor()
 
 void NocturneProcessor::collectRecordedSequence()
 {
-    // Only a recording made on the sequence last loaded counts: one made
-    // before a load must not overwrite the loaded sequence.
-    if (const auto* rec = seqExchange.collect(); rec != nullptr && rec->epoch == seqEpoch)
-        savedSequence = rec->pattern;
+    bool changed = false;
+    {
+        const std::scoped_lock lock (seqMutex);
+        changed = seqStore.collect(); // epoch-checked (dsp::SequenceStore)
+    }
+    // The sequence is not a parameter: tell the host the project changed, so
+    // a recording is not lost by closing without saving.
+    if (changed)
+        updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
 }
 
 void NocturneProcessor::setSequence (const dsp::SeqPattern& p)
 {
     const std::scoped_lock lock (seqMutex);
-    collectRecordedSequence(); // drain: anything older is now superseded
-    savedSequence = p;
-    savedSequence.sanitize();
-    seqExchange.post (savedSequence, ++seqEpoch);
+    seqStore.set (p);
 }
 
 dsp::SeqPattern NocturneProcessor::getSequence()
 {
     const std::scoped_lock lock (seqMutex);
-    collectRecordedSequence();
-    return savedSequence;
+    return seqStore.get();
 }
 
 void NocturneProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty ("stateVersion", state::kCurrentVersion, nullptr);
+    // Actions (Chord Learn, the sequencer's Record, Rest/Tie, Step Back) are
+    // written as 0: a session never reopens a capture or a recording.
+    for (std::size_t i = 0; i < state::kParamCount; ++i)
+        if (state::isActionParam (i))
+            if (auto param = state.getChildWithProperty ("id", juce::String (state::kParams[i].id)); param.isValid())
+                param.setProperty ("value", 0.0f, nullptr);
     // The step sequence, saved with the program (OM p.42): the same lines as a
     // preset file (state/SequenceFormat.h), read back leniently.
     juce::ValueTree sequence ("SEQUENCE");

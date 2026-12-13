@@ -242,19 +242,9 @@ public:
     float liveValue (std::size_t i) const noexcept { return live.value (i); }
 
     /** NocturneProcessor::setSequence: handed to the audio path at the next block start. */
-    void loadSequence (const dsp::SeqPattern& p) noexcept
-    {
-        savedSequence = p;
-        savedSequence.sanitize();
-        seqExchange.post (savedSequence, ++seqEpoch);
-    }
+    void loadSequence (const dsp::SeqPattern& p) noexcept { seqStore.set (p); }
     /** NocturneProcessor::getSequence: the loaded sequence, or what recording made of it. */
-    const dsp::SeqPattern& sequence() noexcept
-    {
-        if (const auto* rec = seqExchange.collect(); rec != nullptr && rec->epoch == seqEpoch)
-            savedSequence = rec->pattern;
-        return savedSequence;
-    }
+    const dsp::SeqPattern& sequence() noexcept { return seqStore.get(); }
     const dsp::Sequencer& sequencer() const noexcept { return seq; }
 
     void prepare (double sampleRate, int maxBlock, bool monoBus)
@@ -296,11 +286,8 @@ public:
         // The sequencer and the arpeggiator in front of the engine, their ticks
         // between the events (NOC-SEQ-001, NOC-SEQ-002).
         Sink sink { engine };
-        if (const auto* loaded = seqExchange.receive())
-        {
-            audioSeqEpoch = loaded->epoch;
+        if (const auto* loaded = seqStore.receive())
             seq.setPattern (loaded->pattern, sink);
-        }
         auto ss = seqSettings();
         seq.beginBlock (clock, ss, sink);
         arp.beginBlock (clock, dsp::arpWithSequencer (arpSettings(), ss), sink);
@@ -340,7 +327,7 @@ public:
         }
         renderTo (n);
         if (seq.takeRecordedChange())
-            seqExchange.publish (seq.pattern(), audioSeqEpoch);
+            seqStore.publish (seq.pattern());
         tap.stage (stEngine, l, r, n);
 
         distortion.setAmount (distortionAmount());
@@ -494,9 +481,7 @@ private:
     dsp::HostClock clock;
     dsp::Sequencer seq;
     dsp::Arpeggiator arp;
-    dsp::SequenceExchange seqExchange;
-    std::uint32_t audioSeqEpoch = 0, seqEpoch = 0;
-    dsp::SeqPattern savedSequence;
+    dsp::SequenceStore seqStore;
     std::vector<float> left, right, fxMonoScratch;
 };
 

@@ -106,7 +106,8 @@ private:
         void sustain (bool down) noexcept { engine.setSustain (down); }
     };
     void handleMidi (const juce::MidiMessage& m, int sampleOffset, EngineSink& sink) noexcept;
-    /** Takes what recording published into the saved sequence (seqMutex held). */
+    /** Takes what recording published into the saved sequence; when it changed,
+        tells the host the project has unsaved changes (message thread). */
     void collectRecordedSequence();
 
     juce::AudioProcessorValueTreeState apvts;
@@ -124,11 +125,8 @@ private:
     dsp::Arpeggiator arp;
     // The sequence crosses threads lock-free; the message side keeps the saved
     // copy under a mutex the audio thread never takes (NOC-SEQ-002).
-    dsp::SequenceExchange seqExchange;
-    std::uint32_t audioSeqEpoch = 0; // audio thread: epoch of the sequence it plays
-    std::mutex seqMutex;             // message side only
-    dsp::SeqPattern savedSequence;   // guarded by seqMutex
-    std::uint32_t seqEpoch = 0;      // guarded by seqMutex
+    dsp::SequenceStore seqStore; // message-side calls guarded by seqMutex
+    std::mutex seqMutex;         // message side only
     dsp::fx::Distortion distortion; // voice bus, before the effects (OM p.48; order U-OUT-3)
     dsp::fx::EffectsChain effects; // after the voices (OM p.28)
     dsp::MasterVolume masterVolume; // at the outputs, after the effects (OM p.15, #150)
@@ -151,7 +149,6 @@ private:
         {
             owner.applyMidiParameterChanges();
             owner.applyCapturedChord();
-            const std::scoped_lock lock (owner.seqMutex);
             owner.collectRecordedSequence();
         }
         NocturneProcessor& owner;

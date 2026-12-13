@@ -497,3 +497,81 @@ TEST_CASE ("Plug-in sequencer: All Notes Off and All Sound Off reach the sequenc
         CHECK (h.p.getSequence() == want);
     }
 }
+
+TEST_CASE ("Plug-in sequencer: actions are written as 0 in the session", "[plugin][seq][state]")
+{
+    Host h;
+    for (const char* id : { pid::chordLearn, pid::seqRecord, pid::seqRestTie, pid::seqStepBack })
+        h.set (id, 1.0f);
+    h.set (pid::seqOn, 1.0f);
+    juce::MemoryBlock mb;
+    h.p.getStateInformation (mb);
+    const auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
+    REQUIRE (xml != nullptr);
+    auto valueOf = [&] (const char* id) {
+        for (auto* e : xml->getChildWithTagNameIterator ("PARAM"))
+            if (e->getStringAttribute ("id") == id)
+                return e->getDoubleAttribute ("value", -1.0);
+        return -1.0;
+    };
+    for (const char* id : { pid::chordLearn, pid::seqRecord, pid::seqRestTie, pid::seqStepBack })
+    {
+        INFO (id);
+        CHECK (valueOf (id) == 0.0);
+        CHECK (h.get (id) == 1.0f); // the live parameter is not touched
+    }
+    CHECK (valueOf (pid::seqOn) == 1.0); // Play is program data: saved as set
+}
+
+TEST_CASE ("Plug-in sequencer: a latched Hold does not sustain the sequence into a wash", "[plugin][seq][arp][hold]")
+{
+    Host h;
+    h.head.playing = false;
+    dsp::SeqPattern p;
+    p.length = 4;
+    for (int i = 0; i < 4; ++i)
+        p.steps[(size_t) i] = step ({ { 60 + 2 * i, 100 } });
+    h.p.setSequence (p);
+    h.set (pid::arpOn, 1.0f);
+    h.set (pid::hold, 1.0f);
+    h.block (64, keys ({ 48 }));
+    h.block (64, keys ({ 48 }, false)); // the arpeggio is latched
+    h.set (pid::seqOn, 1.0f);
+    std::size_t most = 0;
+    for (int b = 0; b < 600; ++b) // two loops of 16ths at 120 BPM
+    {
+        h.block (100);
+        most = std::max (most, h.gatedNotes().size());
+        if (b % 60 == 45) // late in a step (gate 3000 of 6000): nothing sounds
+            CHECK (h.gatedNotes().empty());
+    }
+    CHECK (most == 1); // one step's note at a time, never a held pile
+}
+
+TEST_CASE ("Plug-in sequencer: a recording marks the project as changed", "[plugin][seq][record]")
+{
+    struct Listener final : juce::AudioProcessorListener
+    {
+        void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+        void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d) override
+        {
+            if (d.nonParameterStateChanged)
+                ++changes;
+        }
+        int changes = 0;
+    } listener;
+    Host h;
+    h.head.playing = false;
+    h.p.addListener (&listener);
+    h.set (pid::seqRecord, 1.0f);
+    h.block (64);
+    h.p.getMessageTimer().timerCallback();
+    const int before = listener.changes;
+    h.block (64, keys ({ 50 }));
+    h.block (64, keys ({ 50 }, false));
+    h.p.getMessageTimer().timerCallback();
+    CHECK (listener.changes == before + 1);
+    h.p.getMessageTimer().timerCallback(); // nothing new
+    CHECK (listener.changes == before + 1);
+    h.p.removeListener (&listener);
+}

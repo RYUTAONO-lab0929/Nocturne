@@ -623,6 +623,7 @@ TEST_CASE ("Seq switching: Play off, All Notes Off and a sequence load end the n
     SECTION ("a clock value change mid-note: the new rate's grid ends it")
     {
         Rig r;
+        r.blockSize = [] { return 4000; }; // the change and the new ticks all inside one block
         r.settings = play (2); // 8th: gate end at 6000
         r.load (0, pattern ({ note (60), note (62) }));
         r.set (1000, play (9)); // 32nd: ticks every 1500; next tick 1500 is a gate end
@@ -664,6 +665,27 @@ TEST_CASE ("Seq record: chords, rests, ties and step back enter the expected ste
     // Every key was heard (passed on), none taken.
     CHECK (r.passed.size() == 12);
     CHECK (r.out.empty()); // nothing played back
+}
+
+TEST_CASE ("Seq record: Play on ends step entry; Rest/Tie and Back then change nothing", "[seq][record]")
+{
+    Rig r;
+    r.stopped();
+    r.set (0, recording());
+    r.key (100, 60, 200);
+    r.key (300, 62, 400);
+    SeqSettings playRec = recording();
+    playRec.play = true; // Record still on: now it transposes, it does not enter steps
+    r.set (500, playRec);
+    playRec.restTie = true;
+    r.set (600, playRec);
+    playRec.stepBack = true;
+    r.set (700, playRec);
+    playRec.restTie = false;
+    r.set (800, playRec);
+    r.run (1000);
+    CHECK (r.seq.pattern() == pattern ({ note (60, 127), note (62, 127) }));
+    CHECK_FALSE (r.seq.isRecording());
 }
 
 TEST_CASE ("Seq record: a 7th key and a repeated key add nothing; 64 steps is the limit", "[seq][record][limits]")
@@ -841,11 +863,13 @@ TEST_CASE ("Seq and arp exclude each other: Play or Record turns the arpeggiator
     CHECK (arpWithSequencer (a, s).on);
     s.play = true;
     CHECK_FALSE (arpWithSequencer (a, s).on);
-    CHECK (arpWithSequencer (a, s).hold); // Hold keeps its own meaning (a held pedal)
+    CHECK_FALSE (arpWithSequencer (a, s).hold); // Hold steps aside too: no sustain wash
     CHECK (arpWithSequencer (a, s).mode == ArpMode::down);
     s.play = false;
     s.record = true;
     CHECK_FALSE (arpWithSequencer (a, s).on);
+    CHECK_FALSE (arpWithSequencer (a, s).hold);
+    CHECK (arpWithSequencer (a, SeqSettings {}).hold); // sequencer idle: Hold as set
     a.on = false;
     CHECK_FALSE (arpWithSequencer (a, SeqSettings {}).on);
 }
@@ -1110,6 +1134,30 @@ TEST_CASE ("Seq pattern: sanitize repairs anything a file could carry", "[seq][d
     q.length = -3;
     q.sanitize();
     CHECK (q == SeqPattern {});
+}
+
+TEST_CASE ("Seq store: a recording made before the newest load is dropped, one made after it is kept", "[seq][exchange]")
+{
+    const auto loadedA = pattern ({ note (40) }), loadedB = pattern ({ note (90, 9) });
+    SequenceStore st;
+    st.set (loadedA);                         // message: load, epoch 1
+    REQUIRE (st.receive() != nullptr);        // audio: plays A
+    st.set (loadedB);                         // message: load B, epoch 2 (not yet taken by the audio thread)
+    st.publish (pattern ({ note (50) }));     // audio: a recording made on A (epoch 1)
+    CHECK_FALSE (st.collect());               // message: dropped
+    CHECK (st.get() == loadedB);
+    const auto* got = st.receive();           // audio: takes B
+    REQUIRE (got != nullptr);
+    CHECK (got->pattern == loadedB);
+    st.publish (pattern ({ note (51) }));     // a recording made on B (epoch 2)
+    CHECK (st.collect());
+    CHECK (st.get() == pattern ({ note (51) }));
+    st.publish (pattern ({ note (51) }));     // the same again: no change to report
+    CHECK_FALSE (st.collect());
+    // A recording published before a load never comes back after it.
+    st.publish (pattern ({ note (52) }));
+    st.set (loadedA);
+    CHECK (st.get() == loadedA);
 }
 
 TEST_CASE ("Seq exchange: whole sequences cross threads without tearing, newest wins", "[seq][exchange]")
