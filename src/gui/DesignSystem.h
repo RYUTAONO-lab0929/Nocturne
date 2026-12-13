@@ -1,0 +1,59 @@
+// Nocturne GUI design system (NOC-GUI-001): the one place for colours, type
+// and spacing. Components and the LookAndFeel read these tokens; nothing in
+// src/gui hard-codes a colour or a font size. See docs/architecture/GUI_DESIGN_SYSTEM.md.
+#pragma once
+
+#include <juce_graphics/juce_graphics.h>
+
+namespace nocturne::gui
+{
+/** Palette from docs/MASTER_PLAN.md §8 (approved concept). ARGB, fully opaque. */
+namespace palette
+{
+inline const juce::Colour pianoBlack { 0xff080808 };    // window / deepest background
+inline const juce::Colour panelBlack { 0xff111110 };    // panel surface, section fill
+inline const juce::Colour brassGold { 0xffc5a15c };     // knobs, lines, lettering
+inline const juce::Colour highlightGold { 0xfff1d28b }; // knob highlights, hovered text
+inline const juce::Colour darkGold { 0xff715022 };      // knob shading, ticks, borders
+inline const juce::Colour walnut { 0xff4b281a };        // frame
+inline const juce::Colour walnutHighlight { 0xff825233 };
+inline const juce::Colour ledRed { 0xffe62e27 };        // LEDs and 7-segment digits
+inline const juce::Colour displayBg { 0xff130504 };     // 7-segment display window
+
+/** Unlit LED: the LED red at low brightness, so off and on read as one part. */
+inline juce::Colour ledOff() { return ledRed.withMultipliedBrightness (0.28f).withMultipliedSaturation (0.7f); }
+} // namespace palette
+
+/** Typography. Both faces are SIL OFL 1.1, bundled from assets/fonts/. */
+namespace type
+{
+inline constexpr const char* labelFamily = "Tenor Sans";   // panel lettering, values, menus
+inline constexpr const char* scriptFamily = "Pinyon Script"; // the "Nocturne" logotype only
+
+inline constexpr float sectionTitleHeight = 13.0f; // section names, upper case
+inline constexpr float sectionTitleTracking = 0.14f;
+inline constexpr float controlLabelHeight = 10.5f; // knob / switch captions, upper case
+inline constexpr float controlLabelTracking = 0.08f;
+inline constexpr float valueHeight = 12.0f; // combo boxes, menus, value read-outs
+inline constexpr float logoHeight = 40.0f;
+} // namespace type
+
+/** Layout grid, in logical pixels at scale 1. */
+namespace metrics
+{
+inline constexpr int knobCellWidth = 72;
+inline constexpr int switchCellWidth = 66;
+inline constexpr int choiceCellWidth = 112;
+inline constexpr int cellHeight = 92;
+inline constexpr int knobDiameter = 46;
+inline constexpr int labelHeight = 26; // two lines of caption
+inline constexpr int sectionTitleBand = 26;
+inline constexpr int sectionPadding = 8;
+inline constexpr int sectionGap = 10;
+inline constexpr int panelMargin = 16;
+inline constexpr int footerHeight = 58;
+inline constexpr int maxRowWidth = 1328; // sections wrap to a new row beyond this
+inline constexpr float sectionCornerRadius = 3.0f;
+inline constexpr float lineThickness = 1.0f;
+} // namespace metrics
+} // namespace nocturne::gui

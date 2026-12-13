@@ -81,6 +81,14 @@ jobs:
         run: |
           cmake --build --preset release --target nocturne_plugin_tests
           ./build/release/nocturne_plugin_tests_artefacts/Release/nocturne_plugin_tests
+      - name: Upload GUI snapshot diffs (on failure)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gui-snapshots-${{ github.sha }}
+          path: build/release/gui-snapshots/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Install/uninstall scripts (temporary HOME)
         run: |
           tests/scripts/test_install.sh
