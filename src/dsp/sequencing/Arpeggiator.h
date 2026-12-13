@@ -91,8 +91,7 @@ public:
         gate), so 1024 ticks need a block of more than 600 000 samples at
         44.1 kHz and 250 BPM; any beyond are dropped, never overrun. */
     static constexpr int kMaxTicks = 1024;
-    /** Gate length: half the step (INFERRED, U-ARP-1). Swing: the first step
-        of a pair takes 2/3 of the pair, the second 1/3 (INFERRED, U-ARP-1). */
+    /** Seed of the Random mode's xorshift, restored with the pattern. */
     static constexpr std::uint32_t kRandomSeed = 0x2545F491u;
 
     /** Forgets keys, the sounding note and the clock grid; sends nothing. */
@@ -118,8 +117,6 @@ public:
     int keyNote (int i) const noexcept { return keys[(size_t) i].note; }
     /** The arpeggiated note sounding now, -1 when none. */
     int soundingNote() const noexcept { return sounding; }
-    /** Number of notes in one pass of the pattern (Random: the notes it picks from). */
-    int patternLength() const noexcept { return buildSequence(); }
 
     /** Start of every block: settings as they stand, then the transport. A
         transport start, stop, seek or loop ends the sounding note at once and
@@ -239,6 +236,9 @@ public:
         const auto k = ticks[(size_t) tickIndex++].k;
         const bool swing = clockValue().swing;
         const auto cycle = swing ? 6 : 2;
+        // Gate length: half the step (INFERRED, U-ARP-1). Swing: the first step
+        // of a pair takes 2/3 of the pair, the second 1/3 (INFERRED, U-ARP-1).
+        // A tick is half a step (straight) or a third of one (swing).
         const auto phase = static_cast<int> (((k % cycle) + cycle) % cycle);
         const bool step = swing ? (phase == 0 || phase == 4) : phase == 0;
         const bool gateEnd = swing ? (phase == 2 || phase == 5) : phase == 1;
@@ -400,7 +400,7 @@ private:
     /** Fills `seq` with one pass of the pattern before ordering by mode:
         ascending (Up, Down, Up+Down, Random) or played order (Assign), one
         octave after another; notes moved above 127 are left out. */
-    int buildSequence() const noexcept
+    int buildSequence() noexcept
     {
         std::array<Step, kMaxKeys> base {};
         for (int i = 0; i < count; ++i)
@@ -480,7 +480,7 @@ private:
     int sounding = -1;
     std::int64_t patternPos = 0; // notes played since the pattern started
     std::uint32_t rng = kRandomSeed;
-    mutable std::array<Step, kMaxKeys * kMaxOctaves> seq {};
+    std::array<Step, kMaxKeys * kMaxOctaves> seq {}; // audio thread only
 
     const HostClock* clock = nullptr;
     HostClock::StepTracker tracker;

@@ -77,7 +77,7 @@ No tagged release exists, so ranges under version hint 1 may still change (CLAUD
 | arp_mode | arp_mode | 0–4 | 0 (Up) | Up, Down, Up+Down, Random, Assign | modes DOCUMENTED (OM p.41); index order INFERRED (manual order) |
 | arp_octaves | arp_octaves | 0–2 | 0 | 1–3 octaves = v + 1 | range DOCUMENTED (OM p.40); index meaning INFERRED |
 | clock_value | clock_value | 0–9 | 6 (16th) | step in quarter notes: 2, 1, 0.5, 0.75, 0.5 swing, 1/3, 0.25, 0.25 swing, 1/6, 0.125 | values DOCUMENTED (OM p.40); order, default, swing 2:1 and gate 50 % INFERRED (U-ARP-1) |
-| hold | hold | 0/1 | 0 | on/off | DOCUMENTED (OM p.49); not in the NRPN table; behaviour INFERRED (U-ARP-3) |
+| hold | hold | 0/1 | 0 | on/off | existence DOCUMENTED (OM p.49); not in the NRPN table; behaviour INFERRED (U-ARP-3) |
 
 `hw::toArpSettings` rounds and clamps (non-finite values fall back to the defaults' meaning). Behaviour: [ARPEGGIATOR.md](ARPEGGIATOR.md).
 

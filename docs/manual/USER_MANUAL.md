@@ -357,6 +357,42 @@ time range as the filter envelope.
 A note that takes over a voice still sounding a different note first fades the old
 note out over 3 ms, so voice stealing does not click (INFERRED, U-ENV-4).
 
+### Arpeggiator
+
+Plays the held keys one at a time, in time with the host's tempo [OM p.38-41]. The
+rules Nocturne uses where the hardware's documents are silent are INFERRED and listed
+in [ARPEGGIATOR.md](../specs/ARPEGGIATOR.md).
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| On | `arp_on` | Off / On | Off | Yes | CC 58 · NRPN 160 |
+| Mode | `arp_mode` | Choices: Up / Down / Up+Down / Random / Assign | Up | Yes | CC 59 · NRPN 161 |
+| Octaves | `arp_octaves` | Choices: 1 Octave / 2 Octaves / 3 Octaves | 1 Octave | Yes | CC 60 · NRPN 162 |
+| Value | `clock_value` | Choices: Half / Quarter / 8th / 8th Dotted / 8th Swing / 8th Triplet / 16th / 16th Swing / 16th Triplet / 32nd | 16th | Yes | CC 62 · NRPN 163 |
+| Hold | `hold` | Off / On | Off | Yes | — |
+
+- **On** (`arp_on`) — "Arpeggiator". Switches the arpeggiator on. Keys you hold are
+  then played as a pattern instead of together. Switching it off stops the pattern
+  at once; keys still held stay silent until you play them again.
+- **Mode** (`arp_mode`) — "Arp Mode". The order of the notes: lowest to highest,
+  highest to lowest, up and back down (the top and bottom notes are not played
+  twice), a random pick each step, or Assign: the order you pressed the keys. The
+  five modes are DOCUMENTED [OM p.41]; the index order and the details are INFERRED
+  (U-ARP-2).
+- **Octaves** (`arp_octaves`) — "Arp Octaves". The pattern is played in 1, 2 or 3
+  octaves, one octave after the other, going up from the keys you hold.
+- **Value** (`clock_value`) — "Clock Value". The note length of each step, as a
+  share of the host's beat (Quarter = one beat). Swing values play each pair of
+  steps long-short; each note sounds for half its step. Swing amount and note length
+  are INFERRED (U-ARP-1). When the host plays, the steps sit on its bar grid; when it
+  is stopped, the arpeggiator keeps running at the last tempo and starts with the
+  first key.
+- **Hold** (`hold`) — "Hold". With the arpeggiator on, the pattern keeps playing
+  after you let go of the keys; the next chord you play after letting go of all keys
+  replaces it, and keys added while one is still held join it [OM p.38-41]. With the
+  arpeggiator off, Hold keeps notes sounding like a held sustain pedal until you
+  switch it off [OM p.49]. Behaviour details INFERRED (U-ARP-3).
+
 ### LFO
 
 One LFO shared by all six voices (INFERRED, U-LFO-2) with five shapes and six
@@ -524,42 +560,6 @@ the hardware is UNVERIFIED (U-UNI-3); Nocturne uses a Learn switch instead.
 
 Size and the notes are not automatable: they are stored program data, and every
 change releases the chord that is sounding.
-
-### Arpeggiator
-
-Plays the held keys one at a time, in time with the host's tempo [OM p.38-41]. The
-rules Nocturne uses where the hardware's documents are silent are INFERRED and listed
-in [ARPEGGIATOR.md](../specs/ARPEGGIATOR.md).
-
-| Control | ID | Range | Default | Auto | HW CC / NRPN |
-|---|---|---|---|---|---|
-| On | `arp_on` | Off / On | Off | Yes | CC 58 · NRPN 160 |
-| Mode | `arp_mode` | Choices: Up / Down / Up+Down / Random / Assign | Up | Yes | CC 59 · NRPN 161 |
-| Octaves | `arp_octaves` | Choices: 1 Octave / 2 Octaves / 3 Octaves | 1 Octave | Yes | CC 60 · NRPN 162 |
-| Value | `clock_value` | Choices: Half / Quarter / 8th / 8th Dotted / 8th Swing / 8th Triplet / 16th / 16th Swing / 16th Triplet / 32nd | 16th | Yes | CC 62 · NRPN 163 |
-| Hold | `hold` | Off / On | Off | Yes | — |
-
-- **On** (`arp_on`) — "Arpeggiator". Switches the arpeggiator on. Keys you hold are
-  then played as a pattern instead of together. Switching it off stops the pattern
-  at once; keys still held stay silent until you play them again.
-- **Mode** (`arp_mode`) — "Arp Mode". The order of the notes: lowest to highest,
-  highest to lowest, up and back down (the top and bottom notes are not played
-  twice), a random pick each step, or Assign: the order you pressed the keys. The
-  five modes are DOCUMENTED [OM p.41]; the index order and the details are INFERRED
-  (U-ARP-2).
-- **Octaves** (`arp_octaves`) — "Arp Octaves". The pattern is played in 1, 2 or 3
-  octaves, one octave after the other, going up from the keys you hold.
-- **Value** (`clock_value`) — "Clock Value". The note length of each step, as a
-  share of the host's beat (Quarter = one beat). Swing values play each pair of
-  steps long-short; each note sounds for half its step. Swing amount and note length
-  are INFERRED (U-ARP-1). When the host plays, the steps sit on its bar grid; when it
-  is stopped, the arpeggiator keeps running at the last tempo and starts with the
-  first key.
-- **Hold** (`hold`) — "Hold". With the arpeggiator on, the pattern keeps playing
-  after you let go of the keys; the next chord you play after letting go of all keys
-  replaces it, and keys added while one is still held join it [OM p.38-41]. With the
-  arpeggiator off, Hold keeps notes sounding like a held sustain pedal until you
-  switch it off [OM p.49]. Behaviour details INFERRED (U-ARP-3).
 
 ### Vintage
 

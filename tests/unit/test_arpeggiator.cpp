@@ -267,6 +267,15 @@ TEST_CASE ("Arp patterns: worked by hand for three keys over two octaves", "[arp
     }
 }
 
+TEST_CASE ("Arp patterns: an octave copy landing exactly on 127 is played", "[arp][pattern]")
+{
+    Rig r;
+    r.settings = arp (ArpMode::up, 3);
+    r.key (0, 103);
+    r.run (6000 * 6);
+    CHECK (r.notesOn() == std::vector<int> { 103, 115, 127, 103, 115, 127 });
+}
+
 TEST_CASE ("Arp patterns: notes moved above 127 are left out, single key repeats", "[arp][pattern]")
 {
     Rig r;
@@ -590,6 +599,22 @@ TEST_CASE ("Arp hold: latches, relatches after all keys are up, adds while a key
     CHECK (r.arp.keyCount() == 0);
 }
 
+TEST_CASE ("Arp hold: relatch keeps keys still held by the sustain pedal", "[arp][hold][sustain]")
+{
+    Rig r;
+    r.settings = arp (ArpMode::up, 1, 6, true); // 16th: steps every 6000
+    r.key (0, 60, 1000);  // released with the pedal up: latched by Hold only
+    r.key (0, 64, 2000);  // released with the pedal down: kept by the pedal
+    r.inputs.push_back ({ 1500, In::pedal, 1 });
+    r.key (7000, 70);     // all keys up: relatch drops 60, keeps 64
+    r.run (40000);
+    std::set<int> after;
+    for (const auto& o : r.only (Kind::on))
+        if (o.sample > 7000)
+            after.insert (o.note);
+    CHECK (after == std::set<int> { 64, 70 });
+}
+
 TEST_CASE ("Arp sustain pedal: keeps released keys in the arpeggio until it comes up", "[arp][sustain]")
 {
     Rig r;
@@ -762,9 +787,17 @@ TEST_CASE ("Arp fuzz: random MIDI, settings and transport never leave a note stu
         for (std::int64_t t = 0; t < total - 48000; t += uni (0, 3000))
         {
             const int what = uni (0, 99);
-            if (what < 40)
+            if (what < 5 && ! down.empty())
             {
-                const int n = uni (40, 80);
+                // Note On with velocity 0 = Note Off.
+                auto it = down.begin();
+                std::advance (it, uni (0, (int) down.size() - 1));
+                r.key (t, *it, -1, 0.0f);
+                down.erase (it);
+            }
+            else if (what < 40)
+            {
+                const int n = uni (0, 3) == 0 ? uni (100, 127) : uni (40, 80); // high keys: octave copies past 127
                 r.key (t, n, -1, uni (1, 127) / 127.0f);
                 down.insert (n);
             }
@@ -834,6 +867,50 @@ TEST_CASE ("Arp fuzz: random MIDI, settings and transport never leave a note stu
         CHECK_FALSE (sustain);
         CHECK (r.arp.soundingNote() == -1);
         CHECK (r.arp.keyCount() == 0);
+
+        // The same output into a real engine while unison, voice count, key mode
+        // and chord memory change at random: every voice must be idle at the end.
+        SynthEngine e;
+        e.prepare (r.sr, 2048);
+        SynthParams p;
+        p.ampEnv = { 0.001f, 0.05f, 0.7f, 0.05f };
+        e.setParams (p);
+        std::vector<float> l (2048), rr (2048);
+        std::int64_t at = 0;
+        auto renderTo = [&] (std::int64_t to) {
+            while (at < to)
+            {
+                const int n = (int) std::min<std::int64_t> (2048, to - at);
+                e.render (l.data(), rr.data(), n);
+                at += n;
+            }
+        };
+        std::int64_t nextChange = uni (0, 20000);
+        for (const auto& o : r.out)
+        {
+            renderTo (o.sample);
+            while (nextChange <= o.sample)
+            {
+                p.unison.on = uni (0, 1) != 0;
+                p.unison.voices = uni (1, 6);
+                p.unison.chord = uni (0, 2) == 0;
+                p.unison.keyMode = uni (0, 5);
+                p.unison.chordMemory.size = uni (0, 6);
+                for (auto& cn : p.unison.chordMemory.notes)
+                    cn = uni (30, 127);
+                e.setParams (p);
+                nextChange += uni (1000, 40000);
+            }
+            switch (o.kind)
+            {
+                case Kind::on: e.noteOn (o.note, o.velocity); break;
+                case Kind::off: e.noteOff (o.note); break;
+                case Kind::sustain: e.setSustain (o.note != 0); break;
+                case Kind::allOff: e.allNotesOff(); break;
+            }
+        }
+        renderTo (at + (std::int64_t) r.sr); // release 50 ms; a second is plenty
+        CHECK (e.activeVoiceCount() == 0);
     }
 }
 

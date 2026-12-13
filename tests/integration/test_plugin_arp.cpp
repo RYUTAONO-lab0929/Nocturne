@@ -307,6 +307,7 @@ TEST_CASE ("Plug-in arpeggiator fuzz: random MIDI, parameters and transport leav
         Host h (uni (0, 1) ? 44100.0 : 96000.0);
         h.head.bpm = 60.0 + uni (0, 190);
         std::set<int> down;
+        juce::MemoryBlock saved;
         for (int b = 0; b < 600; ++b)
         {
             const int n = uni (1, 2048);
@@ -320,9 +321,17 @@ TEST_CASE ("Plug-in arpeggiator fuzz: random MIDI, parameters and transport leav
             for (int at : times)
             {
                 const int what = uni (0, 99);
-                if (what < 35)
+                if (what < 4 && ! down.empty())
                 {
-                    const int note = uni (40, 80);
+                    // Note On with velocity 0 = Note Off.
+                    auto it = down.begin();
+                    std::advance (it, uni (0, (int) down.size() - 1));
+                    m.addEvent (juce::MidiMessage::noteOn (1, *it, (juce::uint8) 0), at);
+                    down.erase (it);
+                }
+                else if (what < 35)
+                {
+                    const int note = uni (0, 3) == 0 ? uni (100, 127) : uni (40, 80); // high: octave copies past 127
                     m.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) uni (1, 127)), at);
                     down.insert (note);
                 }
@@ -352,6 +361,19 @@ TEST_CASE ("Plug-in arpeggiator fuzz: random MIDI, parameters and transport leav
             }
             if (uni (0, 99) < 3)
                 h.set (pid::hold, (float) uni (0, 1));
+            if (uni (0, 99) < 4) // unison, voice count / Chord, key mode, chord memory
+            {
+                h.set (pid::unisonOn, (float) uni (0, 1));
+                h.set (pid::unisonMode, (float) uni (0, 6));
+                h.set (pid::keyMode, (float) uni (0, 5));
+                h.set (pid::chordSize, (float) uni (0, 6));
+                h.set (pid::chordNote1, (float) uni (30, 127));
+                h.set (pid::chordNote2, (float) uni (30, 127));
+            }
+            if (b == 100)
+                h.p.getStateInformation (saved);
+            if (b > 100 && uni (0, 99) < 2) // a state restore while playing
+                h.p.setStateInformation (saved.getData(), (int) saved.getSize());
             if (uni (0, 99) < 3)
                 h.head.playing = ! h.head.playing;
             if (uni (0, 99) < 2)
