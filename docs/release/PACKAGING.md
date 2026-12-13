@@ -167,9 +167,14 @@ update.sh does not check notarization.
 **From source.** `--from-source` refuses a working tree with uncommitted changes, runs
 `git fetch --tags origin`, then checks out `v<version>` (detached HEAD) or `main`
 (fast-forwarded to `origin/main`; local commits make it stop). It then runs
-`git submodule update --init --depth 1` (as `bootstrap.sh` does), so a release that
-moves the JUCE or Catch2 pin is built against the new pin, and refuses to go on if
-`git submodule status` still shows a submodule off its pin. Then
+`git submodule update --init --depth 1` (non-recursive, as `bootstrap.sh` does), so a
+release that moves the JUCE or Catch2 pin is built against the new pin, and refuses to
+go on if `git submodule status` still shows a submodule off its pin. Because of
+`--init`, a submodule you removed with `git submodule deinit` (for example Catch2) is
+initialised and checked out again. A submodule you configured with
+`submodule.<name>.update = none` is skipped by git, so it stays off its pin and the
+update stops with a message naming it; check it out yourself
+(`git submodule update --init --checkout <path>`) or remove that setting, then retry. Then
 `scripts/build.sh release` and `scripts/install.sh`. A failure after the checkout
 (submodules, build, install) changes nothing installed and prints the command that
 returns to the previous branch or commit
@@ -186,7 +191,8 @@ already exists, it refuses. `--remove-hook` deletes only a hook it installed and
 the saved one back. From a linked worktree the hook goes into the repository's shared
 hooks folder, as git uses it. A hooks folder outside the repository's git directory
 (for example a global `core.hooksPath` such as `~/.githooks`, shared by all your repos)
-is refused, by both options, unless `--force-shared-hooks` is given.
+is refused, by both options, unless `--force-shared-hooks` is given. A `core.hooksPath` with
+`..` in a part that does not exist yet is refused outright (it could point anywhere).
 
 `NOCTURNE_UPDATE_URL` is **for tests only** and is refused unless `NOCTURNE_TESTING=1`
 is also set; update.sh then prints a TEST MODE warning. It is a base URL
@@ -205,11 +211,12 @@ updates, `--version`, checksum mismatches (the old install must stay intact), a 
 `SHA256SUMS` or entry, universal / x86_64 bundles and a non-arm64 Mac, an altered
 bundle, a wrong bundle version, a zip with stray or `..` paths, failed downloads, an
 `http://` source, test mode without `NOCTURNE_TESTING`, bad metadata,
-`install.sh --no-resign`, `--from-source` (in a scratch clone with a stub `build.sh` and
-a submodule whose pin moves: tag, main, dirty tree, failed build with the way back,
-unknown tag), the hook (install, idempotence, reminder on `git pull`, keeping and
-restoring an existing hook, a taken save slot, a shared `core.hooksPath`, a linked
-worktree) and argument errors. Its git commands ignore your own git configuration.
+`install.sh --no-resign` (and that update.sh passes it), `--from-source` (in a scratch
+clone with a stub `build.sh` and a submodule whose pin moves: tag, main, dirty tree,
+failed build with the way back, unknown tag, submodule drift via a no-op
+`submodule update` and via `update = none`, a deinit'ed submodule), the hook (install, idempotence, reminder on `git pull`, keeping and
+restoring an existing hook, a taken save slot, a shared `core.hooksPath`, one with `..`, a
+linked worktree) and argument errors. Its git commands ignore your own git configuration.
 
 ## CI
 

@@ -168,6 +168,12 @@ BADS="$WORK/badsig"; FAKE_VERSION=0.2.0 make_artefacts "$BADS" arm64 bad
 echo extra >> "$BADS/AU/Nocturne.component/Contents/Resources/marker.txt"
 ok '! HOME="$H" "$ROOT/scripts/install.sh" --no-resign --from "$BADS" >"$WORK/out" 2>&1 && says "signature does not verify and --no-resign" && installed r010' "install.sh --no-resign refuses a bundle it would have to re-sign"
 ok 'clean' "--no-resign refusal leaves no staging"
+# update.sh must pass --no-resign: run a scratch copy whose install.sh only records its arguments.
+RECD="$WORK/rec"; mkdir -p "$RECD/scripts"; cp "$ROOT"/scripts/{lib.sh,update.sh} "$RECD/scripts/"
+printf '#!/bin/bash\nprintf "%%s\\n" "$@" > "%s"\n' "$WORK/install.args" > "$RECD/scripts/install.sh"; chmod +x "$RECD/scripts/install.sh"
+ok 'HOME="$H" TMPDIR="$T" NOCTURNE_TESTING=1 NOCTURNE_UPDATE_URL="file://$REL" "$RECD/scripts/update.sh" >"$WORK/out" 2>&1' "update with a recording install.sh"
+ok 'grep -qx -- --no-resign "$WORK/install.args" && grep -qx -- --from "$WORK/install.args"' "update.sh calls install.sh --no-resign --from <verified bundles>"
+ok 'installed r010 && clean' "recording run changed nothing installed"
 
 # 8. Scratch git checkouts: an "origin" with tag v0.3.0 and a newer main, a clone of
 #    it holding the scripts under test and a stub build.sh (no JUCE build).
@@ -226,6 +232,27 @@ ok '[ "$(cat "$U/external/Sub/PIN")" = A ]' "submodule followed the tag back to 
 ok '! src --from-source --version 0.9.0 && says "no tag v0.9.0 here, even after fetching" && installed src-0.4.0-B' "unknown tag refused"
 ok 'clean' "--from-source leaves no temporary files"
 git -C "$U" checkout -q main && git -C "$U" submodule -q update   # the failed build above left the tag checked out
+# Submodule drift after the update step: a git whose "submodule update" does nothing
+# leaves pin B checked out while v0.3.0 pins A.
+REALGIT="$(command -v git)"; GSHIM="$WORK/gitshim"; mkdir -p "$GSHIM"
+cat > "$GSHIM/git" <<SH
+#!/bin/bash
+for a in "\$@"; do [ "\$a" = submodule ] && { for b in "\$@"; do [ "\$b" = update ] && exit 0; done; }; done
+exec "$REALGIT" "\$@"
+SH
+chmod +x "$GSHIM/git"
+ok '! PATH="$GSHIM:$PATH" src --from-source --version 0.3.0 && says "submodules do not match the pinned commits" && installed src-0.4.0-B' "submodule drift after the update refused, nothing installed"
+ok 'says "to go back: git checkout main"' "drift failure says how to go back"
+git -C "$U" checkout -q main && git -C "$U" submodule -q update
+# update = none: git skips that submodule, so it is refused as drift, with a hint.
+git -C "$U" config submodule.external/Sub.update none
+ok '! src --from-source --version 0.3.0 && says "submodules do not match" && says "update = none" && installed src-0.4.0-B' "submodule with update = none refused as drift, with an explanation"
+git -C "$U" config --unset submodule.external/Sub.update
+git -C "$U" checkout -q main && git -C "$U" submodule -q update
+# A submodule the user deinit'ed is initialised again.
+git -C "$U" submodule -q deinit -f external/Sub
+ok '[ ! -f "$U/external/Sub/PIN" ]' "test setup: submodule deinit'ed"
+ok 'src --from-source && installed src-0.4.0-B && [ "$(cat "$U/external/Sub/PIN")" = B ]' "--from-source re-initialises a deinit'ed submodule"
 
 # 9. Opt-in git hook (in the scratch clone).
 HK="$U/.git/hooks"; HOOK="$HK/post-merge"; SAVED="$HK/post-merge.nocturne-saved"
@@ -262,6 +289,11 @@ ok 'cmp -s "$GH/post-merge" "$WORK/globalhook" && [ ! -e "$GH/post-merge.nocturn
 ok '! src --remove-hook && says "outside this repository"' "--remove-hook refuses a shared folder too"
 ok 'src --install-hook --force-shared-hooks && grep -q nocturne-update-hook "$GH/post-merge" && cmp -s "$GH/post-merge.nocturne-saved" "$WORK/globalhook"' "--force-shared-hooks installs there, keeping the global hook"
 ok 'src --remove-hook --force-shared-hooks && cmp -s "$GH/post-merge" "$WORK/globalhook" && [ ! -e "$GH/post-merge.nocturne-saved" ]' "--force-shared-hooks remove restores the global hook"
+git -C "$U" config --unset core.hooksPath
+# A relative core.hooksPath that climbs out with ".." through folders that do not exist yet.
+git -C "$U" config core.hooksPath .git/nope/../../../outside
+ok '! src --install-hook && says "does not exist yet; refusing"' "hooksPath with .. in a not-yet-existing part refused"
+ok '[ ! -e "$U/.git/nope" ] && [ ! -e "$WORK/outside" ] && [ ! -e "$HOOK" ]' "nothing created inside or outside the repository"
 git -C "$U" config --unset core.hooksPath
 WT="$WORK/wt"; git -C "$U" worktree add -q --detach "$WT" >/dev/null 2>&1
 ok '[ -x "$WT/scripts/update.sh" ]' "test setup: linked worktree"

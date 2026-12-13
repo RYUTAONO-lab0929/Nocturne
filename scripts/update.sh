@@ -47,8 +47,13 @@ usage() { sed -n '2,38p' "$0"; }
 
 # --- git hook -------------------------------------------------------------------
 canon() { # path (may not exist yet): absolute, symlinks of the existing part resolved
-  local p="$1" rest=""
-  while [ ! -d "$p" ]; do rest="/$(basename "$p")$rest"; p="$(dirname "$p")"; done
+  # The part that does not exist yet is kept as written, so it must not climb with "..".
+  local p="$1" rest="" part
+  while [ ! -d "$p" ]; do
+    part="$(basename "$p")"
+    case "$part" in ..|.) die "hooks path $1 has '$part' in a part that does not exist yet; refusing (nothing was changed)" ;; esac
+    rest="/$part$rest"; p="$(dirname "$p")"
+  done
   printf '%s%s\n' "$(cd "$p" && pwd -P)" "$rest"
 }
 hooks_dir() { # sets HOOKS_DIR; refuses a folder outside this repository's git directory
@@ -58,7 +63,7 @@ hooks_dir() { # sets HOOKS_DIR; refuses a folder outside this repository's git d
     || die "$NOCTURNE_ROOT is not a git checkout"
   case "$d" in /*) ;; *) d="$NOCTURNE_ROOT/$d" ;; esac
   case "$common" in /*) ;; *) common="$NOCTURNE_ROOT/$common" ;; esac
-  d="$(canon "$d")"; common="$(canon "$common")"
+  d="$(canon "$d")" || exit 1; common="$(canon "$common")" || exit 1
   case "$d/" in
     "$common"/*) ;;
     *) [ "$FORCE_SHARED" = 1 ] \
@@ -144,8 +149,9 @@ from_source() { # version (may be empty)
   # (as scripts/bootstrap.sh does), then make sure nothing is left out of step.
   info "Updating submodules to the pinned commits"
   "${g[@]}" submodule update --init --depth 1 || back "git submodule update failed"
-  drift="$("${g[@]}" submodule status --recursive | grep -v '^ ' || true)"
-  [ -z "$drift" ] || back "submodules do not match the pinned commits: $drift"
+  # Not --recursive, like the update above and scripts/bootstrap.sh.
+  drift="$("${g[@]}" submodule status | grep -v '^ ' || true)"
+  [ -z "$drift" ] || back "submodules do not match the pinned commits (${drift//$'\n'/; }). A submodule set to 'update = none' or changed by hand is not updated by this script; run 'git submodule update --init --checkout <path>' or fix it yourself, then retry"
   "$NOCTURNE_ROOT/scripts/build.sh" release || back "build failed"
   "$NOCTURNE_ROOT/scripts/install.sh" || back "install failed (see above)"
   info "Local build: ad-hoc signed on this Mac, not Developer ID, not notarized."
