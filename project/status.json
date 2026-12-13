@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-13",
   "level": "pre-A",
-  "iteration": 34,
+  "iteration": 35,
   "toolchain": {
     "os": "macOS 26.6 arm64",
     "clang": "Apple clang 21.0.0",
@@ -16,8 +16,8 @@
     "standalone": "ok (local + CI build)"
   },
   "tests": {
-    "dsp_unit": "305/305 pass",
-    "asan_ubsan": "CI ASan/UBSan green on PR #147 (tests and docs only; local ASan 300/300 at iteration 33)",
+    "dsp_unit": "318/318 pass",
+    "asan_ubsan": "CI ASan/UBSan green on PR #151 (main 68620db); it was red on PR #149 (test out-of-bounds read), merged by mistake and fixed in #151; main CI green on 68620db",
     "plugin_integration": "324/324 ctest pass locally (PR #144 first commit); CI green",
     "pluginval_vst3_strict10": "SUCCESS (local + CI); local 44.1–192 kHz run SUCCESS",
     "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI"
@@ -30,8 +30,8 @@
     "NOC-DSP-ENV-002 (#25): part 1 done (knob->time mapping documented and tested); response-procedure mechanism blocked on hardware U-ENV-3 (NOC-CAL-003)"
   ],
   "next": [
+    "NOC-DSP-VOL-001 (#150): move Master Volume after the distortion (to the outputs)",
     "NOC-DSP-MIX-002 (#145): stale headroom pulse record (1.27 vs 1.15)",
-    "NOC-DSP-DIST-001 (#26): distortion stage (M3)",
     "NOC-DSP-MIX-001 part 3 (#19): per-voice mixer spread (held until there is data, MIXER_MODEL.md)"
   ],
   "ableton_verified": false,
@@ -80,6 +80,7 @@
     "NOC-DSP-OSC-005 (#18): Shape morph = skewed triangle -> saw -> in-phase pulse, compared against 3 crossfades (#140)",
     "NOC-DSP-VCA-001 (#20): HPF env amount, key amount and velocity, as the LPF's; velocity to amp/LPF/HPF switchable (#142)",
     "NOC-DSP-HPF-002 (#23): HPF/LPF order switchable internally, default H1 HPF->LPF (the code had LPF->HPF) (#144)",
-    "NOC-DSP-ENV-002 part 1 (#25): envelope knob->time mapping documented and tested end to end; response procedure analysed (#147)"
+    "NOC-DSP-ENV-002 part 1 (#25): envelope knob->time mapping documented and tested end to end; response procedure analysed (#147)",
+    "NOC-DSP-DIST-001 (#26): stereo distortion, 4x IIR oversampling + ADAA + droop EQ, bit-exact at 0; parameter `distortion` appended (#149, test fix #151)"
   ]
 }
