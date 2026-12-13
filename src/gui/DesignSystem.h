@@ -19,6 +19,7 @@ inline const juce::Colour walnut { 0xff4b281a };        // frame
 inline const juce::Colour walnutHighlight { 0xff825233 };
 inline const juce::Colour ledRed { 0xffe62e27 };        // LEDs and 7-segment digits
 inline const juce::Colour displayBg { 0xff130504 };     // 7-segment display window
+inline const juce::Colour walnutDark { 0xff26120b };    // frame: late-wood grain lines, shadowed edges (#51)
 
 /** Unlit LED: the LED red at low brightness, so off and on read as one part. */
 inline juce::Colour ledOff() { return ledRed.withMultipliedBrightness (0.28f).withMultipliedSaturation (0.7f); }
@@ -65,5 +66,14 @@ inline constexpr float segmentSlant = 0.08f;    // italic lean of the digits (x 
 inline constexpr float switchLedDiameter = 7.0f;
 inline constexpr float sectionCornerRadius = 3.0f;
 inline constexpr float lineThickness = 1.0f;
+
+// Panel renderer (#51). The walnut frame sits inside panelMargin, so the
+// sections keep their place; frameThickness < panelMargin leaves a strip of
+// piano-black face between the wood and the section outlines.
+inline constexpr int frameThickness = 10;       // walnut on all four sides
+inline constexpr float faceShadowDepth = 5.0f;  // the frame's shadow falling on the face
+inline constexpr float faceGlossAlpha = 0.07f;  // strongest white of the face's gloss
+inline constexpr float sectionFillAlpha = 0.6f; // section fill over the face, so its gloss shows through
+inline constexpr int footerDividerInset = 6;    // gold rule below the top of the footer
 } // namespace metrics
 } // namespace nocturne::gui

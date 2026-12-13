@@ -245,7 +245,7 @@ void NocturneLookAndFeel::drawGroupComponentOutline (juce::Graphics& g, int widt
                                                      const juce::Justification&, juce::GroupComponent& group)
 {
     const auto box = juce::Rectangle<float> (0.0f, 0.0f, (float) width, (float) height).reduced (0.5f);
-    g.setColour (palette::panelBlack);
+    g.setColour (palette::panelBlack.withAlpha (metrics::sectionFillAlpha)); // the face's gloss shows through
     g.fillRoundedRectangle (box, metrics::sectionCornerRadius);
     g.setColour (group.findColour (juce::GroupComponent::outlineColourId).withAlpha (0.75f));
     g.drawRoundedRectangle (box, metrics::sectionCornerRadius, metrics::lineThickness);

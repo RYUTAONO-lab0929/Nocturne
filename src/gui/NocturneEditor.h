@@ -3,8 +3,9 @@
 // NocturneLookAndFeel. Each control is attached to its APVTS parameter and
 // carries the parameter ID as its component ID. Switch LEDs are Led components
 // bound to the switch's parameter, and the footer has a red 7-segment read-out
-// of the parameter that changed last (NOC-GUI-004, #53). The concept-accurate
-// panel and walnut frame come in NOC-GUI-002 / -005 (#51, #54).
+// of the parameter that changed last (NOC-GUI-004, #53). Behind them sits the
+// cached walnut frame and piano-black face (PanelRenderer, NOC-GUI-002, #51);
+// the concept-exact section geometry comes in NOC-GUI-005 (#54).
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -13,6 +14,7 @@
 #include "GoldKnob.h"
 #include "Led.h"
 #include "NocturneLookAndFeel.h"
+#include "PanelRenderer.h"
 #include "PanelSections.h"
 #include "ParameterReadout.h"
 
@@ -47,6 +49,9 @@ public:
     /** The 7-segment read-out in the footer (#53). */
     ParameterReadout& getReadout() noexcept { return *readout; }
 
+    /** The cached background (#51); paint() only blits its image. */
+    PanelRenderer& getPanelRenderer() noexcept { return panel; }
+
     /** Title of the section that holds parameters missing from the layout table. */
     static constexpr const char* unlistedSectionTitle = "More";
 
@@ -74,6 +79,7 @@ private:
     // Declaration order matters: the LookAndFeel outlives the controls, and the
     // attachments are destroyed before the controls they observe.
     NocturneLookAndFeel lnf;
+    PanelRenderer panel; // after lnf: its options take the logotype font from it
     std::vector<Section> sections;
     std::vector<std::unique_ptr<ButtonAttachment>> buttonAttachments;
     std::vector<std::unique_ptr<ComboAttachment>> comboAttachments;

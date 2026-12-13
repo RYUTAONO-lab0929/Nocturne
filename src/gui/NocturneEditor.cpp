@@ -114,7 +114,8 @@ NocturneEditor::NocturneEditor (juce::AudioProcessor& owner,
                                 juce::AudioProcessorValueTreeState& apvts,
                                 const std::vector<PanelSection>& layout,
                                 bool showUnlisted)
-    : juce::AudioProcessorEditor (owner)
+    : juce::AudioProcessorEditor (owner),
+      panel ({ lnf.scriptFont (type::logoHeight) })
 {
     setLookAndFeel (&lnf);
 
@@ -179,6 +180,7 @@ NocturneEditor::NocturneEditor (juce::AudioProcessor& owner,
 
     sectionHeight = metrics::sectionTitleBand + metrics::cellHeight + metrics::sectionPadding;
     const auto rowsHeight = (int) rows.size() * sectionHeight + ((int) rows.size() - 1) * metrics::sectionGap;
+    setOpaque (true); // the panel background covers every pixel
     setResizable (false, false);
     setSize (metrics::maxRowWidth + 2 * metrics::panelMargin,
              metrics::panelMargin + rowsHeight + metrics::footerHeight);
@@ -193,15 +195,8 @@ NocturneEditor::~NocturneEditor()
 
 void NocturneEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (palette::pianoBlack);
-
-    const auto footer = getLocalBounds().removeFromBottom (metrics::footerHeight).reduced (metrics::panelMargin, 0);
-    g.setColour (palette::brassGold.withAlpha (0.6f));
-    g.drawHorizontalLine (footer.getY() + 6, (float) footer.getX(), (float) footer.getRight());
-
-    g.setColour (palette::brassGold);
-    g.setFont (lnf.scriptFont (type::logoHeight));
-    g.drawText ("Nocturne", footer.withTrimmedTop (8), juce::Justification::centredRight, false);
+    // Frame, face, footer rule and logotype: rendered once per size and scale, then blitted.
+    panel.draw (g, getLocalBounds());
 }
 
 void NocturneEditor::resized()
@@ -250,9 +245,12 @@ void NocturneEditor::resized()
         y += sectionHeight + metrics::sectionGap;
     }
 
-    // Footer: the 7-segment read-out at the left, the logotype at the right (paint).
+    // Footer: the 7-segment read-out at the left, centred between the gold rule and
+    // the bottom rail of the walnut frame; the logotype at the right (PanelRenderer).
     const auto footerTop = getHeight() - metrics::footerHeight;
-    readout->setBounds (metrics::panelMargin, footerTop + 6 + (metrics::footerHeight - 6 - metrics::displayHeight) / 2,
+    const auto bandTop = footerTop + metrics::footerDividerInset;
+    const auto bandHeight = metrics::footerHeight - metrics::footerDividerInset - metrics::frameThickness;
+    readout->setBounds (metrics::panelMargin, bandTop + (bandHeight - metrics::displayHeight) / 2,
                         ParameterReadout::numDigits * metrics::displayDigitWidth + 28 + metrics::displayNameWidth,
                         metrics::displayHeight);
 }
