@@ -469,3 +469,17 @@ Resume: open the repo in Claude Code and run
 - Not verified: listening, auval, Ableton Live loading, M1 CPU, a real GitHub release, and any hardware comparison (no hardware data).
 - Disk: about 5.8 GB free. New workers will start in smaller numbers and delete their build dirs.
 - Next: #48 arp, #49 seq, #54 panel layout, #55 preset browser, #56 MIDI learn/undo/resize, #60 factory presets, #58 MPE, #65 Ableton checklist, #25, #170, #181, and the follow-ups above.
+
+## Iteration 47 — 2026-12-14
+- Process: per the owner's decision of 2026-12-13, Claude does all the work with parallel subagents, and each PR gets an independent reviewer subagent that runs its own mutants.
+- Merged in this batch (4 PRs, one at a time, each on current main, each through the statusCheckRollup JSON gate):
+  - #199 (closes #48): arpeggiator. Up / Down / Up+Down / Random / Assign, 1-3 octaves, 10 clock values, Hold; 5 parameters appended. 2 review rounds; follow-ups in #202.
+  - #201 (closes #195): PARAMETER_MATRIX rows for osc1_fine and master_volume, and a new matrix coverage/format test, tools/analysis/tests/test_parameter_matrix.py.
+  - #204 (refs #196): update.sh --rollback, skip-if-current and --force. test_update.sh grows from 100 to 162 checks. Item 3 of #196, the run against a real release, stays manual: no release exists yet.
+  - #203 (closes #49): 64-step polyphonic sequencer (6 notes per step, rest, tie, step record). State format v3 with a SEQUENCE element; the step data is exempt from the matrix as STATE_DATA. 103 parameters. 2 review rounds; follow-ups in #205.
+- CI on the #203 head f165502 (merged as 1c33851): all 3 checks SUCCESS, verified via the statusCheckRollup JSON.
+- Issues filed: #200 (sustainDown survives CC 123), #202 (arp follow-ups), #205 (seq follow-ups).
+- In progress: #51 panel renderer.
+- Owner / hardware only: the Ableton checks M1-M22 in docs/validation/ABLETON.md; hardware calibration #19 and #70-#72; #196 item 3 (real-release run).
+- Not verified: listening, auval, Ableton Live loading, M1 CPU, a real GitHub release, and any hardware comparison (no hardware data).
+- Next: #51 panel renderer, #54 panel layout, #55 preset browser, #56 MIDI learn/undo/resize, #60 factory presets, #58 MPE, #170, #181, #200, and the follow-ups #192-#194, #202, #205.
