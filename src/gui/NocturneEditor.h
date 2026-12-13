@@ -1,16 +1,20 @@
 // Nocturne plug-in editor (NOC-GUI-001): every parameter as a gold knob
 // (GoldKnob, NOC-GUI-003), LED switch or selector, grouped into gold-outlined sections and drawn by
 // NocturneLookAndFeel. Each control is attached to its APVTS parameter and
-// carries the parameter ID as its component ID. The concept-accurate panel,
-// walnut frame and displays come in NOC-GUI-002..005 (#51-#54).
+// carries the parameter ID as its component ID. Switch LEDs are Led components
+// bound to the switch's parameter, and the footer has a red 7-segment read-out
+// of the parameter that changed last (NOC-GUI-004, #53). The concept-accurate
+// panel and walnut frame come in NOC-GUI-002 / -005 (#51, #54).
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "GoldKnob.h"
+#include "Led.h"
 #include "NocturneLookAndFeel.h"
 #include "PanelSections.h"
+#include "ParameterReadout.h"
 
 namespace nocturne::gui
 {
@@ -36,6 +40,13 @@ public:
     /** A knob's or selector's caption label has the component ID <parameter ID> + this suffix. */
     static constexpr const char* captionIdSuffix = ".caption";
 
+    /** A switch's LED (an Led child of the button, bound to the same parameter)
+        has the component ID <parameter ID> + this suffix. */
+    static constexpr const char* ledIdSuffix = ".led";
+
+    /** The 7-segment read-out in the footer (#53). */
+    ParameterReadout& getReadout() noexcept { return *readout; }
+
     /** Title of the section that holds parameters missing from the layout table. */
     static constexpr const char* unlistedSectionTitle = "More";
 
@@ -47,6 +58,7 @@ private:
     {
         std::unique_ptr<juce::Component> control;
         std::unique_ptr<juce::Label> caption; // knobs and selectors; switches draw their own
+        std::unique_ptr<Led> led;             // switches: child of the button, follows its parameter
         int width = 0;
     };
 
@@ -65,6 +77,7 @@ private:
     std::vector<Section> sections;
     std::vector<std::unique_ptr<ButtonAttachment>> buttonAttachments;
     std::vector<std::unique_ptr<ComboAttachment>> comboAttachments;
+    std::unique_ptr<ParameterReadout> readout;
     std::vector<std::vector<int>> rows; // section indices per row
     int sectionHeight = 0;
 

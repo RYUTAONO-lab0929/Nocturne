@@ -162,20 +162,51 @@ void NocturneLookAndFeel::drawValueReadout (juce::Graphics& g, juce::Rectangle<f
 //==============================================================================
 void NocturneLookAndFeel::drawLed (juce::Graphics& g, juce::Rectangle<float> area, bool lit)
 {
-    using namespace palette;
+    drawLed (g, area, lit ? LedLevel::on : LedLevel::off, false, palette::ledRed, true);
+}
+
+void NocturneLookAndFeel::drawLed (juce::Graphics& g, juce::Rectangle<float> area, LedLevel level, bool rectangular,
+                                   juce::Colour colour, bool glow)
+{
     const auto c = area.getCentre();
     const auto d = juce::jmin (area.getWidth(), area.getHeight());
-    if (lit)
+    const auto haloSize = rectangular ? juce::jmax (area.getWidth(), area.getHeight()) * 2.2f : d * 2.6f;
+    if (glow && level != LedLevel::off)
     {
-        g.setGradientFill (juce::ColourGradient (ledRed.withAlpha (0.45f), c, ledRed.withAlpha (0.0f),
-                                                 c.translated (d * 1.3f, 0.0f), true));
-        g.fillEllipse (juce::Rectangle<float> (d * 2.6f, d * 2.6f).withCentre (c));
+        const auto a = level == LedLevel::on ? 0.45f : 0.18f;
+        g.setGradientFill (juce::ColourGradient (colour.withAlpha (a), c, colour.withAlpha (0.0f),
+                                                 c.translated (haloSize * 0.5f, 0.0f), true));
+        g.fillEllipse (juce::Rectangle<float> (haloSize, haloSize).withCentre (c));
+    }
+
+    // Unlit = the LED colour at low brightness (palette::ledOff() for red), dim between.
+    const auto body = level == LedLevel::on    ? colour
+                      : level == LedLevel::dim ? colour.withMultipliedBrightness (0.6f)
+                                               : colour.withMultipliedBrightness (0.28f).withMultipliedSaturation (0.7f);
+    const auto shine = level == LedLevel::on ? 0.55f : level == LedLevel::dim ? 0.3f : 0.12f;
+    g.setColour (body);
+    if (rectangular)
+    {
+        g.fillRoundedRectangle (area, 1.0f);
+        g.setColour (juce::Colours::white.withAlpha (shine * 0.8f));
+        g.fillRoundedRectangle (area.reduced (area.getWidth() * 0.18f, 0.0f)
+                                    .withTrimmedTop (area.getHeight() * 0.18f)
+                                    .withHeight (juce::jmax (1.0f, area.getHeight() * 0.22f)),
+                                0.5f);
+        return;
     }
     const auto led = juce::Rectangle<float> (d, d).withCentre (c);
-    g.setColour (lit ? ledRed : ledOff());
     g.fillEllipse (led);
-    g.setColour (juce::Colours::white.withAlpha (lit ? 0.55f : 0.12f));
+    g.setColour (juce::Colours::white.withAlpha (shine));
     g.fillEllipse (juce::Rectangle<float> (d * 0.35f, d * 0.35f).withCentre (c.translated (-d * 0.15f, -d * 0.15f)));
+}
+
+juce::Rectangle<float> NocturneLookAndFeel::switchLedArea (juce::Rectangle<float> bounds) noexcept
+{
+    // Layout matches a knob cell: control in the top band, caption in the bottom band.
+    const auto band = bounds.withBottom (bounds.getBottom() - (float) metrics::labelHeight);
+    return juce::Rectangle<float> (metrics::switchLedDiameter, metrics::switchLedDiameter)
+        .withCentre ({ bounds.getCentreX(), band.getY() + band.getHeight() * 0.30f });
 }
 
 void NocturneLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool highlighted, bool down)
@@ -189,8 +220,8 @@ void NocturneLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButto
     const auto captionTop = bounds.getBottom() - (float) metrics::labelHeight;
     const auto band = bounds.withBottom (captionTop);
 
-    drawLed (g, juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ cx, band.getY() + band.getHeight() * 0.30f }),
-             b.getToggleState());
+    if (! (bool) b.getProperties().getWithDefault (externalLedProperty, false))
+        drawLed (g, switchLedArea (bounds), b.getToggleState());
 
     auto cap = juce::Rectangle<float> (26.0f, 14.0f).withCentre ({ cx, band.getY() + band.getHeight() * 0.62f });
     if (down)

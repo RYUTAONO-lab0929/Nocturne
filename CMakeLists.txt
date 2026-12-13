@@ -96,6 +96,9 @@ if(NOCTURNE_BUILD_PLUGIN)
     set(NOCTURNE_GUI_SOURCES
         src/gui/NocturneLookAndFeel.cpp
         src/gui/GoldKnob.cpp
+        src/gui/SevenSegmentDisplay.cpp
+        src/gui/Led.cpp
+        src/gui/ParameterReadout.cpp
         src/gui/NocturneEditor.cpp)
 
     target_sources(Nocturne PRIVATE
@@ -199,12 +202,14 @@ if(NOCTURNE_BUILD_TESTS)
             tests/integration/test_plugin_chord.cpp
             tests/integration/test_gui_knob.cpp
             tests/integration/test_soak_equivalence.cpp
+            tests/integration/test_gui_display.cpp
             src/plugin/PluginProcessor.cpp
             src/plugin/Parameters.cpp
             src/plugin/ParameterText.cpp
             ${NOCTURNE_GUI_SOURCES})
         target_compile_definitions(nocturne_plugin_tests PRIVATE
             JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
+            JUCE_MODAL_LOOPS_PERMITTED=1  # tests pump the message loop (runDispatchLoopUntil) for cross-thread automation
             NOCTURNE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
             NOCTURNE_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/gui-snapshots")
         target_link_libraries(nocturne_plugin_tests PRIVATE
