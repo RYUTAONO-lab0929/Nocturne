@@ -68,3 +68,40 @@ def test_steady_tone_has_no_drift():
     t, track = pitch_track(tone(330.0, 2.0), SR)
     s = drift_stats(t, track, ref_hz=330.0)
     assert s["peak_to_peak_cents"] < 0.01 and abs(s["slope_cents_per_s"]) < 0.01
+
+
+def test_estimate_f0_missing_fundamental_falls_back_to_yin_period():
+    # Harmonics 2..6 of 110 Hz, no fundamental: the spectral search around 110 Hz has no
+    # local maximum, so the YIN period is used (tolerance 1 cent instead of 0.01).
+    f0 = 110.0
+    x = tone(f0, 0.5, amps=[0.0, 1.0, 0.8, 0.6, 0.4, 0.2])
+    assert abs(cents(estimate_f0(x, SR), f0)) < 1.0
+
+
+def test_estimate_f0_strong_second_harmonic_no_octave_error():
+    # Fundamental 6 dB below H2: the YIN threshold must not accept the half-period dip.
+    assert abs(cents(estimate_f0(tone(110.0, 0.5, amps=[0.5, 1.0]), SR), 110.0)) < TOL_CENTS
+
+
+def test_glide_beyond_search_range_is_tracked():
+    # 0 -> +300 cents over 2 s with hint 440 (search +-100 cents): out-of-range frames
+    # fall back to per-frame YIN instead of sticking to the range edge.
+    T = 2.0
+    x = _swept(lambda t: 440.0 * 2 ** (150 * t / 1200), T)
+    t, track = pitch_track(x, SR, frame_s=0.1, hop_s=0.05, hint=440.0)
+    err = cents(track, 440.0 * 2 ** (150 * t / 1200))
+    assert np.all(np.isfinite(track))
+    assert np.max(np.abs(err)) < 1.0
+    assert cents(track[-1], 440.0) > 290.0
+
+
+def test_short_signal_still_finds_f0():
+    # 30 ms of 220 Hz (6.6 periods): shorter than 2 periods of fmin = 20 Hz.
+    assert abs(cents(estimate_f0(tone(220.0, 0.03), SR), 220.0)) < 0.1
+
+
+def test_low_note_track_uses_frames_of_at_least_8_periods():
+    f0 = 30.8677  # B0
+    t, track = pitch_track(tone(f0, 3.0), SR)
+    assert t[1] - t[0] == pytest.approx(0.5 * 8 / f0, abs=1e-4)
+    assert np.max(np.abs(cents(track, f0))) < 0.05

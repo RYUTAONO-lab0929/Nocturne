@@ -5,8 +5,15 @@ estimate_f0: a YIN-style cumulative-mean-normalised difference function
 gives a coarse period (robust against octave errors when harmonics are
 strong); the estimate is then refined to the interpolated peak of a
 Blackman-Harris spectrum zero-padded 8x, searched within +-search_cents of
-the coarse value. For steady tones this is accurate to well under 0.01 cent
-(see tests/test_pitch.py for the tolerances that are enforced).
+the coarse value. If that range holds no local spectral maximum within
+60 dB of the strongest partial (e.g. a missing fundamental), the parabolically interpolated YIN period is returned
+instead (accurate to about 0.5 cent rather than 0.01 cent).
+
+Length rule: YIN needs at least 2 periods of the lowest candidate; for short
+signals the lowest candidate is raised to 2*sr/len (so a 30 ms signal can
+still find >= 67 Hz). too_short_for() tells callers when a signal cannot
+hold fmin. For the spectral refinement to reach 0.01 cent the analysed
+segment should span >= 8 periods; pitch_track sizes its frames accordingly.
 """
 from __future__ import annotations
 
@@ -17,6 +24,7 @@ from .audio_io import as_mono
 from .spectrum import magnitude_spectrum, next_pow2, peak_frequency
 
 _NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+MIN_PERIODS = 8
 
 
 def cents(f, ref) -> np.ndarray:
@@ -31,12 +39,17 @@ def note_name(f_hz: float, a4: float = 440.0) -> tuple[str, float]:
     return f"{_NOTES[n % 12]}{n // 12 - 1}", float(100.0 * (midi - n))
 
 
+def too_short_for(n_samples: int, sr: float, fmin: float) -> bool:
+    """True if a signal of n_samples cannot hold two periods of fmin."""
+    return n_samples < 2 * int(np.ceil(sr / fmin))
+
+
 def _yin_period(x: np.ndarray, sr: float, fmin: float, fmax: float, threshold: float = 0.1) -> float | None:
     tau_min = max(2, int(np.floor(sr / fmax)))
-    tau_max = int(np.ceil(sr / fmin))
-    w = min(len(x) - tau_max, 4 * tau_max)
-    if w < tau_max:
+    tau_max = min(int(np.ceil(sr / fmin)), len(x) // 2)
+    if tau_max <= tau_min + 1:
         return None
+    w = min(len(x) - tau_max, 4 * tau_max)
     seg = x[:w + tau_max]
     cross = signal.correlate(seg, x[:w], mode="valid", method="fft")[:tau_max + 1]
     sq = np.concatenate(([0.0], np.cumsum(seg * seg)))
@@ -64,46 +77,72 @@ def _yin_period(x: np.ndarray, sr: float, fmin: float, fmax: float, threshold: f
     return float(t)
 
 
-def estimate_f0(x, sr: float, fmin: float = 20.0, fmax: float = 5000.0, hint: float | None = None,
+def estimate_f0(x, sr: float, fmin: float = 20.0, fmax: float | None = None, hint: float | None = None,
                 search_cents: float = 50.0) -> float:
     """Fundamental frequency (Hz) of a steady, periodic signal (channels
-    averaged). With `hint`, the YIN stage is skipped and the spectral peak is
-    searched within +-search_cents of the hint. Returns nan if no
+    averaged); fmax defaults to 0.45*sr. With `hint`, the YIN stage is
+    skipped and the spectral peak is searched within +-search_cents of the
+    hint; nan if that range has no local maximum within 60 dB of the
+    strongest partial. Returns nan if no
     periodicity is found."""
     x = as_mono(x)
     x = x - x.mean()
     if not np.any(x):
         return float("nan")
+    fmax = 0.45 * sr if fmax is None else fmax
+    yin_f0 = None
     if hint is None:
         period = _yin_period(x, sr, fmin, fmax)
         if period is None:
             return float("nan")
-        hint = sr / period
+        hint = yin_f0 = sr / period
+        # At short periods YIN is only good to about a sample: widen the search to +-1 sample.
+        search_cents = max(search_cents, 1200.0 * np.log2((period + 1.0) / period))
     r = 2.0 ** (search_cents / 1200.0)
     f, m = magnitude_spectrum(x, sr, n_fft=min(next_pow2(8 * len(x)), 1 << 22))
-    return peak_frequency(f, m, hint / r, hint * r)
+    f0 = peak_frequency(f, m, hint / r, hint * r, min_rel_db=60.0)
+    if not np.isfinite(f0) and yin_f0 is not None:
+        return float(yin_f0)
+    return f0
 
 
-def pitch_track(x, sr: float, frame_s: float = 0.1, hop_s: float = 0.05, fmin: float = 20.0,
-                fmax: float = 5000.0, hint: float | None = None,
-                search_cents: float = 100.0) -> tuple[np.ndarray, np.ndarray]:
+def pitch_track(x, sr: float, frame_s: float | None = None, hop_s: float | None = None, fmin: float = 20.0,
+                fmax: float | None = None, hint: float | None = None, search_cents: float = 100.0,
+                gate_db: float = -40.0, max_step_db: float = 6.0) -> tuple[np.ndarray, np.ndarray]:
     """f0 per frame. Without a hint, the whole-signal f0 is used as the hint
-    for every frame (+-search_cents), which keeps tracks free of octave jumps.
-    Returns (frame_centre_times_s, f0_hz); frames with no pitch are nan."""
+    for every frame (+-search_cents). Frames whose RMS is more than gate_db
+    below the loudest frame, or whose two halves differ in RMS by more than
+    max_step_db (onsets, note ends), are not analysed (nan). Frames where the hint
+    range has no spectral peak fall back to a per-frame YIN estimate in
+    [hint/2, 2*hint]. frame_s defaults to max(0.1 s, 8 periods of the
+    hint); hop_s to frame_s/2. Returns (frame_centre_times_s, f0_hz)."""
     x = as_mono(x)
+    if hint is None:
+        hint = estimate_f0(x, sr, fmin, fmax)
+    if frame_s is None:
+        frame_s = max(0.1, MIN_PERIODS / hint) if np.isfinite(hint) else 0.1
+    hop_s = frame_s / 2.0 if hop_s is None else hop_s
     frame, hop = int(round(frame_s * sr)), int(round(hop_s * sr))
     if len(x) < frame:
         raise ValueError("signal shorter than one frame")
-    if hint is None:
-        hint = estimate_f0(x, sr, fmin, fmax)
     n = 1 + (len(x) - frame) // hop
     times = (np.arange(n) * hop + frame / 2.0) / sr
     f0 = np.full(n, np.nan)
-    if np.isfinite(hint):
-        for i in range(n):
-            seg = x[i * hop:i * hop + frame]
-            if np.sqrt(np.mean((seg - seg.mean()) ** 2)) > 1e-6:
-                f0[i] = estimate_f0(seg, sr, hint=hint, search_cents=search_cents)
+    if not np.isfinite(hint):
+        return times, f0
+    segs = [x[i * hop:i * hop + frame] for i in range(n)]
+    rms = np.array([np.sqrt(np.mean((s - s.mean()) ** 2)) for s in segs])
+    half = frame // 2
+    h1 = np.array([np.sqrt(np.mean(s[:half] ** 2)) for s in segs])
+    h2 = np.array([np.sqrt(np.mean(s[half:] ** 2)) for s in segs])
+    gate = rms.max() * 10.0 ** (gate_db / 20.0)
+    steady = np.minimum(h1, h2) >= np.maximum(h1, h2) * 10.0 ** (-max_step_db / 20.0)
+    for i, seg in enumerate(segs):
+        if rms[i] <= gate or rms[i] == 0.0 or not steady[i]:
+            continue
+        f0[i] = estimate_f0(seg, sr, hint=hint, search_cents=search_cents)
+        if not np.isfinite(f0[i]):
+            f0[i] = estimate_f0(seg, sr, fmin=hint / 2.0, fmax=hint * 2.0)
     return times, f0
 
 

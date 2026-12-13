@@ -61,3 +61,23 @@ def test_cutoff_frequency_of_known_first_order_response():
     # |H| is exactly -10*log10(2) dB below the (10 Hz ~ 0 dB) reference at fc.
     ref_db = 10 * np.log10(1 + (10 / 3000) ** 2)
     assert cutoff_frequency(f, H, drop_db=10 * np.log10(2) - ref_db) == pytest.approx(3000.0, rel=1e-4)
+
+
+def test_cutoff_interpolates_on_log_frequency():
+    # A slope that is exactly -6.0206 dB/octave above 250 Hz on a 1-octave grid:
+    # -3 dB is at 250*sqrt(2) Hz; linear-frequency interpolation would give 375 Hz.
+    f = np.array([62.5, 125.0, 250.0, 500.0, 1000.0])
+    mag_db = np.minimum(0.0, -20 * np.log10(f / 250.0))
+    drop = 20 * np.log10(np.sqrt(2.0))
+    assert cutoff_frequency(f, mag_db, drop_db=drop) == pytest.approx(250 * np.sqrt(2), rel=1e-9)
+
+
+def test_deconvolution_keeps_weak_excitation_bands():
+    # Excitation is a first difference (|X| ~ 1e-4 of max at DC): small regularisation
+    # still recovers the low-pass impulse response, DC gain included.
+    x = np.zeros(IR_LEN)
+    x[0], x[1] = 1.0, -0.9999
+    y = signal.lfilter(B_LP, A_LP, x)
+    ir = impulse_response(x, y, IR_LEN)
+    true_ir = signal.lfilter(B_LP, A_LP, np.r_[1.0, np.zeros(IR_LEN - 1)])
+    assert np.max(np.abs(ir - true_ir)) < 1e-3 * np.max(true_ir)

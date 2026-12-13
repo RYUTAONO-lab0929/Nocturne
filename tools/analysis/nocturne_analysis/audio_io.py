@@ -7,9 +7,32 @@ import numpy as np
 from scipy.io import wavfile
 
 
+def clip_level(dtype) -> float:
+    """Smallest |sample| (after load_wav scaling) that counts as full scale
+    for a WAV sample type: 1.0 for float; the largest positive code for
+    integer PCM (int32 uses 1 - 2^-23 so that 24-bit files, which scipy
+    returns left-justified in int32, are covered too)."""
+    dtype = np.dtype(dtype)
+    if dtype.kind == "f":
+        return 1.0
+    if dtype == np.uint8:
+        return 127.0 / 128.0
+    if dtype == np.int32:
+        return 1.0 - 2.0 ** -23
+    if dtype.kind == "i":
+        return float(np.iinfo(dtype).max) / float(-np.iinfo(dtype).min)
+    raise ValueError(f"unsupported WAV sample type {dtype}")
+
+
 def load_wav(path) -> tuple[np.ndarray, int]:
     """Read a WAV file. Returns (samples, sample_rate); samples are float64 in
     [-1, 1) with shape (n,) for mono or (n, channels)."""
+    x, sr, _ = load_wav_info(path)
+    return x, sr
+
+
+def load_wav_info(path) -> tuple[np.ndarray, int, dict]:
+    """Like load_wav, plus {"sample_type", "clip_level"} (see clip_level)."""
     sr, data = wavfile.read(str(path))
     if data.dtype.kind == "f":
         x = data.astype(np.float64)
@@ -20,7 +43,7 @@ def load_wav(path) -> tuple[np.ndarray, int]:
         x = data.astype(np.float64) / float(-np.iinfo(data.dtype).min)
     else:
         raise ValueError(f"unsupported WAV sample type {data.dtype}")
-    return x, int(sr)
+    return x, int(sr), {"sample_type": str(data.dtype), "clip_level": clip_level(data.dtype)}
 
 
 def write_wav(path, x, sr: int, dtype: str = "float32") -> None:

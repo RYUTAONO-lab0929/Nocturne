@@ -6,7 +6,9 @@ for k = 1..H (harmonics below Nyquist), with f0 refined (bounded scalar
 minimisation of the fit residual, +-1 FFT bin of the input estimate). A
 least-squares fit needs no window and no bin alignment, so harmonic
 amplitudes are exact for exactly periodic signals; noise and aliases end up
-in the residual. THD uses harmonics 2..H up to max_freq; THD+N is the RMS of
+in the residual. The fit is rejected (ValueError) when the fundamental is
+absent (> 60 dB below the strongest harmonic: f0 is a subharmonic) or the
+harmonics carry < 10 % of the AC power (not periodic at f0). THD uses harmonics 2..H up to max_freq; THD+N is the RMS of
 everything except DC and the fundamental, relative to the fundamental's RMS
 (broadband, no weighting).
 """
@@ -51,7 +53,13 @@ def harmonic_fit(x, sr: float, f0: float | None = None, n_harmonics: int = 10, r
         f0 = float(res.x)
     coef, resid = _fit(x, sr, f0, n_harm)
     a, b = coef[1::2], coef[2::2]
-    return {"f0": float(f0), "dc": float(coef[0]), "amplitudes": np.hypot(a, b),
+    amps = np.hypot(a, b)
+    if amps[0] < 1e-3 * amps.max():
+        raise ValueError(f"no fundamental at {f0:.6g} Hz (>60 dB below a harmonic): f0 is probably a subharmonic")
+    ac = x - coef[0]
+    if 0.5 * np.sum(amps ** 2) < 0.1 * np.mean(ac ** 2):
+        raise ValueError(f"harmonics of {f0:.6g} Hz carry < 10 % of the signal power: not periodic at f0")
+    return {"f0": float(f0), "dc": float(coef[0]), "amplitudes": amps,
             "phases": np.arctan2(-b, a), "residual": resid}
 
 

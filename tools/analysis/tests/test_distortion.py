@@ -55,3 +55,20 @@ def test_harmonic_fit_recovers_f0_and_dc():
     assert fit["f0"] == pytest.approx(123.456, rel=1e-7)
     assert fit["dc"] == pytest.approx(0.25, abs=1e-6)
     assert fit["amplitudes"][0] == pytest.approx(0.7, rel=1e-6)
+
+
+def test_thd_n_ignores_dc():
+    x = 0.2 + tone(997.0, 0.5, amps=(1.0, 0.01))
+    assert thd_n(x, SR) == pytest.approx(0.01, rel=1e-3)
+
+
+def test_high_sine_is_not_measured_against_a_subharmonic():
+    x = tone(15000.0, 0.5)
+    assert thd(x, SR) < 1e-6
+    with pytest.raises(ValueError, match="subharmonic"):
+        harmonic_fit(x, SR, f0=5000.0, refine=False)
+
+
+def test_noise_is_rejected_as_not_periodic(rng):
+    with pytest.raises(ValueError, match="not periodic"):
+        harmonic_fit(rng.standard_normal(SR // 4), SR, f0=440.0)

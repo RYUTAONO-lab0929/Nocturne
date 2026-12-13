@@ -1,0 +1,4 @@
+# Nocturne analysis toolkit (NOC-QA-001, #61). Direct pins; all BSD/MIT (AGPL-compatible). Lock: requirements.txt (pip-compile --generate-hashes).
+numpy==2.5.5
+scipy==1.18.1
+pytest==9.2.0

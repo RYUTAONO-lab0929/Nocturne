@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 from conftest import SR, tone
 
-from nocturne_analysis import analyze, analyze_file, load_wav, stereo_correlation, to_csv, to_json, to_markdown, \
-    write_wav
+from nocturne_analysis import analyze, analyze_file, as_mono, load_wav, stereo_correlation, to_csv, to_json, \
+    to_markdown, write_wav
 from nocturne_analysis.__main__ import main
 
 
@@ -43,6 +43,8 @@ def test_stereo_correlation(rng):
     assert stereo_correlation(np.stack([a, -0.5 * a], 1))["correlation"] == pytest.approx(-1.0)
     assert stereo_correlation(np.stack([a, 0.5 * a], 1))["balance_db"] == pytest.approx(20 * np.log10(2))
     assert abs(stereo_correlation(np.stack([a, rng.standard_normal(SR)], 1))["correlation"]) < 0.02
+    # DC offsets on the channels do not change the correlation of the AC parts.
+    assert stereo_correlation(np.stack([a + 3.0, -a + 3.0], 1))["correlation"] == pytest.approx(-1.0)
 
 
 def test_report_known_values(tmp_path):
@@ -50,16 +52,18 @@ def test_report_known_values(tmp_path):
     p = tmp_path / "note.wav"
     write_wav(p, x, SR)
     r = analyze_file(p, source="synthetic")
-    assert r["evidence"]["tag"] == "SIMULATION" and r["label"] == "note.wav"
+    assert r["evidence"] == {"source": "synthetic", "kind": "simulation", "tag": "UNVERIFIED",
+                             "note": r["evidence"]["note"]} and r["label"] == "note.wav"
     assert r["pitch"]["note"] == "A3" and abs(r["pitch"]["cents_from_note"]) < 0.01
     assert r["harmonics"]["thd"] == pytest.approx(0.01, rel=1e-3)
     assert r["harmonics"]["levels_db"][1] == pytest.approx(-40.0, abs=0.05)
     assert r["drift"]["peak_to_peak_cents"] < 0.05
+    assert r["drift"]["ref_hz"] == r["pitch"]["f0_hz"]  # drift is relative to the reported f0
     assert r["envelope"]["decay_fit"]["tau_s"] == pytest.approx(0.3, rel=0.01)
     assert r["stereo"]["correlation"] == pytest.approx(1.0)
     assert r["signal"]["channels"] == 2 and r["signal"]["clipped_samples"] == 0
     md = to_markdown(r)
-    assert "**Evidence: SIMULATION**" in md and "MEASURED." in md  # only the "never MEASURED" note
+    assert "**Evidence: UNVERIFIED**" in md and "MEASURED." in md  # only the "never MEASURED" note
     assert "MEASURED" not in to_json(r).replace("never MEASURED", "")
     assert json.loads(to_json(r))["pitch"]["note"] == "A3"
     assert "harmonics.thd," in to_csv(r)
@@ -97,5 +101,73 @@ def test_cli(tmp_path, capsys):
     assert main(["response", "--excitation", str(sw), "--response", str(tmp_path / "out.wav"),
                  "--json", str(tmp_path / "fr.json")]) == 0
     fr = json.loads((tmp_path / "fr.json").read_text())
-    assert fr["cutoff_3db_hz"] == pytest.approx(1000.0, rel=0.01)
-    assert fr["evidence"]["tag"] == "SIMULATION"
+    assert fr["lowpass_like"] and fr["lowpass_3db_hz"] == pytest.approx(1000.0, rel=0.01)
+    assert fr["evidence"]["tag"] == "UNVERIFIED"
+    b, a = signal.butter(2, 1000.0, btype="highpass", fs=sr)  # not a low-pass: no corner reported
+    write_wav(tmp_path / "hp.wav", signal.lfilter(b, a, x), sr)
+    assert main(["response", "--excitation", str(sw), "--response", str(tmp_path / "hp.wav"),
+                 "--json", str(tmp_path / "hp.json")]) == 0
+    hp = json.loads((tmp_path / "hp.json").read_text())
+    assert hp["lowpass_like"] is False and hp["lowpass_3db_hz"] is None
+
+
+def test_int16_clipping_counted_on_both_sides(tmp_path):
+    x = 0.5 * np.sin(2 * np.pi * 220.0 * np.arange(SR) / SR)
+    x[100], x[200], x[300] = 1.5, -1.5, 0.999  # +full scale, -full scale, below +full scale
+    write_wav(tmp_path / "c.wav", x, SR, "int16")
+    r = analyze_file(tmp_path / "c.wav", source="synthetic")
+    assert r["signal"]["sample_type"] == "int16" and r["signal"]["clipped_samples"] == 2
+    write_wav(tmp_path / "f.wav", x, SR)
+    assert analyze_file(tmp_path / "f.wav", source="synthetic")["signal"]["clipped_samples"] == 2
+
+
+def test_float_clipping_at_exactly_full_scale():
+    x = 0.5 * np.sin(2 * np.pi * 220.0 * np.arange(SR) / SR)
+    x[10], x[20] = 1.0, -1.0
+    assert analyze(x, SR)["signal"]["clipped_samples"] == 2
+
+
+def test_dc_offset_value():
+    x = tone(220.0, 1.0, amps=(0.5,)) - 0.125
+    assert analyze(x, SR)["signal"]["dc_offset"] == pytest.approx(-0.125, abs=1e-4)
+
+
+def test_as_mono_mixes_channels():
+    assert np.allclose(as_mono(np.array([[1.0, 3.0], [-1.0, 0.0]])), [2.0, -0.5])
+
+
+def test_noise_tail_does_not_create_drift(rng):
+    # 1.5 s of 220 Hz then 1 s of noise at -80 dBFS: true drift is 0.
+    x = np.concatenate([tone(220.0, 1.5, amps=(0.5,)), 1e-4 * rng.standard_normal(SR)])
+    r = analyze(x, SR)
+    assert r["drift"]["peak_to_peak_cents"] < 0.05
+    assert r["drift"]["frames"] < 1.5 / 0.05  # tail frames are gated out
+
+
+def test_short_note_then_silence_uses_the_note():
+    # 0.4 s note (H2 = 1 %) then 2.6 s silence: steady segment comes from the note, not the middle.
+    x = np.concatenate([tone(330.0, 0.4, amps=(0.5, 0.005)), np.zeros(int(2.6 * SR))])
+    r = analyze(x, SR)
+    assert r["pitch"]["note"] == "E4"
+    assert r["harmonics"]["thd"] == pytest.approx(0.01, rel=1e-3)
+    assert r["signal"]["steady_segment_s"] == pytest.approx(0.4, abs=0.011)
+
+
+def test_bass_note_envelope_window_scales_with_f0():
+    # 55 Hz: a fixed 5 ms window ripples; the report uses whole periods (one 18.2 ms period).
+    t = np.arange(3 * SR) / SR
+    x = tone(55.0, 3.0, amps=(0.5,)) * np.exp(-t / 0.4)
+    r = analyze(x, SR)
+    assert r["envelope"]["window_ms"] == pytest.approx(1000 / 55, rel=1e-6)
+    assert r["envelope"]["decay_fit"]["tau_s"] == pytest.approx(0.4, rel=0.01)
+
+
+def test_too_short_is_reported():
+    r = analyze(tone(220.0, 0.004), SR)  # < 2 periods of 220 Hz, far below 2 periods of 20 Hz
+    assert "too short" in r["pitch"]["skipped"]
+
+
+def test_high_tone_report_has_no_subharmonic_thd():
+    r = analyze(tone(15000.0, 0.5, amps=(0.5,)), SR)
+    assert r["pitch"]["f0_hz"] == pytest.approx(15000.0, rel=1e-6)
+    assert r["harmonics"]["thd"] < 1e-6

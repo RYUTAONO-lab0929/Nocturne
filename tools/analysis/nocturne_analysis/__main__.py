@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from .audio_io import load_wav, write_wav
-from .report import _clean, analyze_file, to_csv, to_json, to_markdown, _evidence
+from .report import _clean, analyze_file, evidence, to_csv, to_json, to_markdown
 from .response import cutoff_frequency, exp_sweep, frequency_response, impulse_response, resonance_peak
 from .spectrum import to_db
 
@@ -64,10 +64,13 @@ def main(argv: list[str] | None = None) -> int:
             p.error("sample rates differ")
         ir = impulse_response(x, y, int(a.ir_ms * 1e-3 * sr))
         f, H = frequency_response(ir, sr)
-        fc = cutoff_frequency(f, H, fmin=20.0, fmax=20000.0)
+        lo, hi = (float(to_db(H[np.argmin(np.abs(f - fr))])) for fr in (50.0, 15000.0))
+        lowpass = hi < lo - 3.0  # only then is a -3 dB low-pass corner meaningful
+        fc = cutoff_frequency(f, H, fmin=50.0, fmax=20000.0) if lowpass else None
         fpk, lpk = resonance_peak(f, H)
-        out = {"evidence": _evidence(a.source), "sample_rate": sr, "ir_samples": len(ir),
-               "ir_peak_index": int(np.argmax(np.abs(ir))), "cutoff_3db_hz": fc,
+        out = {"evidence": evidence(a.source), "sample_rate": sr, "ir_samples": len(ir),
+               "ir_peak_index": int(np.argmax(np.abs(ir))), "lowpass_like": lowpass,
+               "lowpass_3db_hz": fc,
                "peak_hz": fpk, "peak_db": lpk,
                "response_db_at": {str(fr): float(to_db(H[np.argmin(np.abs(f - fr))]))
                                   for fr in (50, 100, 200, 500, 1000, 2000, 5000, 10000, 15000)}}

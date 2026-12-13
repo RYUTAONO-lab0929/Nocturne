@@ -1,11 +1,15 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """One-call analysis of a signal or WAV file, rendered as JSON, Markdown or CSV.
 
-Every report carries an `evidence` block. Sources are "synthetic" (generated
-test signals) or "nocturne-render" (output of the Nocturne model/plug-in);
-both are simulations. This toolkit never labels anything MEASURED: that tag
-is reserved for documented hardware captures (milestone M10), which need a
-capture protocol this report does not record.
+Every report carries an `evidence` block. `source` says what was analysed:
+"synthetic" (generated test signals), "nocturne-render" (output of the
+Nocturne model/plug-in) or "other-simulation"; all are simulations
+(`kind: "simulation"`). The evidence tag uses the project vocabulary
+(DOCUMENTED / MEASURED / INFERRED / UNVERIFIED / UNSUPPORTED): reports are
+UNVERIFIED, because a number computed from a simulation says nothing
+verified about Prophet-6 hardware (it is not INFERRED from documentation
+either). MEASURED is reserved for documented hardware captures (milestone
+M10) and is always refused here.
 """
 from __future__ import annotations
 
@@ -16,64 +20,91 @@ from pathlib import Path
 
 import numpy as np
 
-from .audio_io import as_mono, load_wav
+from .audio_io import as_mono, load_wav_info
 from .distortion import harmonic_fit, thd, thd_n
 from .envelope import envelope_summary
-from .pitch import drift_stats, estimate_f0, note_name, pitch_track
+from .pitch import drift_stats, estimate_f0, note_name, pitch_track, too_short_for
 from .spectrum import magnitude_spectrum, peak_frequency, spectral_centroid, to_db
 from .stereo import stereo_correlation
 
 SOURCES = ("synthetic", "nocturne-render", "other-simulation")
-EVIDENCE_NOTE = ("SIMULATION: synthetic signal or Nocturne render analysed offline. "
-                 "Not a hardware capture; never MEASURED.")
+EVIDENCE_TAG = "UNVERIFIED"
+EVIDENCE_NOTE = ("Simulation (synthetic signal or Nocturne render) analysed offline: describes the model, "
+                 "not Prophet-6 hardware. Not a hardware capture; never MEASURED.")
 
 
-def _evidence(source: str) -> dict:
+def evidence(source: str) -> dict:
+    """Evidence block for a report; refuses MEASURED and unknown sources."""
     if "MEASURED" in source.upper():
         raise ValueError("this toolkit never labels results MEASURED (reserved for hardware captures)")
     if source not in SOURCES:
         raise ValueError(f"source must be one of {SOURCES}")
-    return {"source": source, "tag": "SIMULATION", "note": EVIDENCE_NOTE}
+    return {"source": source, "kind": "simulation", "tag": EVIDENCE_TAG, "note": EVIDENCE_NOTE}
 
 
-def _steady_segment(x: np.ndarray, sr: float, max_s: float = 1.0) -> np.ndarray:
-    """Middle part of the signal (at most max_s) for steady-state measures."""
-    n = min(len(x), int(max_s * sr))
-    start = (len(x) - n) // 2
-    return x[start:start + n]
+def steady_segment(x: np.ndarray, sr: float, max_s: float = 1.0, within_db: float = -6.0) -> np.ndarray:
+    """Segment for steady-state measures: the longest run of 10 ms frames
+    whose RMS is within `within_db` of the loudest frame, trimmed to its
+    middle max_s. Falls back to the whole signal if it is shorter than 4 frames."""
+    hop = max(1, int(0.01 * sr))
+    n = len(x) // hop
+    if n < 4:
+        return x
+    rms = np.sqrt(np.mean(x[:n * hop].reshape(n, hop) ** 2, axis=1))
+    loud = rms >= rms.max() * 10.0 ** (within_db / 20.0)
+    best, start, run_start = (0, 0), None, None
+    for i, v in enumerate(np.append(loud, False)):
+        if v and run_start is None:
+            run_start = i
+        elif not v and run_start is not None:
+            if i - run_start > best[1] - best[0]:
+                best = (run_start, i)
+            run_start = None
+    a, b = best[0] * hop, best[1] * hop
+    m = min(b - a, int(max_s * sr))
+    start = a + (b - a - m) // 2
+    return x[start:start + m]
 
 
 def analyze(x, sr: float, *, f0: float | None = None, source: str = "nocturne-render", label: str = "",
-            n_harmonics: int = 10, fmin: float = 20.0, fmax: float = 5000.0) -> dict:
+            n_harmonics: int = 10, fmin: float = 20.0, fmax: float | None = None,
+            clip_level: float = 1.0) -> dict:
     """Level, spectrum, pitch, drift, harmonics/THD, envelope and stereo
     metrics. Sections that do not apply (e.g. no pitch in noise) hold
-    {"skipped": reason}."""
+    {"skipped": reason}. Samples with |x| >= clip_level count as clipped
+    (analyze_file sets it from the WAV sample type)."""
     x = np.asarray(x, dtype=np.float64)
     mono = as_mono(x)
     ch = 1 if x.ndim == 1 else x.shape[1]
     peak = float(np.max(np.abs(x))) if x.size else 0.0
     rms = float(np.sqrt(np.mean(mono ** 2))) if mono.size else 0.0
     r: dict = {
-        "label": label, "evidence": _evidence(source),
+        "label": label, "evidence": evidence(source),
         "signal": {"sample_rate": int(sr), "channels": ch, "samples": int(len(mono)),
                    "duration_s": len(mono) / sr, "peak_dbfs": float(to_db(peak)), "rms_dbfs": float(to_db(rms)),
                    "dc_offset": float(mono.mean()) if mono.size else 0.0,
                    "non_finite_samples": int(np.count_nonzero(~np.isfinite(x))),
-                   "clipped_samples": int(np.count_nonzero(np.abs(x) >= 1.0))},
+                   "clipped_samples": int(np.count_nonzero(np.abs(x) >= clip_level))},
     }
     if r["signal"]["non_finite_samples"] or rms == 0.0:
         r["skipped"] = "silent or non-finite signal"
         return r
     f, m = magnitude_spectrum(mono, sr)
     r["spectrum"] = {"peak_hz": peak_frequency(f, m, 1.0), "centroid_hz": spectral_centroid(mono, sr)}
-    steady = _steady_segment(mono, sr)
+    steady = steady_segment(mono, sr)
+    r["signal"]["steady_segment_s"] = len(steady) / sr
     if f0 is None:
         f0 = estimate_f0(steady, sr, fmin, fmax)
+    env_window_ms = 5.0
     if not np.isfinite(f0):
-        r["pitch"] = {"skipped": "no periodicity found"}
+        reason = "no periodicity found"
+        if too_short_for(len(steady), sr, fmin):
+            reason += f" (steady segment {len(steady) / sr:.3g} s is too short to hold 2 periods of fmin = {fmin} Hz)"
+        r["pitch"] = {"skipped": reason}
     else:
         name, off = note_name(f0)
         r["pitch"] = {"f0_hz": float(f0), "note": name, "cents_from_note": off}
+        env_window_ms = 1000.0 * np.ceil(5e-3 * f0) / f0  # whole periods, >= 5 ms
         try:
             fit = harmonic_fit(steady, sr, f0, n_harmonics)
             amps = fit["amplitudes"]
@@ -84,24 +115,25 @@ def analyze(x, sr: float, *, f0: float | None = None, source: str = "nocturne-re
             r["harmonics"]["thd_n_db"] = float(to_db(r["harmonics"]["thd_n"]))
         except ValueError as e:
             r["harmonics"] = {"skipped": str(e)}
-        if len(mono) >= int(0.4 * sr):
+        try:
             t, track = pitch_track(mono, sr, hint=f0)
-            try:
-                r["drift"] = drift_stats(t, track, f0)
-            except ValueError as e:
-                r["drift"] = {"skipped": str(e)}
-        else:
-            r["drift"] = {"skipped": "shorter than 0.4 s"}
-    r["envelope"] = envelope_summary(mono, sr)
+            r["drift"] = drift_stats(t, track, f0)
+        except ValueError as e:
+            r["drift"] = {"skipped": str(e)}
+    r["envelope"] = envelope_summary(mono, sr, window_ms=env_window_ms)
+    r["envelope"]["window_ms"] = env_window_ms
     if ch == 2:
         r["stereo"] = stereo_correlation(x)
     return r
 
 
 def analyze_file(path, **kw) -> dict:
-    x, sr = load_wav(path)
+    x, sr, info = load_wav_info(path)
     kw.setdefault("label", Path(path).name)
-    return analyze(x, sr, **kw)
+    kw.setdefault("clip_level", info["clip_level"])
+    r = analyze(x, sr, **kw)
+    r["signal"]["sample_type"] = info["sample_type"]
+    return r
 
 
 def _clean(o):

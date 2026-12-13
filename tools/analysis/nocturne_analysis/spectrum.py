@@ -59,14 +59,24 @@ def stft(x, sr: float, frame: int = 2048, hop: int = 512, window: str = "hann",
     return times, np.fft.rfftfreq(n_fft, 1.0 / sr), _calibrated(X, float(w.sum()), n_fft)
 
 
-def peak_frequency(freqs: np.ndarray, mag: np.ndarray, fmin: float = 0.0, fmax: float | None = None) -> float:
+def peak_frequency(freqs: np.ndarray, mag: np.ndarray, fmin: float = 0.0, fmax: float | None = None,
+                   min_rel_db: float | None = None) -> float:
     """Frequency of the largest bin in [fmin, fmax], refined by quadratic
-    interpolation of the dB magnitude around the peak."""
+    interpolation of the dB magnitude around the peak. Returns nan when the
+    largest bin sits on an edge of the search range (inside the spectrum):
+    then there is no local maximum in the range, only the flank of
+    something outside it. With min_rel_db, also nan when the peak is more
+    than |min_rel_db| below the largest bin of the whole spectrum (window
+    sidelobes of a strong partial nearby are not a peak)."""
     fmax = freqs[-1] if fmax is None else fmax
     sel = np.flatnonzero((freqs >= fmin) & (freqs <= fmax))
     if sel.size == 0:
         raise ValueError("empty frequency range")
     k = int(sel[np.argmax(mag[sel])])
+    if (k == sel[0] and k > 0) or (k == sel[-1] and k < len(mag) - 1):
+        return float("nan")
+    if min_rel_db is not None and mag[k] < mag.max() * 10.0 ** (-abs(min_rel_db) / 20.0):
+        return float("nan")
     if 0 < k < len(mag) - 1:
         a, b, c = to_db(mag[k - 1:k + 2])
         den = a - 2.0 * b + c

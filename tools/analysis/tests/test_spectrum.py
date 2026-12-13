@@ -46,3 +46,16 @@ def test_log_spectral_distance(rng):
     assert log_spectral_distance(a, a, SR) == pytest.approx(0.0, abs=1e-9)
     assert log_spectral_distance(a, 0.5 * a, SR) == pytest.approx(20 * np.log10(2), abs=1e-6)
     assert log_spectral_distance(a, 0.1 * rng.standard_normal(SR), SR) > 3.0
+
+
+def test_dc_bin_is_calibrated():
+    f, m = magnitude_spectrum(np.full(4800, 0.3), SR)
+    assert m[0] == pytest.approx(0.3, rel=1e-9)
+
+
+def test_peak_frequency_returns_nan_without_a_local_maximum():
+    f, m = magnitude_spectrum(tone(220.0, 0.5), SR)
+    assert np.isnan(peak_frequency(f, m, 221.0, 226.0))  # main-lobe flank: maximum on the range edge
+    assert np.isfinite(peak_frequency(f, m, 230.0, 260.0))  # a window sidelobe is a local maximum ...
+    assert np.isnan(peak_frequency(f, m, 230.0, 260.0, min_rel_db=60.0))  # ... but > 60 dB down
+    assert peak_frequency(f, m, 200.0, 240.0) == pytest.approx(220.0, abs=1e-3)

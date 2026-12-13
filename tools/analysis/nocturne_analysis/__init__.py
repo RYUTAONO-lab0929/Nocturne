@@ -6,11 +6,12 @@ drift, harmonics/THD/THD+N, amplitude envelopes, impulse/frequency response,
 stereo correlation and Markdown/JSON/CSV reports.
 
 Evidence: everything this package produces describes synthetic signals or
-renders of the Nocturne model. It is never a hardware measurement and must
-never be tagged MEASURED (see docs/qa/ANALYSIS_TOOLKIT.md).
+renders of the Nocturne model, so reports carry the project tag UNVERIFIED
+(they say nothing verified about Prophet-6 hardware) and never MEASURED
+(see docs/qa/ANALYSIS_TOOLKIT.md).
 """
 
-from .audio_io import as_mono, load_wav, write_wav
+from .audio_io import as_mono, clip_level, load_wav, load_wav_info, write_wav
 from .distortion import harmonic_fit, harmonic_levels_db, thd, thd_n
 from .envelope import amplitude_envelope, attack_time, decay_time, envelope_summary, fit_exponential_decay
 from .pitch import cents, drift_stats, estimate_f0, note_name, pitch_track
@@ -21,7 +22,7 @@ from .spectrum import log_spectral_distance, magnitude_spectrum, peak_frequency,
 from .stereo import stereo_correlation
 
 __all__ = [
-    "amplitude_envelope", "analyze", "analyze_file", "as_mono", "attack_time", "cents", "cutoff_frequency",
+    "amplitude_envelope", "analyze", "analyze_file", "as_mono", "clip_level", "load_wav_info", "attack_time", "cents", "cutoff_frequency",
     "decay_time", "drift_stats", "envelope_summary", "estimate_f0", "exp_sweep", "fit_exponential_decay",
     "frequency_response", "harmonic_fit", "harmonic_levels_db", "impulse_response", "load_wav",
     "log_spectral_distance", "magnitude_spectrum", "note_name", "peak_frequency", "pitch_track",
