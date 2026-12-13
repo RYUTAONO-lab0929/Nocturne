@@ -81,8 +81,8 @@ juce::RangedAudioParameter& paramOf (NocturneProcessor& p, const char* id)
 template <typename Pred>
 void pumpUntil (Pred done, int timeoutMs = 2000)
 {
-    const auto deadline = juce::Time::getMillisecondCounter() + (juce::uint32) timeoutMs;
-    while (! done() && juce::Time::getMillisecondCounter() < deadline)
+    const auto start = juce::Time::getMillisecondCounter();
+    while (! done() && juce::Time::getMillisecondCounter() - start < (juce::uint32) timeoutMs)
         juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
 }
 
