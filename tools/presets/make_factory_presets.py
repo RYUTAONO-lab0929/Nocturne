@@ -5,12 +5,15 @@
 Every patch here is original Nocturne content, designed for this project. None is
 copied from, or modelled on, any hardware factory program, name or manual text.
 
-The committed files under assets/presets/ are the source of truth; this script only
-writes them. It is deterministic (no randomness, no time stamps): running it again
-rewrites the same bytes, and `--check` verifies that without writing.
+The committed files under assets/presets/ are what ships; this script writes them and
+must stay in step with them. It is deterministic (no randomness, no time stamps): running
+it again rewrites the same bytes, and `--check` verifies that, byte for byte, without
+writing. The ctest `presets.generator_check` runs `--check`, so a preset edited by hand
+must be edited here too (then run the script).
 
     python3 tools/presets/make_factory_presets.py           # (re)write assets/presets
     python3 tools/presets/make_factory_presets.py --check   # exit 1 if anything differs
+    python3 tools/presets/make_factory_presets.py --self-test   # --check detects drift
 
 Values are in hardware program units (docs/specs/PARAMETER_MAPPING.md). Handy
 reference points of the INFERRED curves (src/dsp/params/HardwareMapping.h):
@@ -36,7 +39,9 @@ import argparse
 import csv
 import io
 import pathlib
+import subprocess
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = ROOT / "assets" / "presets"
@@ -201,7 +206,7 @@ add(B, "Empty Platform", "Hollow two-fifths drone in a plate; minimal ambient be
 add(B, "Ember Glow", "Saturated, warm drone with gentle distortion; dark ambient foundation", AMBIENT,
     distortion=30, lpf_cutoff=98, lpf_resonance=60, sub_level=30, osc1_level=60, osc2_level=60)
 add(B, "Distant Radio", "Band-limited, ring-modulated drone like a far-off broadcast; texture layer", AMBIENT,
-    hpf_cutoff=100, lpf_cutoff=120, fx_a_type=RING, fx_a_mix=40, fx_a_param1=100, fx_a_param2=40)
+    hpf_cutoff=96, lpf_cutoff=122, osc1_level=92, osc2_level=92, aenv_attack=88, fenv_attack=88, fx_a_type=RING, fx_a_mix=40, fx_a_param1=100, fx_a_param2=40)
 add(B, "Ash Garden", "Slowly phasing drone with a sweeping notch; meditative loops", AMBIENT,
     fx_a_type=PHASER1, fx_a_mix=60, fx_a_param1=20, fx_a_param2=100)
 add(B, "Graphite Sky", "Grey, mid-dark drone with a resonant filter drifting by LFO; long-form ambient", AMBIENT,
@@ -283,8 +288,8 @@ add(B, "Lost Signal", "Glitching ring-mod texture with random filter jumps; sci-
 add(B, "Aftermath", "Mournful, filtered pad with slow vibrato; after the battle", CINE,
     lpf_cutoff=100, **wobble(rate=100, depth=3), aenv_attack=90)
 add(B, "Ticking Clock", "Short plucked pulses with delay repeats; countdowns and suspense", CINE,
-    aenv_attack=10, aenv_decay=84, aenv_sustain=0, aenv_release=72, fenv_attack=10, fenv_decay=74, fenv_sustain=0,
-    lpf_cutoff=104, lpf_env_amount=200, osc1_level=110, osc2_level=100, sub_level=0, fx_a_type=DDL, fx_a_mix=46, fx_a_param1=170, fx_a_param2=70)
+    aenv_attack=10, aenv_decay=92, aenv_sustain=0, aenv_release=76, fenv_attack=10, fenv_decay=78, fenv_sustain=0,
+    lpf_cutoff=112, lpf_env_amount=200, osc1_level=118, osc2_level=108, sub_level=0, fx_a_type=DDL, fx_a_mix=46, fx_a_param1=170, fx_a_param2=70)
 add(B, "Snowglobe", "Bell-like, glassy tones in a long hall; magical or fragile moments", CINE,
     osc1_sync=1, osc2_freq=43, polymod_osc2_amt=150, polymod_dest_freq1=1, aenv_attack=10, aenv_decay=100,
     aenv_sustain=0, aenv_release=100, lpf_cutoff=124, sub_level=0)
@@ -311,7 +316,7 @@ add(B, "Rubber Floor", "Resonant, squelchy pluck bass; acid-tinged lines at low 
 add(B, "Dark Matter", "Distorted, gritty bass with a buried sub; heavier tracks", BASS,
     distortion=40, lpf_cutoff=90, osc1_level=80, osc2_level=60, sub_level=40)
 add(B, "Felt Hammer", "Short, dull bass pluck; muted, plucked basslines under keys", BASS,
-    aenv_decay=80, aenv_sustain=0, aenv_release=64, fenv_decay=62, fenv_sustain=0, lpf_cutoff=84, lpf_resonance=30)
+    aenv_decay=98, aenv_sustain=0, aenv_release=72, fenv_decay=66, fenv_sustain=0, lpf_cutoff=84, lpf_resonance=30)
 add(B, "Pulse Width Bass", "Hollow, pulse-width-modulated bass; funk-leaning lines", BASS,
     osc1_shape=254, osc1_pw=70, lfo_freq=60, lfo_initial_amt=40, lfo_dest_pw12=1)
 add(B, "Tape Bass", "Warm bass with slight wobble and slop; lo-fi and chillhop", BASS,
@@ -367,10 +372,10 @@ add(B, "Music Box", "Bell-like plucked keys in a hall; lullaby figures", KEYS,
     osc1_shape=0, osc2_freq=43, osc2_level=36, aenv_decay=96, aenv_sustain=0, aenv_release=96, lpf_cutoff=122,
     fx_b_type=HALL, fx_b_param1=170)
 add(B, "Smoky Clav", "Snappy, resonant clavinet-like keys; funky comping", KEYS,
-    osc1_shape=254, osc1_pw=50, osc2_level=0, lpf_resonance=100, lpf_cutoff=104, fenv_decay=70, aenv_decay=88,
-    aenv_sustain=0, aenv_release=66, fx_b_mix=15)
+    osc1_shape=254, osc1_pw=50, osc2_level=0, lpf_resonance=100, lpf_cutoff=104, fenv_decay=74, aenv_decay=94,
+    aenv_sustain=0, aenv_release=72, osc1_level=112, fx_b_mix=15)
 add(B, "Toy Harpsichord", "Bright, short plucked keys with Osc 2 a fifth up; baroque-flavoured ostinatos", KEYS,
-    osc1_shape=127, osc2_freq=31, osc2_level=46, aenv_decay=86, aenv_sustain=0, aenv_release=70, lpf_cutoff=124,
+    osc1_shape=127, osc2_freq=31, osc2_level=46, aenv_decay=96, aenv_sustain=0, aenv_release=70, lpf_cutoff=124,
     fx_a_type=0)
 
 # ---------------------------------------------------------------- Experimental (10)
@@ -379,7 +384,7 @@ add(B, "Broken Transmitter", "Ring-modulated, random-filtered noise and tone; gl
     noise_level=30, fx_a_type=RING, fx_a_mix=60, fx_a_param1=200, fx_a_param2=60, lfo_freq=150, lfo_shape=4,
     lfo_initial_amt=40, lfo_dest_lpf=1)
 add(B, "Poly Mod Bells", "Osc 2 frequency-modulates Osc 1 for clangorous metallic bells", EXP,
-    polymod_osc2_amt=180, polymod_dest_freq1=1, osc2_freq=43, osc2_level=0, aenv_attack=10, aenv_sustain=0,
+    polymod_osc2_amt=180, polymod_dest_freq1=1, osc2_freq=43, osc2_level=0, osc1_level=118, aenv_attack=10, aenv_sustain=0,
     aenv_decay=100, aenv_release=100)
 add(B, "Insect Choir", "Audio-rate LFO on pulse width; buzzing, chattering swarms", EXP,
     osc1_shape=254, osc2_shape=254, lfo_freq=200, lfo_initial_amt=80, lfo_dest_pw12=1)
@@ -388,10 +393,10 @@ add(B, "Slow Machine", "Osc 2 as a slow low-frequency modulator of Osc 1's shape
 add(B, "Metal Rain", "Hard sync with Osc 2 sweeping Osc 1; scraping, metallic lines", EXP,
     osc1_sync=1, osc1_freq=40, polymod_osc2_amt=170, polymod_dest_freq1=1, osc2_freq=12)
 add(B, "Fractured Mirror", "Flanged, resonant noise bursts; experimental percussion", EXP,
-    noise_level=127, osc1_level=0, osc2_level=0, aenv_attack=10, aenv_decay=98, aenv_sustain=0, aenv_release=80,
+    noise_level=127, osc1_level=0, osc2_level=0, aenv_attack=10, aenv_decay=104, aenv_sustain=0, aenv_release=80,
     lpf_resonance=120, lpf_cutoff=132, fx_a_type=FLANGER2, fx_a_mix=60, fx_a_param1=100, fx_a_param2=100)
 add(B, "Spring Junkyard", "Plucked tones crashing into a spring reverb; industrial ambience", EXP,
-    aenv_attack=10, aenv_decay=92, aenv_sustain=0, aenv_release=86, osc1_level=110, osc2_level=100, fx_b_type=SPRING, fx_b_mix=60, fx_b_param1=200)
+    aenv_attack=10, aenv_decay=98, aenv_sustain=0, aenv_release=88, osc1_level=118, osc2_level=108, sub_level=40, fx_b_type=SPRING, fx_b_mix=60, fx_b_param1=200)
 add(B, "Wavering Signal", "Random-stepped pitch and filter; sample-and-hold computer burbles", EXP,
     lfo_freq=130, lfo_shape=4, lfo_initial_amt=30, lfo_dest_freq1=1, lfo_dest_lpf=1)
 add(B, "Self Oscillation", "Filter on the edge of self-oscillation, driven by noise; whistling tones", EXP,
@@ -433,14 +438,14 @@ def text_for(name: str, values: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def build() -> dict[pathlib.Path, str]:
+def build(out: pathlib.Path = OUT) -> dict[pathlib.Path, str]:
     files: dict[pathlib.Path, str] = {}
     names = set()
     for bank, name, purpose, values in PRESETS:
         if name.lower() in names:
             raise SystemExit(f"duplicate name {name}")
         names.add(name.lower())
-        files[OUT / bank / file_name(name)] = text_for(name, values)
+        files[out / bank / file_name(name)] = text_for(name, values)
     counts = {b: sum(1 for p in PRESETS if p[0] == b) for b in BANKS}
     if counts != BANKS:
         raise SystemExit(f"category counts {counts} differ from MASTER_PLAN §10 {BANKS}")
@@ -449,19 +454,61 @@ def build() -> dict[pathlib.Path, str]:
     w.writerow(["bank", "file", "name", "purpose", "auditioned"])
     for bank, name, purpose, _ in PRESETS:
         w.writerow([bank, file_name(name), name, purpose, "UNVERIFIED (not human-auditioned)"])
-    files[OUT / "MANIFEST.csv"] = buf.getvalue()
+    files[out / "MANIFEST.csv"] = buf.getvalue()
     return files
+
+
+def run(*args: str) -> int:
+    """This script in a fresh interpreter (as ctest runs it); returns its exit code."""
+    return subprocess.run([sys.executable, "-I", str(pathlib.Path(__file__).resolve()), *args],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+
+
+def self_test() -> int:
+    """`--check` must fail on drift: a changed value, CRLF line ends, a stray preset,
+    a missing preset. Works on a temporary copy; the real folder is not touched."""
+    failures = []
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp) / "presets"
+        if run("--root", str(root)) != 0 or run("--check", "--root", str(root)) != 0:
+            print("self-test: a fresh write does not pass --check")
+            return 1
+        victim = root / "Ambient and Drone" / "Lantern Fog.nocturnepreset"
+        original = victim.read_bytes()
+        drifts = {
+            "a value edited by hand": lambda: victim.write_bytes(original.replace(b"\nlpf_cutoff 108\n", b"\nlpf_cutoff 109\n")),
+            "CRLF line ends": lambda: victim.write_bytes(original.replace(b"\n", b"\r\n")),
+            "a missing preset": lambda: victim.unlink(),
+            "a stray preset": lambda: (root / "Bass" / "Stray.nocturnepreset").write_bytes(original),
+        }
+        for what, drift in drifts.items():
+            drift()
+            if run("--check", "--root", str(root)) != 1:
+                failures.append(what)
+            (root / "Bass" / "Stray.nocturnepreset").unlink(missing_ok=True)
+            victim.write_bytes(original)
+    for f in failures:
+        print("self-test: --check does not detect", f)
+    if not failures:
+        print("self-test: --check detects every drift")
+    return 1 if failures else 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="verify assets/presets matches, write nothing")
+    ap.add_argument("--check", action="store_true", help="verify the folder matches, byte for byte; write nothing")
+    ap.add_argument("--root", type=pathlib.Path, default=OUT, help="preset folder (default assets/presets)")
+    ap.add_argument("--self-test", action="store_true", help="check that --check detects drift (temporary folder)")
     args = ap.parse_args()
-    files = build()
-    existing = {p for p in OUT.rglob("*") if p.is_file() and (p.suffix == ".nocturnepreset" or p.name == "MANIFEST.csv")}
+    if args.self_test:
+        return self_test()
+    out = args.root.resolve()
+    files = build(out)
+    existing = {p for p in out.rglob("*") if p.is_file() and (p.suffix == ".nocturnepreset" or p.name == "MANIFEST.csv")}
     if args.check:
-        bad = [str(p.relative_to(ROOT)) for p, t in files.items() if not p.is_file() or p.read_text("utf-8") != t]
-        bad += [str(p.relative_to(ROOT)) + " (not generated)" for p in existing - set(files)]
+        # Bytes, not text: CRLF line ends or a BOM are drift too.
+        bad = [str(p.relative_to(out)) for p, t in files.items() if not p.is_file() or p.read_bytes() != t.encode("utf-8")]
+        bad += [str(p.relative_to(out)) + " (not generated)" for p in existing - set(files)]
         for b in bad:
             print("differs:", b)
         return 1 if bad else 0
@@ -469,7 +516,7 @@ def main() -> int:
         p.unlink()
     for p, t in files.items():
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(t, encoding="utf-8", newline="\n")
+        p.write_bytes(t.encode("utf-8"))
     print(f"wrote {len(files) - 1} presets in {len(BANKS)} banks + MANIFEST.csv")
     return 0
 

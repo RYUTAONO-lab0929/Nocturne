@@ -13,10 +13,12 @@
 //     (not human-auditioned) tag;
 //   - render a short phrase through the plug-in's whole audio path (the soak rig,
 //     kept bit-identical to NocturneProcessor by test_soak_equivalence) at 48 kHz
-//     with no NaN / Inf at any stage, no peak above 0 dBFS before the output stage
-//     and an output that is clearly not silent (thresholds below).
-// The analysis itself is checked on synthetic signals first, so a check that can no
-// longer fail is caught ("Factory preset checks reject ...").
+//     with no NaN / Inf at any stage, no peak above the output stage's -1 dBFS knee
+//     before it, an output that is clearly not silent overall and in every note's
+//     window, and a tail that decays once every key is up (thresholds below).
+// The analysis is checked first on synthetic signals, then through the tap with
+// synthetic stage buffers, then on a rendered clipping patch and a silent patch, so a
+// check that can no longer fail is caught ("Factory preset checks ...").
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -57,24 +59,49 @@ const char* const kGlobals[] = { pid::masterVolume, pid::stereoMono, pid::vintag
                                  pid::velCurve,     pid::atCurve,    pid::oscQuality };
 
 // ---------------------------------------------------------------- thresholds
-// Clipping: the output stage (OutputStage.h) is the identity below -1 dBFS and rounds
-// peaks off toward full scale above it. A patch whose signal reaches past 0 dBFS
-// *before* that stage depends on it as a limiter, i.e. it clips; at most the top
-// 1 dB of soft rounding is allowed. The phrase plays five notes at once at high
-// velocity, more than most of these sounds are meant for, so this is a worst case.
-constexpr float kMaxPreStagePeak = 1.0f; // 0 dBFS at Master Volume's output
-constexpr float kMaxOutputPeak = 1.0f;   // the stage keeps |x| < 1; checked anyway
-// Silence: RMS over the whole 3 s phrase (both channels) of at least -50 dBFS, and a
-// peak of at least -30 dBFS. Every preset is meant to be heard on its own; the
-// slowest swells (amp attack up to ~5 s) reach well above this inside 3 s, while a
-// preset with its sources off, or an amp envelope or VCA that never opens, sits at
-// 0 or below -100 dBFS.
+// Clipping: the output stage (OutputStage.h) is the identity, bit for bit, up to its
+// knee at -1 dBFS and rounds peaks off toward full scale above it. A factory preset
+// must leave it exact, so its peak at Master Volume's output (before the stage) must
+// not pass the knee. The phrase plays five notes at once, the chord at full velocity,
+// more than most of these sounds are meant for, so this is a worst case.
+constexpr float kMaxPreStagePeak = dsp::OutputStage::kKnee; // -1 dBFS
+constexpr float kMaxOutputPeak = 1.0f;                      // the stage keeps |x| < 1; checked anyway
+// Silence, over the whole phrase (both channels): RMS of at least -50 dBFS and a peak
+// of at least -30 dBFS. A preset with its sources off, or an amp envelope or VCA that
+// never opens, sits at 0 or below -70 dBFS.
 constexpr double kMinRmsDb = -50.0;
 constexpr double kMinPeakDb = -30.0;
+// Silence, note by note: in each note window of the phrase the output must sound for at
+// least kMinSoundingSeconds: 10 ms frames at or above kAudibleFrameDb and within
+// kAudibleRangeDb of the window's loudest frame. A preset that only clicks at each
+// note-on fails even when the whole phrase averages above -50 dBFS: an amp envelope
+// with decay 65 (~0.11 s) and no sustain stays within 20 dB for 0.21-0.24 s. The
+// shortest factory plucks (Felt Hammer, Toy Harpsichord, Smoky Clav) measure 0.6 s or
+// more, and slow swells count from where they come within 20 dB of their level.
+constexpr double kAudibleFrameDb = -60.0;
+constexpr double kAudibleRangeDb = 20.0;
+constexpr double kMinSoundingSeconds = 0.3;
+struct Window
+{
+    const char* what;
+    double from, to; // seconds
+};
+// The phrase (seconds).
+constexpr double kLowOn = 0.0, kChordOn = 0.8, kChordOff = 2.0, kHighOn = 2.2, kHighOff = 2.6;
+constexpr Window kNoteWindows[] = { { "low note alone", kLowOn, kChordOn },
+                                    { "chord", kChordOn, kChordOff },
+                                    { "high note", kHighOn, kHighOff } };
+// Stability (§10): every key is up from 2.6 s. The tail must be decaying: the RMS of
+// the last 0.5 s may not exceed that of 2.8-3.3 s by more than kMaxTailGrowthDb (room
+// for a slow amplitude LFO or a delay repeat landing late, not for a feedback build-up
+// or a self-oscillating tail that never ends).
+constexpr double kTailEarlyFrom = 2.8, kTailEarlyTo = 3.3;
+constexpr double kMaxTailGrowthDb = 1.0;
 
 constexpr double kRate = 48000.0;
 constexpr int kBlock = 256;
-constexpr double kSeconds = 3.0;
+constexpr double kSeconds = 4.0;
+constexpr int kFrame = 480; // 10 ms
 
 fs::path presetRoot() { return fs::path (NOCTURNE_SOURCE_DIR) / "assets" / "presets"; }
 
@@ -110,16 +137,62 @@ struct Analysis
     bool finite = true;
     float preStagePeak = 0.0f; // at Master Volume's output, before the output stage
     float outputPeak = 0.0f;
-    double sumSquares = 0.0;
+    std::vector<double> frameSquares; // output, per 10 ms frame, both channels
+    std::vector<long> frameSamples;
     long samples = 0;
 
-    double rmsDb() const { return toDb (samples > 0 ? std::sqrt (sumSquares / (double) samples) : 0.0); }
+    /** Adds output samples (both channels counted) at the current position. */
+    void addOutput (float l, float r)
+    {
+        const auto f = (std::size_t) (samples / kFrame);
+        if (f >= frameSquares.size())
+        {
+            frameSquares.resize (f + 1, 0.0);
+            frameSamples.resize (f + 1, 0);
+        }
+        frameSquares[f] += (double) l * l + (double) r * r;
+        frameSamples[f] += 2;
+        ++samples;
+    }
+
+    double rmsDb (double from, double to) const
+    {
+        double sq = 0.0;
+        long n = 0;
+        for (auto f = (std::size_t) std::lround (from * kRate / kFrame);
+             f < std::min (frameSquares.size(), (std::size_t) std::lround (to * kRate / kFrame)); ++f)
+            sq += frameSquares[f], n += frameSamples[f];
+        return toDb (n > 0 ? std::sqrt (sq / (double) n) : 0.0);
+    }
+    double rmsDb() const { return rmsDb (0.0, 1e9); }
     double peakDb() const { return toDb (outputPeak); }
+    double frameDb (std::size_t f) const
+    {
+        return frameSamples[f] > 0 ? toDb (std::sqrt (frameSquares[f] / (double) frameSamples[f])) : -400.0;
+    }
+    /** Time in [from, to) with 10 ms frames at or above kAudibleFrameDb and within
+        kAudibleRangeDb of the loudest frame in that window: a sound that rings or
+        swells counts, a click at the note-on does not. */
+    double soundingSeconds (double from, double to) const
+    {
+        const auto f0 = (std::size_t) std::lround (from * kRate / kFrame);
+        const auto f1 = std::min (frameSquares.size(), (std::size_t) std::lround (to * kRate / kFrame));
+        double loudest = -400.0;
+        for (auto f = f0; f < f1; ++f)
+            loudest = std::max (loudest, frameDb (f));
+        const double threshold = std::max (kAudibleFrameDb, loudest - kAudibleRangeDb);
+        int audible = 0;
+        for (auto f = f0; f < f1; ++f)
+            if (frameDb (f) >= threshold)
+                ++audible;
+        return audible * (double) kFrame / kRate;
+    }
+    double tailGrowthDb() const { return rmsDb (kSeconds - 0.5, kSeconds) - rmsDb (kTailEarlyFrom, kTailEarlyTo); }
 
     /** Empty when every check passes, else the first failure. */
     std::string verdict() const
     {
-        char buf[160];
+        char buf[200];
         if (! finite)
             return "NaN or Inf in the signal";
         if (! (preStagePeak <= kMaxPreStagePeak))
@@ -134,6 +207,18 @@ struct Analysis
             std::snprintf (buf, sizeof buf, "silent: RMS %.1f dBFS, peak %.1f dBFS", rmsDb(), peakDb());
             return buf;
         }
+        for (const auto& w : kNoteWindows)
+            if (! (soundingSeconds (w.from, w.to) >= kMinSoundingSeconds))
+            {
+                std::snprintf (buf, sizeof buf, "silent in the %s: audible for %.2f s of %.1f-%.1f s", w.what,
+                               soundingSeconds (w.from, w.to), w.from, w.to);
+                return buf;
+            }
+        if (! (tailGrowthDb() <= kMaxTailGrowthDb))
+        {
+            std::snprintf (buf, sizeof buf, "tail does not decay: +%.1f dB after the last release", tailGrowthDb());
+            return buf;
+        }
         return {};
     }
 };
@@ -144,6 +229,7 @@ struct Tap : soak::StageTap
     void stage (int st, float* l, float* r, int n) noexcept override
     {
         for (int i = 0; i < n; ++i)
+        {
             for (float x : { l[i], r[i] })
             {
                 if (! std::isfinite (x))
@@ -151,18 +237,17 @@ struct Tap : soak::StageTap
                 if (st == soak::stMaster)
                     a.preStagePeak = std::max (a.preStagePeak, std::fabs (x));
                 if (st == soak::stOutput)
-                {
                     a.outputPeak = std::max (a.outputPeak, std::fabs (x));
-                    a.sumSquares += (double) x * x;
-                    ++a.samples;
-                }
             }
+            if (st == soak::stOutput)
+                a.addOutput (l[i], r[i]);
+        }
     }
 };
 
-/** The test phrase at 48 kHz: a low C held for 2 s, a four-note chord on top of it
-    from 0.3 s to 1.8 s (five notes at once, chord at full velocity), then a short high
-    note, and 0.6 s of release tail. */
+/** The test phrase at 48 kHz: a low C alone for 0.8 s and held to 2.2 s, a four-note
+    chord on top of it from 0.8 s to 2.0 s (five notes at once, chord at full velocity),
+    a high C from 2.2 s to 2.6 s, then 1.4 s of release tail. */
 Analysis renderPhrase (const state::LoadResult& preset)
 {
     struct Timed
@@ -173,12 +258,12 @@ Analysis renderPhrase (const state::LoadResult& preset)
         float vel;
     };
     const std::vector<Timed> phrase = {
-        { 0.0, soak::Event::noteOn, 48, 0.8f },  { 0.3, soak::Event::noteOn, 55, 1.0f },
-        { 0.3, soak::Event::noteOn, 60, 1.0f },  { 0.3, soak::Event::noteOn, 64, 1.0f },
-        { 0.3, soak::Event::noteOn, 67, 1.0f },  { 1.8, soak::Event::noteOff, 55, 0.0f },
-        { 1.8, soak::Event::noteOff, 60, 0.0f }, { 1.8, soak::Event::noteOff, 64, 0.0f },
-        { 1.8, soak::Event::noteOff, 67, 0.0f }, { 2.0, soak::Event::noteOff, 48, 0.0f },
-        { 2.0, soak::Event::noteOn, 72, 0.9f },  { 2.4, soak::Event::noteOff, 72, 0.0f },
+        { kLowOn, soak::Event::noteOn, 48, 0.8f },    { kChordOn, soak::Event::noteOn, 55, 1.0f },
+        { kChordOn, soak::Event::noteOn, 60, 1.0f },  { kChordOn, soak::Event::noteOn, 64, 1.0f },
+        { kChordOn, soak::Event::noteOn, 67, 1.0f },  { kChordOff, soak::Event::noteOff, 55, 0.0f },
+        { kChordOff, soak::Event::noteOff, 60, 0.0f }, { kChordOff, soak::Event::noteOff, 64, 0.0f },
+        { kChordOff, soak::Event::noteOff, 67, 0.0f }, { kHighOn, soak::Event::noteOff, 48, 0.0f },
+        { kHighOn, soak::Event::noteOn, 72, 0.9f },    { kHighOff, soak::Event::noteOff, 72, 0.0f },
     };
     auto chain = std::make_unique<soak::Chain>();
     chain->loadState (preset.values, preset.sequence);
@@ -218,8 +303,9 @@ void renderBank (const std::string& bank)
         INFO (f.path.filename().string());
         REQUIRE (preset.ok);
         const auto a = renderPhrase (preset);
-        std::printf ("  %-22s %-28s pre-stage peak %6.2f dBFS, out peak %6.2f, RMS %6.1f dBFS\n", bank.c_str(),
-                     preset.name.c_str(), toDb (a.preStagePeak), a.peakDb(), a.rmsDb());
+        std::printf ("  %-18s %-20s pre-stage peak %6.2f dBFS, RMS %6.1f dBFS, sounding %.2f/%.2f/%.2f s, tail %+5.1f dB\n",
+                     bank.c_str(), preset.name.c_str(), toDb (a.preStagePeak), a.rmsDb(), a.soundingSeconds (kLowOn, kChordOn),
+                     a.soundingSeconds (kChordOn, kChordOff), a.soundingSeconds (kHighOn, kHighOff), a.tailGrowthDb());
         CHECK (a.verdict() == "");
         ++rendered;
     }
@@ -264,31 +350,138 @@ std::string fold (std::string s)
 } // namespace
 
 // ---------------------------------------------------------------- the checks can fail
+namespace
+{
+/** A synthetic analysis: `level(t)` RMS per 10 ms frame over the whole phrase. */
+template <typename Level>
+Analysis synthetic (float pre, float out, Level level)
+{
+    Analysis a;
+    a.preStagePeak = pre;
+    a.outputPeak = out;
+    const long n = std::lround (kSeconds * kRate);
+    for (long i = 0; i < n; ++i)
+    {
+        const auto x = (float) level ((double) i / kRate);
+        a.addOutput (x, x);
+    }
+    return a;
+}
+Analysis steady (float pre, float out, double rms) { return synthetic (pre, out, [rms] (double) { return rms; }); }
+
+state::ParamValues patch (std::initializer_list<std::pair<const char*, float>> changes)
+{
+    auto v = state::defaults();
+    for (const auto& [id, value] : changes)
+        v[*state::indexOf (id)] = value;
+    return v;
+}
+Analysis renderValues (const state::ParamValues& v)
+{
+    state::LoadResult r;
+    r.ok = true;
+    r.values = v;
+    return renderPhrase (r);
+}
+} // namespace
+
 TEST_CASE ("Factory preset checks reject NaN, clipping and silence", "[presets][factory]")
 {
-    auto make = [] (float pre, float out, double rmsLinear) {
-        Analysis a;
-        a.preStagePeak = pre;
-        a.outputPeak = out;
-        a.samples = 1000;
-        a.sumSquares = rmsLinear * rmsLinear * 1000.0;
-        return a;
-    };
-    CHECK (make (0.5f, 0.5f, 0.1).verdict() == ""); // a healthy render passes
+    CHECK (steady (0.5f, 0.5f, 0.1).verdict() == ""); // a healthy render passes
 
-    auto nan = make (0.5f, 0.5f, 0.1);
+    auto nan = steady (0.5f, 0.5f, 0.1);
     nan.finite = false;
     CHECK (nan.verdict().find ("NaN") != std::string::npos);
 
-    CHECK (make (1.3f, 0.99f, 0.2).verdict().find ("clips") != std::string::npos); // 2.3 dB over, rounded off by the stage
-    CHECK (make (1.0f, 0.95f, 0.2).verdict() == "");                                // exactly 0 dBFS is allowed
-    CHECK (make (std::numeric_limits<float>::quiet_NaN(), 0.5f, 0.1).verdict() != "");
-    CHECK (make (0.9f, 1.5f, 0.2).verdict() != "");
+    CHECK (steady (1.3f, 0.99f, 0.2).verdict().find ("clips") != std::string::npos);  // 2.3 dB over
+    CHECK (steady (0.95f, 0.94f, 0.2).verdict().find ("clips") != std::string::npos); // between the knee and full scale
+    CHECK (steady (0.89f, 0.89f, 0.2).verdict() == "");                                // just under the -1 dBFS knee
+    CHECK (steady (std::numeric_limits<float>::quiet_NaN(), 0.5f, 0.1).verdict() != "");
+    CHECK (steady (0.9f, 1.5f, 0.2).verdict() != "");
 
-    CHECK (make (0.0f, 0.0f, 0.0).verdict().find ("silent") != std::string::npos);
-    CHECK (make (3e-4f, 3e-4f, 1e-4).verdict().find ("silent") != std::string::npos); // -70 dBFS: inaudible in a mix
-    CHECK (make (0.5f, 0.5f, 0.002).verdict().find ("silent") != std::string::npos);  // one click, else -54 dBFS
-    CHECK (make (0.02f, 0.02f, 0.005).verdict().find ("silent") != std::string::npos); // -34 dBFS peak
+    CHECK (steady (0.0f, 0.0f, 0.0).verdict().find ("silent") != std::string::npos);
+    CHECK (steady (3e-4f, 3e-4f, 1e-4).verdict().find ("silent") != std::string::npos);  // -80 dBFS: inaudible
+    CHECK (steady (0.02f, 0.02f, 0.005).verdict().find ("silent") != std::string::npos); // -34 dBFS peak
+    CHECK (synthetic (0.5f, 0.5f, [] (double t) { return t < 0.01 ? 0.5 : 0.0; }).verdict().find ("silent")
+           != std::string::npos); // one click, then nothing
+    // A click of 100 ms at each note: loud enough over the whole phrase, but silent per note.
+    const auto clicks = synthetic (0.5f, 0.5f, [] (double t) {
+        for (const auto& w : kNoteWindows)
+            if (t >= w.from && t < w.from + 0.1)
+                return 0.05;
+        return 0.0;
+    });
+    CHECK (clicks.rmsDb() > kMinRmsDb);
+    CHECK (clicks.verdict().find ("silent in the") != std::string::npos);
+    // A click that decays exponentially (tau 60 ms): above -60 dBFS for ~0.34 s, but within
+    // 20 dB of its start for only ~0.14 s.
+    const auto decaying = synthetic (0.5f, 0.5f, [] (double t) {
+        for (const auto& w : kNoteWindows)
+            if (t >= w.from && t < w.to)
+                return 0.3 * std::exp (-(t - w.from) / 0.06);
+        return 0.0;
+    });
+    CHECK (decaying.rmsDb() > kMinRmsDb);
+    CHECK (decaying.soundingSeconds (kLowOn, kChordOn) < kMinSoundingSeconds);
+    CHECK (decaying.verdict().find ("silent in the") != std::string::npos);
+    // A tail that grows after every key is up (feedback build-up).
+    const auto growing = synthetic (0.5f, 0.5f, [] (double t) { return t < kTailEarlyTo ? 0.02 : 0.04; });
+    CHECK (growing.verdict().find ("does not decay") != std::string::npos);
+    CHECK (synthetic (0.5f, 0.5f, [] (double t) { return t < 2.4 ? 0.05 : 0.05 * std::exp (2.4 - t); }).verdict() == "");
+}
+
+TEST_CASE ("Factory preset checks: the tap measures the right stages", "[presets][factory]")
+{
+    std::vector<float> l (64, 0.1f), r (64, 0.1f);
+    {
+        Tap tap; // above the knee at Master Volume's output, before the output stage
+        l[10] = 1.2f;
+        tap.stage (soak::stMaster, l.data(), r.data(), 64);
+        l[10] = 0.1f;
+        tap.stage (soak::stOutput, l.data(), r.data(), 64);
+        CHECK (toDb (tap.a.preStagePeak) > 1.0);
+        CHECK (tap.a.outputPeak < 0.2f);
+        CHECK (tap.a.verdict().find ("clips") != std::string::npos);
+    }
+    {
+        Tap tap; // a NaN inside the chain, repaired before the output
+        r[20] = std::numeric_limits<float>::quiet_NaN();
+        tap.stage (soak::stDistortion, l.data(), r.data(), 64);
+        r[20] = 0.1f;
+        tap.stage (soak::stMaster, l.data(), r.data(), 64);
+        tap.stage (soak::stOutput, l.data(), r.data(), 64);
+        CHECK_FALSE (tap.a.finite);
+        CHECK (tap.a.verdict().find ("NaN") != std::string::npos);
+    }
+    {
+        Tap tap; // stages other than Master Volume's output do not count as the pre-stage peak
+        l[5] = 0.99f;
+        tap.stage (soak::stEffects, l.data(), r.data(), 64);
+        CHECK (tap.a.preStagePeak == 0.0f);
+    }
+    {
+        Tap tap; // loudness is the output stage's output, not an earlier stage's
+        tap.stage (soak::stMaster, l.data(), r.data(), 64);
+        CHECK (tap.a.samples == 0);
+        std::vector<float> zero (64, 0.0f);
+        tap.stage (soak::stOutput, zero.data(), zero.data(), 64);
+        CHECK (tap.a.samples == 64);
+        CHECK (tap.a.rmsDb() < -300.0);
+    }
+}
+
+TEST_CASE ("Factory preset checks: a rendered clipping patch and a silent patch fail", "[presets][factory]")
+{
+    using namespace nocturne::pid;
+    const auto hot = renderValues (patch ({ { osc1Level, 127 }, { osc2Level, 127 }, { subLevel, 127 }, { noiseLevel, 127 },
+                                            { unisonOn, 1 }, { distortion, 127 }, { aenvVelocity, 0 }, { fxOn, 1 },
+                                            { fxBType, 12 }, { fxBMix, 127 }, { fxBParam1, 255 } }));
+    INFO (hot.verdict());
+    CHECK (hot.verdict().find ("clips") != std::string::npos);
+    const auto off = renderValues (patch ({ { osc1Level, 0 }, { osc2Level, 0 }, { subLevel, 0 }, { noiseLevel, 0 } }));
+    CHECK (off.verdict().find ("silent") != std::string::npos);
+    const auto init = renderValues (state::defaults()); // the init patch is neither
+    CHECK (init.verdict() == "");
 }
 
 // ---------------------------------------------------------------- files

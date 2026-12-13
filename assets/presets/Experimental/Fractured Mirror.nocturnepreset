@@ -23,7 +23,7 @@ fenv_decay 96
 fenv_sustain 50
 fenv_release 96
 aenv_attack 10
-aenv_decay 98
+aenv_decay 104
 aenv_sustain 0
 aenv_release 80
 master_volume 0.7

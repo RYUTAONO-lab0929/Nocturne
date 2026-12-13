@@ -76,7 +76,9 @@ if(NOCTURNE_BUILD_PLUGIN)
     # Contents/Resources/Presets/<Bank>/, the factory root PresetManager reads (#55).
     # Bundle resources: copied when the bundle is built, before the signing below, and
     # re-copied when a preset changes. tests/integration/test_factory_bundle.cpp checks
-    # each built bundle holds exactly these files.
+    # each built bundle holds exactly these files. A preset deleted or renamed in the source
+    # stays in an incrementally built bundle (CMake never removes bundle resources), and that
+    # test then reports it as extra: delete the bundle or build clean (CI always does).
     file(GLOB_RECURSE NOCTURNE_FACTORY_PRESETS CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/assets/presets/*.nocturnepreset")
     if(APPLE)
@@ -188,6 +190,20 @@ if(NOCTURNE_BUILD_TESTS)
     catch_discover_tests(nocturne_preset_tests TEST_PREFIX "presets: "
         PROPERTIES ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1")
 
+    # The committed preset files must be exactly what tools/presets/make_factory_presets.py
+    # writes (byte for byte), so a hand edit cannot drift from the generator. Needs Python 3
+    # (standard library only); without it the check is not registered.
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME presets.generator_check
+            COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/presets/make_factory_presets.py --check)
+        # ... and that check can fail: a value edit, CRLF, a missing or a stray file in a temporary copy.
+        add_test(NAME presets.generator_check_detects_drift
+            COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/presets/make_factory_presets.py --self-test)
+    else()
+        message(STATUS "Python 3 not found: presets.generator_check is skipped")
+    endif()
+
     # CPU guard (NOC-PERF-001): enforced only in optimised builds without
     # sanitizers; elsewhere it exits 77 and ctest reports it as skipped.
     add_executable(nocturne_cpu_guard tests/performance/test_cpu_guard.cpp)
@@ -252,7 +268,6 @@ if(NOCTURNE_BUILD_TESTS)
             tests/integration/test_gui_layout.cpp
             tests/integration/test_gui_learn_undo_scale.cpp
             tests/integration/test_gui_presets.cpp
-            tests/integration/test_factory_bundle.cpp
             src/plugin/PluginProcessor.cpp
             src/plugin/Parameters.cpp
             src/plugin/ParameterText.cpp
@@ -267,11 +282,15 @@ if(NOCTURNE_BUILD_TESTS)
             NOCTURNE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
             NOCTURNE_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/gui-snapshots"
             # Preset folders under the build tree: no test can reach the real user folder (#55).
-            NOCTURNE_PRESET_ROOT_OVERRIDE="${CMAKE_CURRENT_BINARY_DIR}/test-presets"
-            # The built bundles, '|'-separated: test_factory_bundle.cpp checks the factory presets in each (#60).
-            NOCTURNE_BUNDLE_DIRS="$<TARGET_BUNDLE_DIR:Nocturne_VST3>|$<TARGET_BUNDLE_DIR:Nocturne_AU>|$<TARGET_BUNDLE_DIR:Nocturne_Standalone>")
-        # Built first, so the bundle check always sees current bundles.
-        add_dependencies(nocturne_plugin_tests Nocturne_VST3 Nocturne_AU Nocturne_Standalone)
+            NOCTURNE_PRESET_ROOT_OVERRIDE="${CMAKE_CURRENT_BINARY_DIR}/test-presets")
+        if(APPLE) # bundles (and the AU) exist on macOS only
+            # The factory presets in each built bundle (#60): test_factory_bundle.cpp gets the
+            # bundles, '|'-separated; they are built first, so it always sees current ones.
+            target_sources(nocturne_plugin_tests PRIVATE tests/integration/test_factory_bundle.cpp)
+            target_compile_definitions(nocturne_plugin_tests PRIVATE
+                NOCTURNE_BUNDLE_DIRS="$<TARGET_BUNDLE_DIR:Nocturne_VST3>|$<TARGET_BUNDLE_DIR:Nocturne_AU>|$<TARGET_BUNDLE_DIR:Nocturne_Standalone>")
+            add_dependencies(nocturne_plugin_tests Nocturne_VST3 Nocturne_AU Nocturne_Standalone)
+        endif()
         target_link_libraries(nocturne_plugin_tests PRIVATE
             nocturne_dsp NocturneFonts juce::juce_audio_utils Catch2::Catch2WithMain
             juce::juce_recommended_config_flags)

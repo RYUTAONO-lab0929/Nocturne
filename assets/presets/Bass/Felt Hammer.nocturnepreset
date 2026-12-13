@@ -19,13 +19,13 @@ lpf_key_track 1
 hpf_cutoff 0
 hpf_resonance 0
 fenv_attack 10
-fenv_decay 62
+fenv_decay 66
 fenv_sustain 0
 fenv_release 55
 aenv_attack 8
-aenv_decay 80
+aenv_decay 98
 aenv_sustain 0
-aenv_release 64
+aenv_release 72
 master_volume 0.7
 osc1_sync 0
 polymod_fenv_amt 127
