@@ -16,6 +16,7 @@
 #include "gui/Led.h"
 #include "gui/SevenSegmentDisplay.h"
 #include "gui/NocturneEditor.h"
+#include "gui/PanelRenderer.h"
 #include "gui/PanelSections.h"
 #include "plugin/PluginProcessor.h"
 
@@ -359,6 +360,7 @@ TEST_CASE ("Design tokens match the approved palette", "[gui]")
     CHECK (walnutHighlight.getARGB() == 0xff825233u);
     CHECK (ledRed.getARGB() == 0xffe62e27u);
     CHECK (displayBg.getARGB() == 0xff130504u);
+    CHECK (walnutDark.getARGB() == 0xff26120bu); // #51, added for the frame grain
 }
 
 TEST_CASE ("LookAndFeel uses the bundled OFL typefaces, never a system fallback", "[gui]")
@@ -552,4 +554,28 @@ TEST_CASE ("7-segment and LED specimen renders like the stored reference image",
         sheet.paintEntireComponent (g, false);
     }
     checkSnapshot (img, "seven_segment_specimen.png");
+}
+
+TEST_CASE ("Panel renderer renders like the stored reference images at 1x and 2x", "[gui][snapshot][panel]")
+{
+    // NOC-GUI-002 (#51): the walnut frame, the glossy piano-black face, the footer
+    // rule and the logotype, from the renderer's cache, at 1x and at Retina 2x
+    // (two sections, so an update run rewrites both references).
+    JuceSession s;
+    gui::NocturneLookAndFeel lnf;
+    gui::PanelRenderer renderer ({ lnf.scriptFont (gui::type::logoHeight) });
+    SECTION ("1x")
+    {
+        const auto one = renderer.prepare (480, 300, 1.0f).convertedToFormat (juce::Image::ARGB);
+        REQUIRE (one.getWidth() == 480);
+        REQUIRE (one.getHeight() == 300);
+        checkSnapshot (one, "panel_renderer_1x.png");
+    }
+    SECTION ("2x")
+    {
+        const auto two = renderer.prepare (480, 300, 2.0f).convertedToFormat (juce::Image::ARGB);
+        REQUIRE (two.getWidth() == 960);
+        REQUIRE (two.getHeight() == 600);
+        checkSnapshot (two, "panel_renderer_2x.png");
+    }
 }
