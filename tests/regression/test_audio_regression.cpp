@@ -1,20 +1,25 @@
 // Audio regression tests (NOC-QA-002, #62): seeded, feature-based, non-circular.
 //
-// Every expectation here comes from outside the code under test: 12-TET pitch
-// arithmetic, Fourier series of ideal waveforms, the textbook linear response
-// of a 4-pole cascade, the exponential-segment envelope law, analytic gain
-// staging, symmetry of the pan law and statistics of the seeded random
-// sources. Nothing is compared with a stored render. Tolerances and their
-// reasons: tests/regression/README.md (keep the two in step).
+// The structure of every expectation is independent of the code under test:
+// 12-TET pitch arithmetic, Fourier series of ideal waveforms, closed-form
+// responses of a 4-pole cascade and a 2-pole SVF, the exponential-segment
+// envelope law, analytic gain staging, symmetry of the pan law and statistics
+// of the seeded random sources. The design constants inside those formulas
+// (LPF k = 4.2 res and G = 1 + 0.5 k / 4.2, HPF d = 2 - 1.9 res, attack target
+// 1.3, bus -11 dB, mixer x 0.5, key-track pivot C4, 2x LPF core rate) are
+// pinned from their cited INFERRED sources: a constant that changes is caught,
+// a constant that was wrong from the start is pinned, not verified.
+// Nothing is compared with a stored render. Tolerances and their reasons:
+// tests/regression/README.md (keep the two in step).
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
 #include <cstdio>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "AudioFeatures.h"
-#include "dsp/core/DspMath.h"
 #include "dsp/voices/SynthEngine.h"
 
 using namespace nocturne::dsp;
@@ -678,6 +683,38 @@ TEST_CASE ("determinism: seeded random sources render identically, at any block 
         CHECK (c.l == a.l);
         CHECK (c.r == a.r);
     }
+}
+
+TEST_CASE ("determinism: two engines alive at once render identically", "[regression][determinism]")
+{
+    // Both on the heap at different addresses and rendered interleaved, so a
+    // seed taken from the object's address or from state shared between
+    // instances (a static counter, a global RNG) shows up as a difference.
+    auto a = std::make_unique<SynthEngine>();
+    const std::vector<char> spacer (4096, 0);
+    auto b = std::make_unique<SynthEngine>();
+    REQUIRE (a.get() != b.get());
+    for (auto* e : { a.get(), b.get() })
+    {
+        e->prepare (kSr, 256);
+        e->setParams (randomPatch());
+        e->noteOn (48, 0.9f);
+        e->noteOn (55, 0.7f);
+        e->noteOn (63, 1.0f);
+    }
+    std::vector<float> al (256), ar (256), bl (256), br (256);
+    bool same = true;
+    double energy = 0.0;
+    for (int blk = 0; blk < (int) (0.8 * kSr / 256); ++blk)
+    {
+        a->render (al.data(), ar.data(), 256);
+        b->render (bl.data(), br.data(), 256);
+        same = same && al == bl && ar == br;
+        for (float v : al)
+            energy += (double) v * v;
+    }
+    CHECK (same);
+    CHECK (energy > 0.0);
 }
 
 TEST_CASE ("slop: seeded drift is zero when off and scales with slop squared", "[regression][slop]")

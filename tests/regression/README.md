@@ -3,11 +3,19 @@
 `test_audio_regression.cpp` renders the JUCE-free engine (`SynthEngine`) and checks
 **features** of the audio (pitch, harmonic levels, filter response, envelope
 slopes, level, stereo placement, silence, DC, seeded randomness) against
-expectations derived **outside the code under test**: 12-TET arithmetic, Fourier
-series of ideal waveforms, textbook linear filter responses, the exponential
-envelope law, analytic gain staging and the symmetry of the pan law.
-Nothing is compared with a stored render of the same code, so a change that
-moves the sound is caught even if someone regenerates "goldens".
+expectations whose **structure** is independent of the code under test: 12-TET
+arithmetic, Fourier series of ideal waveforms, closed-form 4-pole cascade and
+2-pole SVF responses, the exponential envelope law, analytic gain staging and
+the symmetry of the pan law. Nothing is compared with a stored render of the
+same code, so a change that moves the sound is caught even if someone
+regenerates "goldens".
+
+**Limit.** The design constants inside those formulas are taken from their
+cited INFERRED sources, not derived: LPF k = 4.2 x res and pass-band gain
+G = 1 + 0.5k/4.2, HPF damping d = 2 - 1.9 x res, attack target 1.3, bus
+-11 dB, mixer x 0.5, key-track pivot C4, LPF core at 2x the host rate. A
+constant that **changes** is caught; a constant that was **wrong from the
+start** is pinned, not verified. Only hardware data (M10) can verify them.
 
 **Evidence.** Every check here is about **Nocturne's own design**: the models
 behind the expectations are INFERRED (references per test), and the measured
@@ -19,13 +27,13 @@ these tests says nothing about acoustic identity with the instrument.
 
 ```bash
 cmake --preset dsp-only && cmake --build --preset dsp-only
-ctest --preset dsp-only -R regression          # 15 tests, ~1.7 s (Release, M2)
+ctest --preset dsp-only -R regression          # 16 tests, ~2 s (Release, M2)
 ./build/dsp-only/nocturne_regression_tests -s  # every measured value printed
 ```
 
 The executable `nocturne_regression_tests` is built by every preset and registered with
 ctest under the prefix `regression:`, so CI (`scripts/test.sh --asan`: dsp-only and
-asan) runs it. Under ASan/UBSan it is compiled with `-O1` (about 4 s instead of 32 s).
+asan) runs it. Under ASan/UBSan it is compiled with `-O1` (about 4-5 s instead of 32 s).
 
 ## Determinism
 
@@ -37,7 +45,15 @@ no other randomness (Catch2's own seed only orders test cases). Verified:
   LFO to pitch and cutoff, noise, 3-note chord, Pan Spread) renders bit-identically
   in two fresh engines and at block sizes 32, 100, 256 and 2048;
 - across processes: two runs of `nocturne_regression_tests -s --order decl`
-  print identical output (175 040 lines, every measured value), 2026-12-13.
+  print identical output (175 040 lines, every measured value), 2026-12-13;
+- two engines on the heap, alive at once (a 4 KB allocation between them) and
+  rendered interleaved block by block, give bit-identical L/R, so a seed taken
+  from the object's address or from state shared between instances fails.
+
+Bit-exact checks compare renders made by one binary, so they do not depend on
+the compiler's floating-point choices. If they fail on another toolchain (e.g.
+GCC on x86, which may contract to FMA differently between inlined copies),
+build with `-ffp-contract=off` before suspecting the DSP.
 
 ## Feature extractors
 
@@ -106,7 +122,8 @@ at least one test; the clean tree passes.
 | Slop curve slop² -> slop | Slop law |
 | LFO rate +1 % | LFO rate |
 | pulse width +0.02 | waveforms (square, 25 % pulse) |
-| noise seed shared across engines (static counter) | determinism |
+| noise seed shared across engines (static counter) | determinism (both tests) |
+| noise seed + object address (`seed + (uint32_t) this`) | determinism, two engines alive at once (the sequential test reuses one address and misses it) |
 
 ## Changing a tolerance
 
