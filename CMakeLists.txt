@@ -209,7 +209,9 @@ if(NOCTURNE_BUILD_TESTS)
             ${NOCTURNE_GUI_SOURCES})
         target_compile_definitions(nocturne_plugin_tests PRIVATE
             JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
-            JUCE_MODAL_LOOPS_PERMITTED=1  # tests pump the message loop (runDispatchLoopUntil) for cross-thread automation
+            # Test-only: lets the tests pump the message loop (runDispatchLoopUntil) to deliver
+            # cross-thread automation. The plug-in builds without it, so no src/ code may rely on it.
+            JUCE_MODAL_LOOPS_PERMITTED=1
             NOCTURNE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
             NOCTURNE_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/gui-snapshots")
         target_link_libraries(nocturne_plugin_tests PRIVATE
