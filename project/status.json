@@ -18,14 +18,15 @@
   "tests": {
     "dsp_unit": "499/499 pass (main CI run 49147641177 on 38f4a79, ctest --parallel since #210); stress label 10/10",
     "asan_ubsan": "CI ASan/UBSan 499/499 on main 38f4a79 (DSP job ~16.8 min, 45-min timeout since #210); merges gated on gh pr view --json statusCheckRollup (all COMPLETED/SUCCESS)",
-    "plugin_integration": "128 cases on main (CI run 49147641177); 127 passed, 1 failed: [gui][led] cross-thread LED check for polymod_dest_freq1 (test_gui_display.cpp:374), same test passed on main 37247ac and on PR #210, likely timing-dependent, not yet tracked in an issue; re-run on 78744b9 pending",
+    "plugin_integration": "128 cases on main (CI run 49147641177 on 38f4a79; still 128 TEST_CASEs on dff77a4, #215 added none). The one failure there, the flaky cross-thread LED check (#214), was fixed by #215 (2 s pumpUntil); main run on dff77a4 in progress when written",
     "pluginval_vst3_strict10": "SUCCESS (local + CI); local 44.1–192 kHz run SUCCESS",
     "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI",
     "python_analysis": "CI pytest job (hash-pinned), 168 passed on main, incl. test_user_manual, test_reference_decisions and test_parameter_matrix",
     "update_script": "tests/scripts/test_update.sh 162 checks (PR #204)"
   },
   "in_progress": [
-    "NOC-GUI-007 (#56): MIDI learn, undo/redo, resizing/Retina (PR #212, under review)",
+    "NOC-GUI-007 (#56): MIDI learn, undo/redo, resizing/Retina (PR #212, approved after 2 review rounds, waiting for CI on its rebased head)",
+    "#55 preset browser (no PR yet)",
     "NOC-PERF-001 (engine + full-chain benchmark on M2; M1 not measured)",
     "NOC-DSP-MIX-001 (#19): per-voice mixer spread held until there is data",
     "NOC-DSP-ENV-002 (#25): response-procedure mechanism blocked on hardware U-ENV-3"
@@ -42,7 +43,7 @@
     "follow-ups #192-#194, #202, #205"
   ],
   "ableton_verified": false,
-  "ci": "GitHub Actions macos-15-arm64; main run on 38f4a79 red (plug-in job, 1 GUI test, see tests.plugin_integration); run on 78744b9 queued",
+  "ci": "GitHub Actions macos-15-arm64. Main: 38f4a79 had the flaky GUI test failure (#214, fixed by #215); 37247ac and 78744b9 had DSP jobs cancelled for lack of a macOS arm64 runner (capacity), not test failures; dff77a4 run in progress when written, not yet confirmed green",
   "done_since_start": [
     "NOC-INFRA-001",
     "NOC-INFRA-002",
@@ -124,6 +125,6 @@
     "NOC-MOD-EXP-001 part 2 (#29): global velocity and aftertouch curves; vel_curve, at_curve appended, 86 total; 8 power curves x^g (INFERRED, U-VEL-1/U-AT-1), Curve 4 linear and default (#172)",
     "Iteration 46 batch (Claude-only, parallel subagents): #175 (#173), #176+#183 (#61, #182), #177 (#50), #178 (#32 chord memory), #179 (#68 packaging), #180 (NOC-PERF-001 full chain), #184 (#8), #185 (#52 gold knob), #186 (#62 regression), #187 (#64 soak), #189 (#67 update.sh), #190 (#69 manual/README/DSP doc), #191 (#53 7-segment/LED), #188 (#57 CC/NRPN receive)",
     "Iteration 47 batch (Claude-only, parallel subagents, independent reviewer + mutants per PR): #199 (#48 arpeggiator; follow-ups #202), #201 (#195 matrix rows + test_parameter_matrix.py), #204 (#196 items 1-2: update.sh --rollback, skip-if-current, --force; item 3 manual), #203 (#49 64-step sequencer, state v3 SEQUENCE element, STATE_DATA matrix exemption; follow-ups #205)",
-    "Iteration 48 batch (Claude-only, parallel subagents): #207 (#51 cached walnut/piano-black panel renderer), #209 (#54 panel layout per concept, all 103 parameters bound), #210 (ci: parallel ctest, DSP job timeout 30 -> 45 min), #208 (#196 rollback source via backups/.latest + review nits; item 3 owner-only)"
+    "Iteration 48 batch (Claude-only, parallel subagents): #207 (#51 cached walnut/piano-black panel renderer), #209 (#54 panel layout per concept, all 103 parameters bound), #210 (ci: parallel ctest, DSP job timeout 30 -> 45 min), #208 (#196 rollback source via backups/.latest + review nits; item 3 owner-only), #215 (#214 flaky GUI LED test: 2 s pumpUntil, test-only)"
   ]
 }
