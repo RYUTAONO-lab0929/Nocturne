@@ -113,10 +113,9 @@ How to read the tables:
 - **Auto**: whether the host can automate the control.
 - **HW CC / NRPN**: the controller and NRPN numbers the *hardware* documents for the
   same function, from [PARAMETER_MATRIX.csv](../specs/PARAMETER_MATRIX.csv) (OM
-  p.76, p.79-80). **Nocturne does not respond to them yet**: receiving the documented
-  CC/NRPN map is planned in [#57](https://github.com/RYUTAONO-lab0929/Nocturne/issues/57).
-  "—" = no documented number. Today, use your DAW's automation or its own MIDI
-  mapping to move these controls.
+  p.76, p.79-80). Nocturne **receives** every number listed here and moves the
+  control (see [MIDI](#midi) for the value rules and timing); it does not send them.
+  "—" = no documented number: use your DAW's automation or its own MIDI mapping.
 
 Bipolar controls (0–254) have their zero at the centre, 127. Bipolar percentages run
 from −100 % (full negative) through 0 % to +100 %.
@@ -760,14 +759,52 @@ hardware-only globals are out of scope for a plug-in; the host handles MIDI rout
 | CC 64 (sustain) | holds released notes while down (≥ 64) |
 | CC 120 (All Sound Off) | silences every voice at once and clears held pressure |
 | CC 123 (All Notes Off) | releases every note (release stages play out) |
-| CC 121 (Reset All Controllers) | mod wheel and pressure to 0 (5 ms glide), pitch bend centred, sustain released (what it resets is INFERRED) |
+| CC 121 (Reset All Controllers) | mod wheel and pressure to 0 (5 ms glide), pitch bend centred, sustain released, and the channel's NRPN selection cleared (what it resets is INFERRED) |
+| Parameter CCs (33 numbers between CC 5 and CC 109) | move the control listed with that CC in the "HW CC / NRPN" column |
+| NRPN (CC 99 / 98 number, CC 6 / 38 value) | move the control listed with that NRPN number |
+| CC 96 / 97 (data increment / decrement) | step the selected NRPN's control by one |
 
 Tempo and bar position come from the host transport (the hardware uses MIDI clock).
 
+**Parameter CCs and NRPNs** ([#57](https://github.com/RYUTAONO-lab0929/Nocturne/issues/57);
+the full table is in `src/midi/MidiParamMap.h`):
+
+- **Channels.** Every channel is received (like the hardware's "All" setting); each
+  channel keeps its own NRPN selection. There is no MIDI channel or Param Rcv setting
+  yet: CCs and NRPNs are both always on.
+- **CC values.** The 0–127 value is spread over the control's range: 0–127 controls
+  take it as is; wider continuous ranges are scaled and rounded (e.g. LPF cutoff
+  64 → 83); switches turn on at 64; choices and stepped controls get equal shares of
+  the 0–127 travel. The scaling is a Nocturne choice (INFERRED).
+- **NRPN values.** Send CC 99 and CC 98 to pick the number, then CC 6 (value MSB) and
+  CC 38 (value LSB); the value is applied when CC 38 arrives, so 14-bit values
+  (above 127) work. The number stays selected for further CC 6 / 38 pairs and for
+  CC 96 / 97. A CC 6 on its own does nothing. The value is the hardware value of the
+  control, clamped to its range: Bend Range takes 0–24 but stops at 12, the effect
+  types take the full lists (0–9 and 0–13), Vel / AT Curve take 0–7, Unison Mode 0–6
+  (6 = Chord). NRPN 127/127, an RPN, or CC 121 clears the selection. NRPNs for
+  features Nocturne does not have (arpeggiator, sequencer, MIDI clock and port
+  settings, tunings) are ignored. Some value orders are not documented by the
+  hardware (LFO shape, effect type, Stereo/Mono: UNVERIFIED).
+- **Timing.** The sound follows a received value at once, at the MIDI event's sample
+  position, also in offline renders. Distortion and effects are set once per audio
+  block, from the value standing at the block's end. The control on screen, the host and the saved project catch up within
+  about 1/30 s.
+- **MIDI and automation.** While a received value is waiting to reach the host, it
+  wins over a host or panel change to the same control; then it becomes the host's
+  value. After that the newest change wins, and host automation in Read mode moves
+  the control again at its next change. Received values are written to the host
+  without a "touch", so a knob you are dragging is not released and Touch automation
+  does not record them; Write mode (and Latch in some hosts) may still record them
+  (INFERRED / UNVERIFIED, host-dependent).
+- **VST3.** Hosts deliver CCs to a VST3 plug-in as separate parameter streams, so
+  NRPN messages sent at the very same instant can arrive out of order (INFERRED).
+  Space the four messages out, or use the AU or Standalone version.
+
 **Not received yet (planned):**
 
-- The documented parameter CC and NRPN map (the "HW CC / NRPN" column), CC 7 volume
-  and CC 74 brightness: [#57](https://github.com/RYUTAONO-lab0929/Nocturne/issues/57).
+- CC 7 volume and CC 74 brightness (performance controllers, follow-up of #57); MIDI
+  output of parameter changes (Param Xmit) is planned too.
 - MIDI learn: [#56](https://github.com/RYUTAONO-lab0929/Nocturne/issues/56).
 - MPE (per-note pitch bend and CC 74, OS 1.6.7): [#58](https://github.com/RYUTAONO-lab0929/Nocturne/issues/58).
 - Program Change and bank select: with the preset browser,
@@ -810,7 +847,7 @@ The hardware's complete MIDI implementation is summarised in
   step sequencer ([#49](https://github.com/RYUTAONO-lab0929/Nocturne/issues/49)),
   hold/latch (#48), preset browser ([#55](https://github.com/RYUTAONO-lab0929/Nocturne/issues/55)),
   factory presets (#60), MIDI learn ([#56](https://github.com/RYUTAONO-lab0929/Nocturne/issues/56)),
-  CC/NRPN receive ([#57](https://github.com/RYUTAONO-lab0929/Nocturne/issues/57)),
+  CC/NRPN transmit (receive is done, [#57](https://github.com/RYUTAONO-lab0929/Nocturne/issues/57)),
   MPE ([#58](https://github.com/RYUTAONO-lab0929/Nocturne/issues/58)), program volume,
   master tune and transpose, alternative tunings, internal BPM and tap tempo, and the
   filter-envelope "response" technique as a distinct mechanism
@@ -851,8 +888,13 @@ add level; lower Amount, or use a negative Aftertouch Amount.
 
 **Pitch bend does nothing.** Globals > Bend Range is 0.
 
-**My controller's knobs (CCs) do not move Nocturne's controls.** The documented CC/NRPN
-map is not received yet (#57). Use your DAW's MIDI mapping or automation for now.
+**My controller's knobs (CCs) do not move Nocturne's controls.** Nocturne answers only
+the documented CC numbers (the "HW CC / NRPN" column); a knob sending another CC
+does nothing. Set the knob to the listed CC, or use your DAW's MIDI mapping. If
+NRPNs land on the wrong control in a VST3 host, see the VST3 note under [MIDI](#midi).
+
+**A control jumps back after I move it.** A MIDI controller or a MIDI clip is sending
+its CC or NRPN, or host automation is playing; the newest change wins.
 
 **Osc Quality seems not to change a held note.** A quality change
 reaches each voice the next time it starts from silence.

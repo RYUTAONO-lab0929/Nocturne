@@ -32,18 +32,24 @@ benchmark (`tools/benchmarking/nocturne_bench`).
 `NocturneProcessor::processBlock` (`src/plugin/PluginProcessor.cpp`), per host block:
 
 1. Read the host play head into `HostClock` (tempo, PPQ position, playing).
-2. Read the parameter snapshot into `SynthParams` and hand it to the engine; push
-   the effects settings into the chain (all on the audio thread).
-3. **Sample-accurate MIDI**: render the engine up to each event's sample position,
-   apply the event, re-read the snapshot, continue.
-4. `SynthEngine::render` → the six voices, mixed to stereo (Pan Spread) and scaled by
+2. `LiveParams::sync`: host, editor and automation changes since the last block
+   reach the values the audio thread plays (skipped for a parameter whose received
+   MIDI value is still pending, see §3).
+3. Read the parameter snapshot into `SynthParams` and hand it to the engine.
+4. **Sample-accurate MIDI**: render the engine up to each event's sample position,
+   apply the event, re-read the snapshot, continue. A parameter CC or NRPN
+   (`midi::ParamReceiver`) is written into `LiveParams` at once and posted to
+   `ParamMailbox`, and the pitch-bend amount is recomputed; CC 121 also clears
+   the channel's NRPN selection.
+5. `SynthEngine::render` → the six voices, mixed to stereo (Pan Spread) and scaled by
    the voice-bus gain (−11 dB, `kVoiceBusGain`, [HEADROOM.md](HEADROOM.md)).
-5. `fx::Distortion` on the summed stereo bus (order before the effects is hypothesis
-   U-OUT-3, [DISTORTION.md](DISTORTION.md)).
-6. `fx::EffectsChain`: slot A then slot B ([EFFECTS.md](../specs/EFFECTS.md)). A mono
+6. `fx::Distortion` on the summed stereo bus (order before the effects is hypothesis
+   U-OUT-3, [DISTORTION.md](DISTORTION.md)); then the effects settings are pushed into
+   the chain, so both take the values standing at the block's end.
+7. `fx::EffectsChain`: slot A then slot B ([EFFECTS.md](../specs/EFFECTS.md)). A mono
    output bus runs the stereo chain on a copy and averages the two sides.
-7. `dsp::MasterVolume` (20 ms smoothing; after the effects so it sets level, not drive).
-8. `dsp::OutputStage`: identity below −1 dBFS, soft knee toward full scale above.
+8. `dsp::MasterVolume` (20 ms smoothing; after the effects so it sets level, not drive).
+9. `dsp::OutputStage`: identity below −1 dBFS, soft knee toward full scale above.
 
 ### 2.1 Engine (`voices/SynthEngine.h`)
 
@@ -176,12 +182,19 @@ ParameterSchema.h kParams ──▶ createParameterLayout() ──▶ APVTS (hos
 - **One schema.** `src/state/ParameterSchema.h` lists every parameter once; the APVTS
   layout, session state, preset files and defaults (`HardwareValues {}`) all come from
   it ([STATE_FORMAT.md](../specs/STATE_FORMAT.md)). IDs are permanent and only appended.
-- **Panel units** follow the hardware's documented NRPN ranges, so presets, a future
-  NRPN receiver and the GUI share one value space. Every curve from panel to engine
+- **Panel units** follow the hardware's documented NRPN ranges, so presets, the
+  NRPN receiver (`src/midi`) and the GUI share one value space. Every curve from panel to engine
   units is in `dsp/params/HardwareMapping.h` and is INFERRED
   ([PARAMETER_MAPPING.md](../specs/PARAMETER_MAPPING.md)).
 - **Display text** (units, note names) comes from `src/plugin/ParameterText.cpp`,
   which inverts the same mapping.
+- **Received CC / NRPN** (`src/midi`, NOC-MIDI-001): the snapshot reads
+  `midi::LiveParams`, a lock-free mirror of the APVTS values that received MIDI
+  writes directly on the audio thread. `ParamMailbox` (one atomic slot per
+  parameter) carries the newest received value to the message thread, where the
+  30 Hz timer writes it to the APVTS with `setValueNotifyingHost` (no gesture). While
+  a value is pending, a host change to that parameter is skipped; a state restore
+  clears the mailbox and resyncs every value.
 - The snapshot is read once per block and again after every MIDI event; effects
   settings go to the chain through `ParameterSnapshot::applyEffects` and
   `hw::toFxSlot`; distortion, pitch-bend range and Chord Learn have their own readers.
@@ -200,7 +213,8 @@ From [MASTER_PLAN.md](../MASTER_PLAN.md) §7 and CLAUDE.md, and how the code kee
   `prepareToPlay()`; `EffectsChain::process` splits blocks longer than prepared instead
   of growing buffers. The ASan/UBSan CI build runs the same tests.
 - **No locks, I/O, logging or GUI calls** in `processBlock`; parameters are read with
-  atomic loads; the chord capture crosses threads through one lock-free atomic.
+  atomic loads; the chord capture crosses threads through one lock-free atomic, and
+  received CC / NRPN values through the per-parameter atomics of `ParamMailbox`.
 - **Bounded work**: the Newton LPF solve has an iteration cap and a fallback; LFO and
   effects work per chunk with fixed sizes.
 - **Numerical safety**: `sanitize()` replaces NaN/Inf and flushes denormals in the
