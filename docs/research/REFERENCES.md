@@ -42,7 +42,7 @@ General rule behind several decisions: plug-in parameter ranges are part of save
 - **Decision:** Nocturne offers the full lists in manual order: `fx_a_type` 0-9 (Off, BBD, DDL, CHO, PH1, PH2, PH3, rin, FL1, FL2) and `fx_b_type` 0-13 (the same plus HAL, rOO, PLA, SPr). The NRPN map receives the full 0-9 / 0-13 ranges in that order; the printed upper bounds are not enforced.
 - **Rationale:** Three pages describe the longer lists and two of them describe the extra types' behaviour, while the short ranges match an older, shorter list (INFERRED: the NRPN table predates the OS that added PH3, rin and the flangers). Dropping documented effects to honour a stale table would lose features. The NRPN index-to-type order on the hardware is not documented (U-MIDI-1).
 - **Evidence:** INFERRED (both readings DOCUMENTED; the index order UNVERIFIED, U-MIDI-1).
-- **Code:** Agrees. `dsp::fx::Type` in `src/dsp/effects/EffectsChain.h` is in manual order; `kSlotATypeCount` = 10 and `kSlotBTypeCount` = 14 set the parameter ranges in `src/state/ParameterSchema.h`. NRPN receive is not implemented yet (#57).
+- **Code:** Agrees. `dsp::fx::Type` in `src/dsp/effects/EffectsChain.h` is in manual order; `kSlotATypeCount` = 10 and `kSlotBTypeCount` = 14 set the parameter ranges in `src/state/ParameterSchema.h`. NRPN 119 / 127 receive 0-9 / 0-13 in that order (`src/midi/MidiParamMap.h`, #57).
 - **Follow-up:** no new issue; #57 must map NRPN 119/127 over the full ranges above.
 
 ### 2. Missing parameter descriptions for PH3, rin, FL1, FL2
@@ -62,7 +62,7 @@ General rule behind several decisions: plug-in parameter ranges are part of save
 - **Decision:** `pbend_range` is 0-12 semitones (0 = bend off), default 2. On NRPN receive, values 13-24 are clamped to 12; transmit sends 0-12.
 - **Rationale:** The panel range is the one the operating instructions describe and the one a user can set; WEB is a summary and its lower bound of 1 contradicts the documented 0. The meaning of NRPN values above 12 is unknown (they may be a wider internal scale or a table error), so clamping keeps any received value inside the documented panel range without guessing a second scale. Widening the plug-in range would re-scale saved automation (general rule above).
 - **Evidence:** DOCUMENTED (panel range, OM p.59); INFERRED (clamp policy); UNVERIFIED (hardware response to NRPN 31 above 12).
-- **Code:** Agrees. `pid::pbendRange` 0-12 in `src/state/ParameterSchema.h` (#29). NRPN receive not implemented yet (#57).
+- **Code:** Agrees. `pid::pbendRange` 0-12 in `src/state/ParameterSchema.h` (#29). NRPN 31 receive clamps to 12 (`src/midi/ParamReceiver.h`, #57); Nocturne transmits no MIDI yet.
 - **Follow-up:** no new issue; #57 must clamp NRPN 31 to 0-12.
 
 ### 4. Resonance resolution

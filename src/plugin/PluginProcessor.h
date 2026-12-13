@@ -10,6 +10,8 @@
 #include "dsp/sequencing/HostClock.h"
 #include "dsp/voices/ChordMemory.h"
 #include "dsp/voices/SynthEngine.h"
+#include "midi/ParamMailbox.h"
+#include "midi/ParamReceiver.h"
 
 namespace nocturne
 {
@@ -62,7 +64,13 @@ public:
         parameter that changes gets its own gesture (JUCE has no grouped
         gesture), so a host may record up to 7 undo steps for one capture. */
     bool applyCapturedChord();
-
+    /** CC / NRPN parameter receive (NOC-MIDI-001): message thread. Writes the
+        parameter values the audio thread received as CC or NRPN since the
+        last call (newest value per parameter) to the host parameters, each in
+        its own gesture; returns how many it wrote. The same timer calls it,
+        so a received value reaches the sound within about one timer period
+        (33 ms) and only while the host runs a message loop. */
+    int applyMidiParameterChanges();
 
 private:
     void handleMidi (const juce::MidiMessage& m) noexcept;
@@ -82,10 +90,19 @@ private:
     // Chord Learn: keys are collected on the audio thread and published
     // lock-free; the timer writes them to the parameters on the message thread.
     dsp::ChordCapture chordCapture;
+    // CC / NRPN receive: parsed on the audio thread, posted lock-free, written
+    // to the host parameters on the message thread (NOC-MIDI-001).
+    midi::ParamReceiver midiParams;
+    midi::ParamMailbox<state::kParamCount> midiMailbox;
+    std::array<std::atomic<float>*, state::kParamCount> rawParams {};
     struct ChordTimer final : juce::Timer
     {
         explicit ChordTimer (NocturneProcessor& p) : owner (p) {}
-        void timerCallback() override { owner.applyCapturedChord(); }
+        void timerCallback() override
+        {
+            owner.applyMidiParameterChanges();
+            owner.applyCapturedChord();
+        }
         NocturneProcessor& owner;
     };
     ChordTimer chordTimer { *this }; // last member: stops before the rest goes

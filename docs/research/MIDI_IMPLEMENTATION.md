@@ -147,3 +147,4 @@ Manufacturer ID 0x01 (DSI), device 0x2D. Device inquiry reply family 0x2D/0x01. 
 
 - Expose all program parameters as host-automatable plug-in parameters; optional MIDI-learn/CC map using the documented CC numbers for compatibility; optional NRPN receive using documented numbers and ranges.
 - SysEx program import is a possible P2 compatibility feature but byte layout is undocumented → out of scope until verified.
+- Implemented (NOC-MIDI-001, #57): receive of the §4 parameter CCs and the §6-7 NRPNs that have a Nocturne parameter, in `src/midi/MidiParamMap.h` (rows tagged per this file and REFERENCES) and `src/midi/ParamReceiver.h` (parser rules, INFERRED where §5 is silent). Transmit is not implemented.

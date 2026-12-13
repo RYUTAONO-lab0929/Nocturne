@@ -13,6 +13,8 @@ NocturneProcessor::NocturneProcessor()
     // Before prepareToPlay the rate is unknown: report the 2x latency (47),
     // which is right below 176.4 kHz; prepareToPlay sets the real one.
     setLatencySamples (dsp::NewtonLowpass::latencySamples());
+    for (std::size_t i = 0; i < state::kParamCount; ++i)
+        rawParams[i] = apvts.getRawParameterValue (state::kParams[i].id);
     chordTimer.startTimerHz (30);
 }
 
@@ -73,11 +75,26 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m) noexcept
         engine.setSustain (false); // sustain pedal up
         pitchWheel = 0.0f;         // pitch bend centred
         pitchBendSemis = 0.0f;
+        midiParams.resetChannel (m.getChannel()); // NRPN selection to null (RP-015, INFERRED)
     }
     else if (m.isController() && m.getControllerNumber() == 1) // mod wheel -> LFO depth (OM p.58)
         engine.setModWheel (static_cast<float> (m.getControllerValue()) / 127.0f);
     else if (m.isChannelPressure()) // aftertouch (OM p.59-61)
         engine.setPressure (static_cast<float> (m.getChannelPressureValue()) / 127.0f);
+    else if (m.isController()) // parameter CCs and NRPNs (OM p.76-80, NOC-MIDI-001)
+    {
+        // Present value for CC 96 / 97: a value still waiting for the message
+        // thread counts, so repeated steps inside one timer period add up.
+        auto current = [this] (int i) {
+            float v;
+            if (midiMailbox.peek ((std::size_t) i, v))
+                return v;
+            return rawParams[(size_t) i]->load();
+        };
+        midi::ParamChange change;
+        if (midiParams.controller (m.getChannel(), m.getControllerNumber(), m.getControllerValue(), current, change))
+            midiMailbox.post ((std::size_t) change.index, change.value);
+    }
 }
 
 void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -212,6 +229,20 @@ bool NocturneProcessor::applyCapturedChord()
     return true;
 }
 
+int NocturneProcessor::applyMidiParameterChanges()
+{
+    // Host-safe path for received CC / NRPN values: setValueNotifyingHost
+    // notifies the host and the editor, which may lock or allocate, so it is
+    // never called on the audio thread. The audio thread posts to a lock-free
+    // mailbox instead (NOC-MIDI-001).
+    return midiMailbox.take ([this] (std::size_t i, float v) {
+        auto* prm = apvts.getParameter (state::kParams[i].id);
+        prm->beginChangeGesture();
+        prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+        prm->endChangeGesture();
+    });
+}
+
 juce::AudioProcessorEditor* NocturneProcessor::createEditor()
 {
     // Every parameter on the Nocturne LookAndFeel (NOC-GUI-001); the concept
@@ -270,6 +301,7 @@ void NocturneProcessor::setStateInformation (const void* data, int sizeInBytes)
     // off) before the second discard publishes with an old epoch, which
     // take() then refuses.
     chordCapture.discard();
+    midiMailbox.clear(); // values received before the restore must not overwrite it
     apvts.replaceState (tree);
     chordCapture.discard();
 }
