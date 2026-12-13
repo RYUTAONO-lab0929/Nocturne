@@ -40,28 +40,37 @@ inline constexpr float sectionTitleTracking = 0.14f;
 inline constexpr float controlLabelHeight = 10.5f; // knob / switch captions, upper case
 inline constexpr float controlLabelTracking = 0.08f;
 inline constexpr float valueHeight = 12.0f; // combo boxes, menus, value read-outs
-inline constexpr float logoHeight = 40.0f;
+inline constexpr float logoHeight = 50.0f; // #54: closer to the concept's large script
+inline constexpr float legendHeight = 9.0f;      // LED-column legends (#54)
+inline constexpr float footerTitleHeight = 11.5f; // titles of the footer groups (#54), like the concept's BANK
 } // namespace type
 
 /** Layout grid, in logical pixels at scale 1. */
 namespace metrics
 {
 inline constexpr int knobCellWidth = 72;
-inline constexpr int switchCellWidth = 66;
-inline constexpr int choiceCellWidth = 112;
+inline constexpr int switchCellWidth = 54;      // #54: narrower than the knob, like the concept's switches
+inline constexpr int choiceCellWidth = 104;
+inline constexpr int ledColumnCellWidth = 56;   // a choice as a column of LEDs (#54)
 inline constexpr int cellHeight = 92;
 inline constexpr int knobDiameter = 46;
 inline constexpr int labelHeight = 26; // two lines of caption
+inline constexpr int captionInset = 5; // a caption keeps this clear of its cell's sides (#54)
 inline constexpr int readoutHeight = 18; // knob value read-out plate (over the caption)
 inline constexpr int sectionTitleBand = 26;
 inline constexpr int sectionPadding = 8;
-inline constexpr int sectionGap = 10;
-inline constexpr int panelMargin = 16;
-inline constexpr int footerHeight = 58;
-inline constexpr int maxRowWidth = 1328; // sections wrap to a new row beyond this
+inline constexpr int sectionGap = 10;   // between sections in a row
+inline constexpr int rowGap = 14;       // between rows (#54)
+inline constexpr int panelMargin = 28;  // frameThickness of walnut + 8 px of face around the sections (#54)
+inline constexpr int editorWidth = 1360;
+inline constexpr int footerHeight = 162; // from the end of the section rows to the bottom edge (#54)
+inline constexpr int footerTitleBand = 18; // a footer group's title above its cells (#54)
+inline constexpr int footerGroupInset = 4; // a footer group's top below the gold rule (#54)
+inline constexpr int footerGroupGap = 24;  // between the footer groups and the read-out (#54)
+inline constexpr int maxRowWidth = editorWidth - 2 * panelMargin; // 1304: sections wrap to a new row beyond this
 inline constexpr int displayHeight = 38; // footer 7-segment display window (#53)
 inline constexpr int displayDigitWidth = 24; // one digit cell of that display, with its point
-inline constexpr int displayNameWidth = 260; // the parameter name next to it
+inline constexpr int displayNameWidth = 240; // the parameter name next to it
 inline constexpr float segmentSlant = 0.08f;    // italic lean of the digits (x per unit of height)
 inline constexpr float switchLedDiameter = 7.0f;
 inline constexpr float sectionCornerRadius = 3.0f;
@@ -70,12 +79,13 @@ inline constexpr float lineThickness = 1.0f;
 // Panel renderer (#51). The walnut frame sits inside panelMargin, so the
 // sections keep their place; frameThickness < panelMargin leaves a strip of
 // piano-black face between the wood and the section outlines.
-inline constexpr int frameThickness = 10;       // walnut on all four sides
+inline constexpr int frameThickness = 20;       // walnut on all four sides, as in the concept (#54)
 inline constexpr float faceShadowDepth = 5.0f;  // the frame's shadow falling on the face
 inline constexpr float faceGlossAlpha = 0.07f;  // strongest white of the face's gloss
-inline constexpr float sectionFillAlpha = 0.75f; // section fill over the face, so its gloss shows through
-inline constexpr float sectionPlateLift = 0.3f; // section plate top: panelBlack.brighter (this), fading down
-inline constexpr float sectionPlateEdgeAlpha = 0.06f; // faint lit top edge inside a section outline
-inline constexpr int footerDividerInset = 6;    // gold rule below the top of the footer
+inline constexpr float sectionFillAlpha = 0.85f; // section fill over the face, so its gloss shows through
+inline constexpr float sectionPlateLift = 0.45f; // section plate top: panelBlack.brighter (this), fading down
+inline constexpr float sectionPlateEdgeAlpha = 0.08f; // faint lit top edge inside a section outline
+inline constexpr float sectionOutlineAlpha = 0.85f;   // the gold section outline (#54)
+inline constexpr int footerDividerInset = 12;   // gold rule below the top of the footer
 } // namespace metrics
 } // namespace nocturne::gui

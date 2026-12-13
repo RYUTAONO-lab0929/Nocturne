@@ -4,8 +4,11 @@
 // carries the parameter ID as its component ID. Switch LEDs are Led components
 // bound to the switch's parameter, and the footer has a red 7-segment read-out
 // of the parameter that changed last (NOC-GUI-004, #53). Behind them sits the
-// cached walnut frame and piano-black face (PanelRenderer, NOC-GUI-002, #51);
-// the concept-exact section geometry comes in NOC-GUI-005 (#54).
+// cached walnut frame and piano-black face (PanelRenderer, NOC-GUI-002, #51).
+// The sections are laid out in the rows of PanelSections.h, after the approved
+// concept, with Glide and Voice in the footer strip under the gold rule
+// (NOC-GUI-005, #54). Every control's accessible title is its parameter's name
+// and its description "<Section>: <Caption>".
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -13,6 +16,7 @@
 
 #include "GoldKnob.h"
 #include "Led.h"
+#include "LedSelector.h"
 #include "NocturneLookAndFeel.h"
 #include "PanelRenderer.h"
 #include "PanelSections.h"
@@ -52,6 +56,10 @@ public:
     /** The cached background (#51); paint() only blits its image. */
     PanelRenderer& getPanelRenderer() noexcept { return panel; }
 
+    /** How many lines `caption` (upper-cased, word-wrapped, never squeezed) needs at
+        `width` in `font`; INT_MAX when a single word is wider than `width`. */
+    static int captionLines (const juce::Font& font, const juce::String& caption, int width);
+
     /** Title of the section that holds parameters missing from the layout table. */
     static constexpr const char* unlistedSectionTitle = "More";
 
@@ -71,10 +79,14 @@ private:
     {
         std::unique_ptr<juce::GroupComponent> group;
         std::vector<Cell> cells;
+        Place place = Place::next;
         int contentWidth() const;
     };
 
+    int cellWidthFor (state::Kind, Widget, const juce::String& caption) const;
     void addControl (Section&, juce::AudioProcessorValueTreeState&, const PanelControl&);
+    /** Places a section's cells in its group: `extra` spare pixels split either side, from `top`. */
+    static void layoutCells (Section&, int extra, int top);
 
     // Declaration order matters: the LookAndFeel outlives the controls, and the
     // attachments are destroyed before the controls they observe.
@@ -84,7 +96,8 @@ private:
     std::vector<std::unique_ptr<ButtonAttachment>> buttonAttachments;
     std::vector<std::unique_ptr<ComboAttachment>> comboAttachments;
     std::unique_ptr<ParameterReadout> readout;
-    std::vector<std::vector<int>> rows; // section indices per row
+    std::vector<std::vector<int>> rows; // section indices per row (not the footer)
+    std::vector<int> footerSections;    // section indices in the footer strip
     int sectionHeight = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NocturneEditor)

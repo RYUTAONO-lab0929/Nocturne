@@ -179,7 +179,7 @@ void PanelRenderer::paint (juce::Graphics& g, int width, int height, const Optio
     drawFace (g, faceArea ({ width, height }).toFloat());
     drawFrame (g, width, height);
 
-    // Footer: the gold rule (the panel's section divider above the display row) and the logotype.
+    // Footer: the gold rule (the panel's section divider above the performance strip) and the logotype.
     const int footerTop = height - opts.footerHeight;
     g.setColour (palette::brassGold.withAlpha (0.6f));
     g.drawHorizontalLine (footerTop + metrics::footerDividerInset, (float) metrics::panelMargin,
@@ -187,11 +187,20 @@ void PanelRenderer::paint (juce::Graphics& g, int width, int height, const Optio
 
     g.setColour (palette::brassGold);
     g.setFont (opts.logoFont);
-    const auto logoTop = footerTop + metrics::footerDividerInset + 2;
-    g.drawText (opts.logoText,
-                juce::Rectangle<int> (metrics::panelMargin, logoTop, width - 2 * metrics::panelMargin,
-                                      height - metrics::frameThickness - logoTop),
-                juce::Justification::centredRight, false);
+    g.drawText (opts.logoText, logoArea (width, height, opts), juce::Justification::centredRight, false);
+}
+
+juce::Rectangle<int> PanelRenderer::logoArea (int width, int height, const Options& opts)
+{
+    // In the footer's control band, at the right, level with the footer knobs and
+    // switches (the concept's logotype sits level with its PRESET switch).
+    const int top = height - opts.footerHeight + metrics::footerDividerInset + metrics::footerGroupInset
+                    + metrics::footerTitleBand;
+    const int bottom = juce::jmin (top + metrics::cellHeight - metrics::labelHeight, height - metrics::frameThickness);
+    const int textWidth = (int) std::ceil (juce::GlyphArrangement::getStringWidth (opts.logoFont, opts.logoText)) + 4;
+    const int right = width - metrics::panelMargin;
+    return juce::Rectangle<int>::leftTopRightBottom (juce::jmax (metrics::panelMargin, right - textWidth), top, right,
+                                                     juce::jmax (top, bottom));
 }
 
 juce::Image PanelRenderer::renderImage (int width, int height, float scale, const Options& opts)

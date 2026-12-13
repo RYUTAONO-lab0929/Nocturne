@@ -1,9 +1,17 @@
-// Which parameter appears in which panel section, and its short caption
-// (NOC-GUI-001). Section order follows the approved concept (Poly Mod, Osc,
-// Mixer, Filter / LFO, envelopes, HP filter) plus the added Nocturne sections
-// (Arpeggiator after the envelopes, where its row has room; Aftertouch, Glide,
-// Voice, Chord, Vintage, Effects, Sequencer, Globals, Master). The exact
-// concept geometry is NOC-GUI-005 (#54); this table only decides grouping.
+// Which parameter appears in which panel section, and its short caption, in
+// panel order (NOC-GUI-001; concept layout NOC-GUI-005, #54).
+//
+// Rows follow the approved concept (assets/design/nocturne-concept-approved.webp),
+// re-flowed because Nocturne has about three times the concept's controls:
+//   1  Poly Mod | Oscillator 1 | Oscillator 2            (concept row 1, left)
+//   2  Mixer | Filter | HP Filter | Velocity             (concept row 1 right, HP and Vel)
+//   3  LFO | Env (Filter) | Env (Amplifier)              (concept row 2, left)
+//   4  Aftertouch | Arpeggiator | Sequencer
+//   5  Effects | Vintage
+//   6  Chord | Globals | Master
+//   footer  Glide | Voice, then the value read-out and the logotype (the
+//           concept's Glide / Unison performance strip under the gold rule)
+// Rows 4-6 are the sections the concept does not show, drawn in the same style.
 // Each parameter ID may appear at most once. A parameter appended to the schema
 // but not yet listed here still gets a control: the editor puts it in a
 // trailing "More" section (tests/integration/test_gui_editor.cpp checks both).
@@ -15,19 +23,48 @@
 
 namespace nocturne::gui
 {
+/** How a control is drawn. `standard` follows the parameter's kind: a gold knob
+    for float parameters, an LED switch for toggles and a selector for choices. */
+enum class Widget
+{
+    standard,
+    ledColumn,    // a choice as a column of LEDs with text legends (LedSelector)
+    ledColumnWave // the same with waveform legends (the LFO shape, as in the concept)
+};
+
 struct PanelControl
 {
     const char* paramId;
     const char* caption;
+    Widget widget = Widget::standard;
+};
+
+/** Where a section goes: after the previous one in its row, at the start of a new
+    row, or in the footer strip under the gold rule (no plate; a small title). */
+enum class Place
+{
+    next,
+    newRow,
+    footer
 };
 
 struct PanelSection
 {
     const char* title;
     std::vector<PanelControl> controls;
+    Place place = Place::next;
 };
 
+/** Parameters the panel deliberately does not show. Only parameters that are not
+    automatable (program data or actions) may be listed here, and a listed
+    parameter must not also be in kPanelSections (test_gui_layout.cpp). Empty:
+    every one of the 103 parameters has a control. The candidates were the
+    actions (Chord Learn, Sequencer Record, Rest/Tie, Step Back) and the stored
+    chord notes, but the panel is their only user interface, so they stay. */
+inline const std::vector<const char*> kHiddenParams = {};
+
 inline const std::vector<PanelSection> kPanelSections = {
+    // Row 1
     { "Poly Mod",
       { { pid::pmFenvAmt, "Filter Env" },
         { pid::pmOsc2Amt, "Osc 2" },
@@ -35,7 +72,8 @@ inline const std::vector<PanelSection> kPanelSections = {
         { pid::pmDestShape1, "Shape 1" },
         { pid::pmDestPw1, "PW 1" },
         { pid::pmDestLpf, "LP Filter" },
-        { pid::pmDestHpf, "HP Filter" } } },
+        { pid::pmDestHpf, "HP Filter" } },
+      Place::newRow },
     { "Oscillator 1",
       { { pid::osc1Freq, "Frequency" },
         { pid::osc1Fine, "Fine" },
@@ -49,48 +87,51 @@ inline const std::vector<PanelSection> kPanelSections = {
         { pid::osc2Pw, "Pulse Width" },
         { pid::osc2LowFreq, "Low Freq" },
         { pid::osc2Keyboard, "Keyboard" } } },
+    // Row 2. The key amounts (Off / Half / Full) are LED columns, like the concept's
+    // LFO shape; the three velocity switches and the curve form the concept's VEL section.
     { "Mixer",
       { { pid::osc1Level, "Osc 1" },
         { pid::osc2Level, "Osc 2" },
         { pid::subLevel, "Sub" },
-        { pid::noiseLevel, "Noise" } } },
+        { pid::noiseLevel, "Noise" } },
+      Place::newRow },
     { "Filter",
       { { pid::lpfCutoff, "Cutoff" },
         { pid::lpfRes, "Resonance" },
         { pid::lpfEnvAmt, "Env Amt" },
-        { pid::lpfKeyTrack, "Keyboard" },
-        { pid::lpfVelocity, "Velocity" } } },
+        { pid::lpfKeyTrack, "Keyboard", Widget::ledColumn } } },
     { "HP Filter",
       { { pid::hpfCutoff, "Cutoff" },
         { pid::hpfRes, "Resonance" },
         { pid::hpfEnvAmt, "Env Amt" },
-        { pid::hpfKeyTrack, "Keyboard" },
-        { pid::hpfVelocity, "Velocity" } } },
-    { "Env (Filter)",
-      { { pid::fenvA, "Attack" }, { pid::fenvD, "Decay" }, { pid::fenvS, "Sustain" }, { pid::fenvR, "Release" } } },
-    { "Env (Amplifier)",
-      { { pid::aenvA, "Attack" }, { pid::aenvD, "Decay" }, { pid::aenvS, "Sustain" }, { pid::aenvR, "Release" },
-        { pid::aenvAmount, "Amount" }, { pid::aenvVelocity, "Velocity" } } },
-    // Arpeggiator and Hold (#48). Minimal section, placed after the envelopes
-    // because that row has the room: the editor keeps its 8 rows (1360 x 1016).
-    // The concept geometry (with the clock and sequencer) is NOC-GUI-005 (#54).
-    { "Arpeggiator",
-      { { pid::arpOn, "On" },
-        { pid::arpMode, "Mode" },
-        { pid::arpOctaves, "Octaves" },
-        { pid::clockValue, "Value" },
-        { pid::hold, "Hold" } } },
+        { pid::hpfKeyTrack, "Keyboard", Widget::ledColumn } } },
+    { "Velocity",
+      { { pid::lpfVelocity, "Filter" },
+        { pid::hpfVelocity, "HP Filter" },
+        { pid::aenvVelocity, "Amp" },
+        { pid::velCurve, "Curve" } } },
+    // Row 3: the concept's second row (LFO with its shape LEDs, then both envelopes).
     { "LFO",
       { { pid::lfoFreq, "Frequency" },
         { pid::lfoInitialAmt, "Initial Amt" },
-        { pid::lfoShape, "Shape" },
+        { pid::lfoShape, "Shape", Widget::ledColumnWave },
         { pid::lfoSync, "Sync" },
         { pid::lfoDestFreq1, "Freq 1" },
         { pid::lfoDestFreq2, "Freq 2" },
         { pid::lfoDestPw12, "PW 1+2" },
         { pid::lfoDestAmp, "Amp" },
         { pid::lfoDestLpf, "LP Filter" },
-        { pid::lfoDestHpf, "HP Filter" } } },
+        { pid::lfoDestHpf, "HP Filter" } },
+      Place::newRow },
+    { "Env (Filter)",
+      { { pid::fenvA, "Attack" }, { pid::fenvD, "Decay" }, { pid::fenvS, "Sustain" }, { pid::fenvR, "Release" } } },
+    { "Env (Amplifier)",
+      { { pid::aenvA, "Attack" }, { pid::aenvD, "Decay" }, { pid::aenvS, "Sustain" }, { pid::aenvR, "Release" },
+        { pid::aenvAmount, "Amount" } } },
+    // Row 4: aftertouch (the concept's AFTERTOUCH, with its curve), then the
+    // arpeggiator and Hold (#48) and the step sequencer (#49): Play and Record and
+    // the two step-entry buttons, each click of which is one press (rest / tie,
+    // step back). The sequence itself is program data, not a control.
     { "Aftertouch",
       { { pid::atAmount, "Amount" },
         { pid::atFreq1, "Freq 1" },
@@ -98,28 +139,21 @@ inline const std::vector<PanelSection> kPanelSections = {
         { pid::atLpf, "LP Filter" },
         { pid::atHpf, "HP Filter" },
         { pid::atAmp, "Amp" },
-        { pid::atLfoAmt, "LFO Amt" } } },
-    { "Glide", { { pid::glideOn, "Glide" }, { pid::glideRate, "Rate" }, { pid::glideMode, "Mode" } } },
-    { "Voice",
-      { { pid::unisonOn, "Unison" },
-        { pid::unisonMode, "Unison Mode" },
-        { pid::keyMode, "Key Mode" },
-        { pid::panSpread, "Pan Spread" } } },
-    // Unison chord memory (#32): while Learn is on, the plug-in collects keys;
-    // when it is switched off they are stored (applied on the message thread,
-    // see NocturneProcessor::applyCapturedChord). Size and the notes are the
-    // stored chord (MIDI note numbers), saved with the program. The note knobs'
-    // read-outs show note names (C4 = 60) from the parameters' text (#52).
-    { "Chord",
-      { { pid::chordLearn, "Learn" },
-        { pid::chordSize, "Size" },
-        { pid::chordNote1, "Note 1" },
-        { pid::chordNote2, "Note 2" },
-        { pid::chordNote3, "Note 3" },
-        { pid::chordNote4, "Note 4" },
-        { pid::chordNote5, "Note 5" },
-        { pid::chordNote6, "Note 6" } } },
-    { "Vintage", { { pid::slop, "Slop" }, { pid::vintageMode, "Vintage" } } },
+        { pid::atLfoAmt, "LFO Amt" },
+        { pid::atCurve, "Curve" } },
+      Place::newRow },
+    { "Arpeggiator",
+      { { pid::arpOn, "On" },
+        { pid::arpMode, "Mode" },
+        { pid::arpOctaves, "Octaves" },
+        { pid::clockValue, "Value" },
+        { pid::hold, "Hold" } } },
+    { "Sequencer",
+      { { pid::seqOn, "Play" },
+        { pid::seqRecord, "Record" },
+        { pid::seqRestTie, "Rest/Tie" },
+        { pid::seqStepBack, "Back" } } },
+    // Row 5
     { "Effects",
       { { pid::distortion, "Distortion" },
         { pid::fxOn, "FX On" },
@@ -132,23 +166,36 @@ inline const std::vector<PanelSection> kPanelSections = {
         { pid::fxBMix, "B Mix" },
         { pid::fxBParam1, "B Param 1" },
         { pid::fxBParam2, "B Param 2" },
-        { pid::fxBSync, "B Sync" } } },
-    // Step sequencer (#49). Minimal: Play and Record, and the two step-entry
-    // buttons, each click of which is one press (rest / tie, step back). The
-    // sequence itself is program data, not a control. Placed before Globals,
-    // whose row has the room, so the editor keeps its rows (1360 x 1016);
-    // the concept geometry is #54.
-    { "Sequencer",
-      { { pid::seqOn, "Play" },
-        { pid::seqRecord, "Record" },
-        { pid::seqRestTie, "Rest/Tie" },
-        { pid::seqStepBack, "Back" } } },
+        { pid::fxBSync, "B Sync" } },
+      Place::newRow },
+    { "Vintage", { { pid::slop, "Slop" }, { pid::vintageMode, "Vintage" } } },
+    // Row 6. Unison chord memory (#32): while Learn is on, the plug-in collects
+    // keys; when it is switched off they are stored (applied on the message
+    // thread, see NocturneProcessor::applyCapturedChord). Size and the notes are
+    // the stored chord (MIDI note numbers), saved with the program. The note
+    // knobs' read-outs show note names (C4 = 60) from the parameters' text (#52).
+    { "Chord",
+      { { pid::chordLearn, "Learn" },
+        { pid::chordSize, "Size" },
+        { pid::chordNote1, "Note 1" },
+        { pid::chordNote2, "Note 2" },
+        { pid::chordNote3, "Note 3" },
+        { pid::chordNote4, "Note 4" },
+        { pid::chordNote5, "Note 5" },
+        { pid::chordNote6, "Note 6" } },
+      Place::newRow },
     { "Globals",
       { { pid::pbendRange, "Bend Range" },
-        { pid::velCurve, "Vel Curve" },
-        { pid::atCurve, "AT Curve" },
         { pid::stereoMono, "Output" },
         { pid::oscQuality, "Osc Quality" } } },
     { "Master", { { pid::masterVolume, "Volume" } } },
+    // Footer strip, under the gold rule, as in the concept (GLIDE, UNISON).
+    { "Glide", { { pid::glideOn, "Glide" }, { pid::glideRate, "Rate" }, { pid::glideMode, "Mode" } }, Place::footer },
+    { "Voice",
+      { { pid::unisonOn, "Unison" },
+        { pid::unisonMode, "Unison Mode" },
+        { pid::keyMode, "Key Mode" },
+        { pid::panSpread, "Pan Spread" } },
+      Place::footer },
 };
 } // namespace nocturne::gui

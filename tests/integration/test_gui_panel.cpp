@@ -306,8 +306,11 @@ TEST_CASE ("At fractional scales the cache is the exact physical size and is bli
     {
         INFO ("scale " << scale << (native ? ", native context" : ", software context"));
         const auto shot = native ? renderNative (editor, scale) : renderOffscreen (editor, scale);
-        const auto& cached = panel.prepare (1360, 1016, scale);
+        // Read before prepare(): the paint above must have cached exactly this
+        // physical size, so prepare() reuses it (#207 review: the count used to be
+        // read after prepare(), which made the check below vacuous).
         const auto renders = panel.getRenderCount();
+        const auto& cached = panel.prepare (1360, 1016, scale);
         CHECK (cached.getWidth() == juce::roundToInt (1360.0f * scale));
         CHECK (cached.getHeight() == juce::roundToInt (1016.0f * scale));
         CHECK (cached.getBounds() == shot.getBounds());
@@ -333,6 +336,52 @@ TEST_CASE ("At fractional scales the cache is the exact physical size and is bli
         CHECK (equal == compared);
         CHECK (panel.getRenderCount() == renders);
     }
+}
+
+TEST_CASE ("A scale change that moves the physical width by one pixel re-renders", "[gui][panel]")
+{
+    // #207 review: the cache is keyed on the rounded physical size, so a scale
+    // change of +-1 device pixel in width (height unchanged) must re-render, and
+    // the new cache must be exactly that size.
+    JuceSession s;
+    gui::NocturneLookAndFeel lnf;
+    gui::PanelRenderer renderer (optionsFor (lnf));
+    constexpr int w = 1360, h = 1016;
+    REQUIRE (renderer.prepare (w, h, 1.0f).getWidth() == w);
+    REQUIRE (renderer.getRenderCount() == 1);
+
+    struct Step
+    {
+        float scale;
+        int width;
+    };
+    // 1360 * 1.00044 = 1360.6 -> 1361 (1016 * 1.00044 = 1016.45 -> 1016);
+    // 1360 * 0.99956 = 1359.4 -> 1359 (1016 * 0.99956 = 1015.55 -> 1016).
+    int expectedRenders = 1;
+    for (const auto& step : { Step { 1.00044f, w + 1 }, Step { 1.0f, w }, Step { 0.99956f, w - 1 }, Step { 1.0f, w } })
+    {
+        INFO ("scale " << step.scale);
+        const auto& img = renderer.prepare (w, h, step.scale);
+        ++expectedRenders;
+        CHECK (img.getWidth() == step.width);
+        CHECK (img.getHeight() == h);
+        CHECK (renderer.getRenderCount() == expectedRenders);
+        // A repeat at the same scale is a blit, not a render.
+        renderer.prepare (w, h, step.scale);
+        CHECK (renderer.getRenderCount() == expectedRenders);
+    }
+
+    // The same through the editor's paint(): one device pixel wider re-renders.
+    NocturneProcessor p;
+    gui::NocturneEditor editor (p, p.getState(), gui::kPanelSections, false);
+    auto& panel = editor.getPanelRenderer();
+    renderOffscreen (editor, 1.0f);
+    const auto before = panel.getRenderCount();
+    const auto wider = renderOffscreen (editor, 1.00044f);
+    CHECK (wider.getWidth() == w + 1);
+    CHECK (panel.getRenderCount() == before + 1);
+    CHECK (panel.prepare (w, h, 1.00044f).getWidth() == w + 1);
+    CHECK (panel.getRenderCount() == before + 1);
 }
 
 TEST_CASE ("The cache is held in the platform's native image type", "[gui][panel]")
@@ -390,7 +439,7 @@ TEST_CASE ("Editor paint() neither renders nor allocates once the panel is cache
         CHECK (editor.getPanelRenderer().getRenderCount() == renders);
         // …and it really drew the background.
         CHECK (isWood (at (target, scale, 5.0f, 500.0f)));
-        CHECK (isNearBlack (at (target, scale, 680.0f, 12.0f)));
+        CHECK (isNearBlack (at (target, scale, 680.0f, (float) gui::metrics::frameThickness + 8.0f)));
     }
 }
 

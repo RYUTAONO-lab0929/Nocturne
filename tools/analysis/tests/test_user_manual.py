@@ -130,7 +130,7 @@ def parse_panel(panel_text, schema_text):
     pids = dict(re.findall(r'inline constexpr const char\* (\w+) = "([a-z0-9_]+)";', strip_comments(schema_text)))
     body = code.split("kPanelSections", 1)[1]
     sections = []
-    for m in re.finditer(r'\{\s*"(?P<title>[^"]+)",|\{\s*pid::(?P<pid>\w+),\s*"(?P<cap>[^"]+)"\s*\}', body):
+    for m in re.finditer(r'\{\s*"(?P<title>[^"]+)",|\{\s*pid::(?P<pid>\w+),\s*"(?P<cap>[^"]+)"\s*(?:,\s*Widget::\w+\s*)?\}', body):
         if m.group("title"):
             sections.append((m.group("title"), []))
         else:

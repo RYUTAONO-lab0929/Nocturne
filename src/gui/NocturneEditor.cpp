@@ -2,6 +2,7 @@
 
 #include "plugin/ParameterText.h"
 
+#include <limits>
 #include <set>
 #include <string>
 
@@ -14,13 +15,15 @@ std::unique_ptr<juce::Label> makeCaption (const char* text)
     auto l = std::make_unique<juce::Label> (juce::String(), juce::String (text).toUpperCase());
     l->setJustificationType (juce::Justification::centredTop);
     l->setBorderSize ({ 2, 0, 0, 0 });
-    l->setMinimumHorizontalScale (0.85f);
+    l->setMinimumHorizontalScale (1.0f); // wrap to a second line, never squeeze
     l->setInterceptsMouseClicks (false, false);
     return l;
 }
 
-int cellWidthFor (state::Kind kind)
+int baseCellWidth (state::Kind kind, Widget widget)
 {
+    if (kind == state::Kind::choice && widget != Widget::standard)
+        return metrics::ledColumnCellWidth;
     switch (kind)
     {
         case state::Kind::toggle: return metrics::switchCellWidth;
@@ -31,6 +34,42 @@ int cellWidthFor (state::Kind kind)
     return metrics::knobCellWidth;
 }
 } // namespace
+
+int NocturneEditor::captionLines (const juce::Font& font, const juce::String& caption, int width)
+{
+    // Greedy word wrap, as drawFittedText does when it may not squeeze. A word wider
+    // than the width cannot be wrapped: report it as not fitting at all.
+    int lines = 0;
+    float used = 0.0f;
+    const float space = juce::GlyphArrangement::getStringWidth (font, " ");
+    for (const auto& word : juce::StringArray::fromTokens (caption.toUpperCase(), " ", ""))
+    {
+        const float w = juce::GlyphArrangement::getStringWidth (font, word);
+        if (w > (float) width)
+            return std::numeric_limits<int>::max();
+        if (lines == 0 || used + space + w > (float) width)
+        {
+            ++lines;
+            used = w;
+        }
+        else
+        {
+            used += space + w;
+        }
+    }
+    return lines;
+}
+
+int NocturneEditor::cellWidthFor (state::Kind kind, Widget widget, const juce::String& caption) const
+{
+    // The grid width, widened (in 2 px steps) until the caption fits in two lines
+    // with metrics::captionInset clear on either side, so neighbouring captions never touch.
+    const auto font = lnf.labelFont (type::controlLabelHeight, type::controlLabelTracking);
+    int w = baseCellWidth (kind, widget);
+    while (captionLines (font, caption, w - 2 * metrics::captionInset) > 2)
+        w += 2;
+    return w;
+}
 
 int NocturneEditor::Section::contentWidth() const
 {
@@ -67,18 +106,27 @@ void NocturneEditor::addControl (Section& section, juce::AudioProcessorValueTree
             b->getProperties().set (NocturneLookAndFeel::externalLedProperty, true);
             b->addAndMakeVisible (*cell.led);
             cell.control = std::move (b);
-            cell.width = cellWidthFor (state::Kind::toggle);
+            cell.width = cellWidthFor (state::Kind::toggle, spec.widget, caption);
             break;
         }
         case state::Kind::choice:
         {
-            auto box = std::make_unique<juce::ComboBox>();
-            if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (param))
-                box->addItemList (choice->choices, 1);
-            comboAttachments.push_back (std::make_unique<ComboAttachment> (apvts, paramId, *box));
-            cell.control = std::move (box);
+            if (spec.widget != Widget::standard)
+            {
+                const auto legend = spec.widget == Widget::ledColumnWave ? LedSelector::Legend::lfoWaves
+                                                                         : LedSelector::Legend::text;
+                cell.control = std::make_unique<LedSelector> (*param, apvts.undoManager, legend);
+            }
+            else
+            {
+                auto box = std::make_unique<juce::ComboBox>();
+                if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (param))
+                    box->addItemList (choice->choices, 1);
+                comboAttachments.push_back (std::make_unique<ComboAttachment> (apvts, paramId, *box));
+                cell.control = std::move (box);
+            }
             cell.caption = makeCaption (caption);
-            cell.width = cellWidthFor (state::Kind::choice);
+            cell.width = cellWidthFor (state::Kind::choice, spec.widget, caption);
             break;
         }
         case state::Kind::continuous:
@@ -90,12 +138,11 @@ void NocturneEditor::addControl (Section& section, juce::AudioProcessorValueTree
                 const auto unit = valueUnitFor (paramId);
                 knob->setTextParser ([unit] (const juce::String& t) { return parseValueText (unit, t); });
             }
-            knob->setDescription (juce::String (section.group->getText()) + ": " + caption);
             knob->setHelpText ("Drag up or down (Shift for fine), scroll, or use the arrow keys. "
                                "Double-click resets to the default.");
             cell.control = std::move (knob);
             cell.caption = makeCaption (caption);
-            cell.width = cellWidthFor (state::Kind::continuous);
+            cell.width = cellWidthFor (state::Kind::continuous, spec.widget, caption);
             break;
         }
     }
@@ -103,7 +150,9 @@ void NocturneEditor::addControl (Section& section, juce::AudioProcessorValueTree
     cell.control->setComponentID (paramId);
     if (cell.caption != nullptr)
         cell.caption->setComponentID (juce::String (paramId) + captionIdSuffix);
+    // Accessibility: every control is named after its parameter, and described by where it is.
     cell.control->setTitle (param->getName (64));
+    cell.control->setDescription (section.group->getText() + ": " + caption);
     section.group->addAndMakeVisible (*cell.control);
     if (cell.caption != nullptr)
         section.group->addAndMakeVisible (*cell.caption);
@@ -120,10 +169,13 @@ NocturneEditor::NocturneEditor (juce::AudioProcessor& owner,
     setLookAndFeel (&lnf);
 
     std::set<std::string> placed;
-    const auto makeSection = [this] (const char* title) -> Section&
+    const auto makeSection = [this] (const char* title, Place place = Place::next) -> Section&
     {
         Section section;
         section.group = std::make_unique<juce::GroupComponent> (juce::String(), title);
+        section.place = place;
+        if (place == Place::footer)
+            section.group->getProperties().set (NocturneLookAndFeel::bareSectionProperty, true);
         addAndMakeVisible (*section.group);
         sections.push_back (std::move (section));
         return sections.back();
@@ -131,7 +183,7 @@ NocturneEditor::NocturneEditor (juce::AudioProcessor& owner,
 
     for (const auto& spec : layout)
     {
-        auto& section = makeSection (spec.title);
+        auto& section = makeSection (spec.title, spec.place);
         for (const auto& ctl : spec.controls)
         {
             const bool fresh = placed.insert (ctl.paramId).second;
@@ -146,10 +198,12 @@ NocturneEditor::NocturneEditor (juce::AudioProcessor& owner,
         // As many "More" sections as needed, each no wider than one row, so
         // every control stays inside the (fixed-size) editor.
         Section* more = nullptr;
+        for (const auto* hidden : kHiddenParams) // deliberately not shown (PanelSections.h)
+            placed.insert (hidden);
         for (const auto& spec : state::kParams)
             if (placed.count (spec.id) == 0)
             {
-                const auto w = cellWidthFor (spec.kind);
+                const auto w = cellWidthFor (spec.kind, Widget::standard, spec.name);
                 if (more == nullptr || more->contentWidth() + w > metrics::maxRowWidth)
                     more = &makeSection (unlistedSectionTitle);
                 addControl (*more, apvts, { spec.id, spec.name });
@@ -159,14 +213,21 @@ NocturneEditor::NocturneEditor (juce::AudioProcessor& owner,
     readout = std::make_unique<ParameterReadout> (owner);
     addAndMakeVisible (*readout);
 
-    // Flow the sections into rows no wider than metrics::maxRowWidth.
+    // Flow the sections into rows no wider than metrics::maxRowWidth; a section
+    // marked Place::newRow starts a row. Footer sections go to the footer strip.
     rows.emplace_back();
     int rowWidth = 0;
     for (int i = 0; i < (int) sections.size(); ++i)
     {
-        const auto w = sections[(size_t) i].contentWidth();
+        const auto& section = sections[(size_t) i];
+        if (section.place == Place::footer)
+        {
+            footerSections.push_back (i);
+            continue;
+        }
+        const auto w = section.contentWidth();
         const auto needed = rows.back().empty() ? w : rowWidth + metrics::sectionGap + w;
-        if (! rows.back().empty() && needed > metrics::maxRowWidth)
+        if (! rows.back().empty() && (needed > metrics::maxRowWidth || section.place == Place::newRow))
         {
             rows.emplace_back();
             rowWidth = w;
@@ -179,11 +240,10 @@ NocturneEditor::NocturneEditor (juce::AudioProcessor& owner,
     }
 
     sectionHeight = metrics::sectionTitleBand + metrics::cellHeight + metrics::sectionPadding;
-    const auto rowsHeight = (int) rows.size() * sectionHeight + ((int) rows.size() - 1) * metrics::sectionGap;
+    const auto rowsHeight = (int) rows.size() * sectionHeight + ((int) rows.size() - 1) * metrics::rowGap;
     setOpaque (true); // the panel background covers every pixel
     setResizable (false, false);
-    setSize (metrics::maxRowWidth + 2 * metrics::panelMargin,
-             metrics::panelMargin + rowsHeight + metrics::footerHeight);
+    setSize (metrics::editorWidth, metrics::panelMargin + rowsHeight + metrics::footerHeight);
 }
 
 NocturneEditor::~NocturneEditor()
@@ -197,6 +257,34 @@ void NocturneEditor::paint (juce::Graphics& g)
 {
     // Frame, face, footer rule and logotype: rendered once per size and scale, then blitted.
     panel.draw (g, getLocalBounds());
+}
+
+void NocturneEditor::layoutCells (Section& s, int extra, int top)
+{
+    int cx = metrics::sectionPadding + extra / 2;
+    for (auto& cell : s.cells)
+    {
+        const juce::Rectangle<int> area (cx, top, cell.width, metrics::cellHeight);
+        const auto controlBand = area.withTrimmedBottom (metrics::labelHeight);
+        if (dynamic_cast<GoldKnob*> (cell.control.get()) != nullptr)
+            cell.control->setBounds (controlBand.withSizeKeepingCentre (metrics::knobDiameter + 12,
+                                                                        metrics::knobDiameter + 12));
+        else if (dynamic_cast<juce::ComboBox*> (cell.control.get()) != nullptr)
+            cell.control->setBounds (controlBand.withSizeKeepingCentre (cell.width - 10, 22));
+        else if (dynamic_cast<LedSelector*> (cell.control.get()) != nullptr)
+            cell.control->setBounds (controlBand.reduced (4, 0));
+        else
+            cell.control->setBounds (area);
+
+        if (cell.led != nullptr)
+            cell.led->setBounds (NocturneLookAndFeel::switchLedArea (cell.control->getLocalBounds().toFloat())
+                                     .withSizeKeepingCentre (22.0f, 22.0f)
+                                     .toNearestInt());
+
+        if (cell.caption != nullptr)
+            cell.caption->setBounds (area.withTop (controlBand.getBottom()));
+        cx += cell.width;
+    }
 }
 
 void NocturneEditor::resized()
@@ -217,40 +305,28 @@ void NocturneEditor::resized()
             const auto extra = spare / (int) row.size() + ((int) k < spare % (int) row.size() ? 1 : 0);
             const auto w = s.contentWidth() + extra;
             s.group->setBounds (x, y, w, sectionHeight);
-
-            int cx = metrics::sectionPadding + extra / 2;
-            for (auto& cell : s.cells)
-            {
-                const juce::Rectangle<int> area (cx, metrics::sectionTitleBand, cell.width, metrics::cellHeight);
-                const auto controlBand = area.withTrimmedBottom (metrics::labelHeight);
-                if (dynamic_cast<GoldKnob*> (cell.control.get()) != nullptr)
-                    cell.control->setBounds (controlBand.withSizeKeepingCentre (metrics::knobDiameter + 12,
-                                                                                metrics::knobDiameter + 12));
-                else if (dynamic_cast<juce::ComboBox*> (cell.control.get()) != nullptr)
-                    cell.control->setBounds (controlBand.withSizeKeepingCentre (cell.width - 10, 22));
-                else
-                    cell.control->setBounds (area);
-
-                if (cell.led != nullptr)
-                    cell.led->setBounds (NocturneLookAndFeel::switchLedArea (cell.control->getLocalBounds().toFloat())
-                                             .withSizeKeepingCentre (22.0f, 22.0f)
-                                             .toNearestInt());
-
-                if (cell.caption != nullptr)
-                    cell.caption->setBounds (area.withTop (controlBand.getBottom()));
-                cx += cell.width;
-            }
+            layoutCells (s, extra, metrics::sectionTitleBand);
             x += w + metrics::sectionGap;
         }
-        y += sectionHeight + metrics::sectionGap;
+        y += sectionHeight + metrics::rowGap;
     }
 
-    // Footer: the 7-segment read-out at the left, centred between the gold rule and
-    // the bottom rail of the walnut frame; the logotype at the right (PanelRenderer).
-    const auto footerTop = getHeight() - metrics::footerHeight;
-    const auto bandTop = footerTop + metrics::footerDividerInset;
-    const auto bandHeight = metrics::footerHeight - metrics::footerDividerInset - metrics::frameThickness;
-    readout->setBounds (metrics::panelMargin, bandTop + (bandHeight - metrics::displayHeight) / 2,
+    // Footer strip under the gold rule (PanelRenderer draws the rule and the
+    // logotype): the footer groups from the left, each a small title over its
+    // controls, then the 7-segment read-out level with their control band.
+    const auto groupTop = getHeight() - metrics::footerHeight + metrics::footerDividerInset + metrics::footerGroupInset;
+    int x = metrics::panelMargin;
+    for (auto i : footerSections)
+    {
+        auto& s = sections[(size_t) i];
+        const auto w = s.contentWidth();
+        s.group->setBounds (x, groupTop, w, metrics::footerTitleBand + metrics::cellHeight);
+        layoutCells (s, 0, metrics::footerTitleBand);
+        x += w + metrics::footerGroupGap;
+    }
+    const auto controlBandTop = groupTop + metrics::footerTitleBand;
+    const auto controlBandHeight = metrics::cellHeight - metrics::labelHeight;
+    readout->setBounds (x, controlBandTop + (controlBandHeight - metrics::displayHeight) / 2,
                         ParameterReadout::numDigits * metrics::displayDigitWidth + 28 + metrics::displayNameWidth,
                         metrics::displayHeight);
 }

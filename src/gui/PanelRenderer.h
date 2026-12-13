@@ -72,6 +72,10 @@ public:
     /** A new software image of the background at `scale` (uncached). */
     static juce::Image renderImage (int width, int height, float scale, const Options&);
 
+    /** Where the logotype is drawn (logical pixels): right-aligned in the footer's
+        control band, just wide enough for the text. */
+    static juce::Rectangle<int> logoArea (int width, int height, const Options&);
+
     /** The panel face: `bounds` inside the walnut frame. */
     static juce::Rectangle<int> faceArea (juce::Rectangle<int> bounds) noexcept
     {

@@ -244,8 +244,20 @@ void NocturneLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButto
 void NocturneLookAndFeel::drawGroupComponentOutline (juce::Graphics& g, int width, int height, const juce::String& text,
                                                      const juce::Justification&, juce::GroupComponent& group)
 {
+    if ((bool) group.getProperties().getWithDefault (bareSectionProperty, false))
+    {
+        // A footer group (#54): no plate and no outline, only a small title above
+        // its controls, like the concept's BANK / PROGRAM / SELECT headings.
+        g.setColour (group.findColour (juce::GroupComponent::textColourId));
+        g.setFont (labelFont (type::footerTitleHeight, type::sectionTitleTracking));
+        g.drawText (text.toUpperCase(), juce::Rectangle<int> (metrics::sectionPadding, 0, width - 2 * metrics::sectionPadding,
+                                                              metrics::footerTitleBand),
+                    juce::Justification::centredLeft, true);
+        return;
+    }
+
     const auto box = juce::Rectangle<float> (0.0f, 0.0f, (float) width, (float) height).reduced (0.5f);
-    // A slightly raised plate: lighter at the top, translucent so the face's gloss
+    // A raised plate: lighter at the top, translucent so the face's gloss
     // shows through (#51), with a faint lit top edge inside the outline.
     g.setGradientFill (juce::ColourGradient (palette::panelBlack.brighter (metrics::sectionPlateLift)
                                                  .withAlpha (metrics::sectionFillAlpha),
@@ -254,7 +266,7 @@ void NocturneLookAndFeel::drawGroupComponentOutline (juce::Graphics& g, int widt
     g.fillRoundedRectangle (box, metrics::sectionCornerRadius);
     g.setColour (juce::Colours::white.withAlpha (metrics::sectionPlateEdgeAlpha));
     g.fillRect (box.reduced (metrics::sectionCornerRadius, 0.0f).withY (box.getY() + 1.0f).withHeight (1.0f));
-    g.setColour (group.findColour (juce::GroupComponent::outlineColourId).withAlpha (0.75f));
+    g.setColour (group.findColour (juce::GroupComponent::outlineColourId).withAlpha (metrics::sectionOutlineAlpha));
     g.drawRoundedRectangle (box, metrics::sectionCornerRadius, metrics::lineThickness);
 
     g.setColour (group.findColour (juce::GroupComponent::textColourId));

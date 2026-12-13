@@ -76,6 +76,9 @@ public:
     /** A ToggleButton with this property set to true has an Led component of its
         own (bound to the parameter), so drawToggleButton leaves the LED out. */
     static constexpr const char* externalLedProperty = "nocturneExternalLed";
+    /** A GroupComponent with this property set to true is a footer group (#54):
+        drawGroupComponentOutline draws only its title, small, with no plate. */
+    static constexpr const char* bareSectionProperty = "nocturneBareSection";
 
 private:
     juce::Typeface::Ptr labelTypeface, scriptTypeface;
