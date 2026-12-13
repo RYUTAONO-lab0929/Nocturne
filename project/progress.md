@@ -321,3 +321,22 @@ Resume: open the repo in Claude Code and run
 - Not done: listening and DAW check of the stereo image; CPU cost of the chunked panned path not measured.
 - Orca: both workers still blocked by macOS privacy (waiting on the owner).
 - Next: #150, #145, then #34 key modes and #32 unison.
+
+## Iteration 39 — 2026-12-13
+- Status PR #158 merged (iteration 38).
+- Picked #32 (NOC-VOICE-002, P1, M4). The key modes (#34) apply only in unison (FEATURE_PARITY), so unison comes first.
+- PR #159 merged (#32 part 1; the issue stays open for chord memory).
+  - Unison plays one note on 1–6 voices, each with its own Slop drift.
+  - A 16-key held stack gives last-note priority, with retrigger.
+  - The sustain pedal holds the stack; changing the setting releases the notes sounding.
+  - Pan Spread in unison: voice v on side v % 2.
+  - `unison_on` and `unison_mode` appended (82 parameters). Chord plays as 6 voices for now.
+  - Priority, retrigger and the mode indices are INFERRED (U-UNI-1).
+- Review:
+  - Round 1, APPROVE with should-fixes: a 2-voice stack could sit on one side with Pan Spread, and the off→on switch was untested. Both fixed.
+  - Round 2, APPROVE with nits: the weak 1-voice pan check was fixed in 6ff9864.
+  - Mutants: 12 tried, all killed.
+- CI on 6ff9864: both checks SUCCESS, verified via the statusCheckRollup JSON before merge.
+- Not done: listening and DAW check of unison; chord memory.
+- Orca: both workers still blocked by macOS privacy (waiting on the owner).
+- Next: #34 key modes and steal fade, then #150 and #145.
