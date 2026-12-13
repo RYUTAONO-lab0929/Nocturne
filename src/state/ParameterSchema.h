@@ -93,6 +93,15 @@ inline constexpr const char* hpfKeyTrack = "hpf_key_track";
 inline constexpr const char* hpfVelocity = "hpf_velocity";
 // NOC-DSP-DIST-001 (#26): the distortion amount (OM p.48), appended
 inline constexpr const char* distortion = "distortion";
+// NOC-MOD-EXP-001 (#29): pitch wheel range and aftertouch (OM p.59-61), appended
+inline constexpr const char* pbendRange = "pbend_range";
+inline constexpr const char* atAmount = "at_amount";
+inline constexpr const char* atFreq1 = "at_dest_freq1";
+inline constexpr const char* atFreq2 = "at_dest_freq2";
+inline constexpr const char* atLpf = "at_dest_lpf";
+inline constexpr const char* atHpf = "at_dest_hpf";
+inline constexpr const char* atAmp = "at_dest_amp";
+inline constexpr const char* atLfoAmt = "at_dest_lfo_amt";
 } // namespace pid
 
 namespace state
@@ -208,6 +217,14 @@ inline constexpr ParamSpec kParams[] = {
     { pid::hpfKeyTrack, "HPF Key Amount", 0, 2, Kind::choice, detail::kKeyAmount, NOCTURNE_FIELD (hpfKeyAmount) },
     { pid::hpfVelocity, "HPF Velocity", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (hpfVelocity) },
     { pid::distortion, "Distortion", 0, 127, Kind::continuous, nullptr, NOCTURNE_FIELD (distortion) },
+    { pid::pbendRange, "Pitch Wheel Range", 0, 12, Kind::stepped, nullptr, NOCTURNE_FIELD (pbendRange) },
+    { pid::atAmount, "Aftertouch Amount", 0, 254, Kind::continuous, nullptr, NOCTURNE_FIELD (atAmount) },
+    { pid::atFreq1, "Aftertouch Freq 1", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (atFreq1) },
+    { pid::atFreq2, "Aftertouch Freq 2", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (atFreq2) },
+    { pid::atLpf, "Aftertouch LPF", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (atLpf) },
+    { pid::atHpf, "Aftertouch HPF", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (atHpf) },
+    { pid::atAmp, "Aftertouch Amp", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (atAmp) },
+    { pid::atLfoAmt, "Aftertouch LFO Amt", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (atLfoAmt) },
 };
 #undef NOCTURNE_FIELD
 

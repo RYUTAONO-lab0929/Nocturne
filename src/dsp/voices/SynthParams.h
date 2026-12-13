@@ -46,6 +46,15 @@ struct SynthParams
         double syncPeriodPpq = 1.0; // cycle length in quarter notes when synced
         bool toFreq1 = false, toFreq2 = false, toPw12 = false, toAmp = false, toLpf = false, toHpf = false;
     } lfo;
+    // Aftertouch (channel pressure), NOC-MOD-EXP-001 (OM p.59-61): one bipolar
+    // amount to any of six destinations. Pressure itself is not a parameter
+    // (SynthEngine::setPressure).
+    struct Aftertouch
+    {
+        float amount = 0.0f; // -1..1
+        bool toFreq1 = false, toFreq2 = false, toLpf = false, toHpf = false, toAmp = false, toLfoAmt = false;
+        bool anyVoiceDest() const noexcept { return toFreq1 || toFreq2 || toLpf || toHpf || toAmp; }
+    } aftertouch;
     float slop = 0.0f;       // 0..1, Slop knob (OM p.20); 0 = perfectly stable
     bool vintage = false;    // Vintage mode (ADD p.5): global, Slop sets the voice spread
     float subLevel = 0.0f;   // sub-oscillator (triangle, 1 octave below osc1), 0..1

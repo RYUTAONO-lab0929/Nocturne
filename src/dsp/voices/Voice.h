@@ -21,7 +21,8 @@ namespace nocturne::dsp
 struct LfoBlock
 {
     const float* value = nullptr;   // shape value x depth (bipolar -1..1 or unipolar 0..1)
-    const float* ampGain = nullptr; // 1 - depth * (1 - unipolar value), in 0..1
+    const float* ampGain = nullptr; // LFO gain on the VCA, in 0..1
+    const float* pressure = nullptr; // aftertouch amount x smoothed pressure, -1..1 (NOC-MOD-EXP-001)
 };
 
 class Voice
@@ -49,6 +50,13 @@ public:
     static constexpr double kLfoFreqOctaves = 1.0;   // Freq 1 / Freq 2: +-1 octave
     static constexpr float kLfoPwUnits = 0.45f;      // PW 1+2: +-0.45 duty cycle
     static constexpr double kLfoFilterOctaves = 4.0; // LPF / HPF cutoff: +-4 octaves
+
+    // Aftertouch full-scale ranges (INFERRED, U-AT-1; calibrate in M10): as the LFO's.
+    static constexpr double kAtFreqOctaves = 1.0;   // Freq 1 / Freq 2: +-1 octave
+    static constexpr double kAtFilterOctaves = 4.0; // LPF / HPF cutoff: +-4 octaves
+    // Amp: amount x pressure adds to Amp Env Amount, clamped to 0..1, so at a
+    // full Env Amount positive pressure has no effect (DOCUMENTED, OM p.61;
+    // the additive law is INFERRED).
 
     /** Series order of the two filters (NOC-DSP-HPF-002, U-FLT-5). The
         hardware order is UNVERIFIED; the default is hypothesis H1, HPF -> LPF
@@ -235,6 +243,13 @@ public:
             double f1 = slop > 0.0f ? f1Base * std::exp2 (c1 / 1200.0) : f1Base;
             double f2 = slop > 0.0f ? f2Base * std::exp2 (c2 / 1200.0) : f2Base;
             float pw1L = pw1, pw2L = pw2;
+            const float atV = lfo.pressure != nullptr ? lfo.pressure[i] : 0.0f;
+            const auto& at = p.aftertouch;
+            if (lfo.pressure != nullptr)
+            {
+                if (at.toFreq1) f1 *= std::exp2 (kAtFreqOctaves * atV);
+                if (at.toFreq2) f2 *= std::exp2 (kAtFreqOctaves * atV);
+            }
             if (lfo.value != nullptr)
             {
                 if (lr.toFreq1) f1 *= std::exp2 (kLfoFreqOctaves * lfoV);
@@ -301,14 +316,17 @@ public:
 
             const double cutOct = keyOct + envAmt * lpfVel * kEnvOctaves * fe + lpfPm
                                   + (vSlop > 0.0f ? vintageSpread.cutoffOctaves (vSlop) : 0.0)
-                                  + (lfo.value != nullptr && lr.toLpf ? kLfoFilterOctaves * lfoV : 0.0);
+                                  + (lfo.value != nullptr && lr.toLpf ? kLfoFilterOctaves * lfoV : 0.0)
+                                  + (lfo.pressure != nullptr && at.toLpf ? kAtFilterOctaves * atV : 0.0);
             const double lpLog2 = static_cast<double> (cutLog2) + cutOct;
-            const double hpfLfo = lfo.value != nullptr && lr.toHpf ? kLfoFilterOctaves * lfoV : 0.0;
+            const double hpfLfo = (lfo.value != nullptr && lr.toHpf ? kLfoFilterOctaves * lfoV : 0.0)
+                                  + (lfo.pressure != nullptr && at.toHpf ? kAtFilterOctaves * atV : 0.0);
             // The HPF follows the same filter envelope with its own bipolar amount
             // (OM p.23-24); range and curve as the LPF's (INFERRED).
             const double hpLog2Mod = static_cast<double> (hpLog2) + hpKeyOct + hpEnvAmt * hpfVel * kEnvOctaves * fe
                                      + hpfPm + hpfLfo;
-            float gain = ae * ampAmt * ampVel; // VCA: amp env x Amp Env Amount x velocity (if on)
+            const float ampAmtAt = lfo.pressure != nullptr && at.toAmp ? clamp (ampAmt + atV, 0.0f, 1.0f) : ampAmt;
+            float gain = ae * ampAmtAt * ampVel; // VCA: amp env x Amp Env Amount (+ aftertouch) x velocity (if on)
             if (lfo.ampGain != nullptr && lr.toAmp)
                 gain *= lfo.ampGain[i];
             if (vSlop > 0.0f)

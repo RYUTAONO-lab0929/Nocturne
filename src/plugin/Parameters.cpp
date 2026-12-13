@@ -82,7 +82,10 @@ ParameterSnapshot::ParameterSnapshot (juce::AudioProcessorValueTreeState& s)
       ampAmt (raw (s, pid::aenvAmount)), ampVel (raw (s, pid::aenvVelocity)), lpfVel (raw (s, pid::lpfVelocity)),
       oscQuality (raw (s, pid::oscQuality)),
       hpfEnvAmt (raw (s, pid::hpfEnvAmt)), hpfKey (raw (s, pid::hpfKeyTrack)), hpfVel (raw (s, pid::hpfVelocity)),
-      dist (raw (s, pid::distortion))
+      dist (raw (s, pid::distortion)),
+      pbRange (raw (s, pid::pbendRange)), atAmt (raw (s, pid::atAmount)), atF1 (raw (s, pid::atFreq1)),
+      atF2 (raw (s, pid::atFreq2)), atLp (raw (s, pid::atLpf)), atHp (raw (s, pid::atHpf)), atAmpD (raw (s, pid::atAmp)),
+      atLfo (raw (s, pid::atLfoAmt))
 {
 }
 
@@ -135,6 +138,13 @@ dsp::SynthParams ParameterSnapshot::read (float pitchBendSemis) const noexcept
     h.hpfEnvAmount = hpfEnvAmt->load();
     h.hpfKeyAmount = hpfKey->load();
     h.hpfVelocity = on (hpfVel);
+    h.atAmount = atAmt->load();
+    h.atFreq1 = on (atF1);
+    h.atFreq2 = on (atF2);
+    h.atLpf = on (atLp);
+    h.atHpf = on (atHp);
+    h.atAmp = on (atAmpD);
+    h.atLfoAmt = on (atLfo);
     return hw::toSynthParams (h, pitchBendSemis);
 }
 
@@ -146,6 +156,11 @@ void ParameterSnapshot::applyEffects (dsp::fx::EffectsChain& chain) const noexce
     chain.setSlot (0, slot (fxA));
     chain.setSlot (1, slot (fxB));
     chain.setEnabled (fxOn->load() >= 0.5f);
+}
+
+float ParameterSnapshot::pitchBendRange() const noexcept
+{
+    return hw::pitchBendRange (pbRange->load());
 }
 
 float ParameterSnapshot::distortionAmount() const noexcept

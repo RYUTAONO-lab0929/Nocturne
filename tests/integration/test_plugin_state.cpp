@@ -3,6 +3,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
+
 #include "plugin/PluginProcessor.h"
 #include "state/StateFormat.h"
 
@@ -238,4 +240,109 @@ TEST_CASE ("Plug-in passes Oscillator Quality to the engine (default Normal)", "
         param->setValueNotifyingHost (param->convertTo0to1 ((float) q));
         CHECK (snap.read (0.0f).oscQuality == q);
     }
+}
+
+TEST_CASE ("Plug-in passes aftertouch amount and destinations to the engine (default off)", "[plugin][state][aftertouch]")
+{
+    // NOC-MOD-EXP-001: at_amount / at_dest_* -> ParameterSnapshot -> SynthParams::aftertouch.
+    JuceSession session;
+    NocturneProcessor p;
+    ParameterSnapshot snap (p.getState());
+    auto set = [&] (const char* id, float v) {
+        auto* param = p.getState().getParameter (id);
+        REQUIRE (param != nullptr);
+        param->setValueNotifyingHost (param->convertTo0to1 (v));
+    };
+    const auto defaults = snap.read (0.0f).aftertouch;
+    CHECK (defaults.amount == 0.0f);
+    CHECK_FALSE (defaults.anyVoiceDest());
+    CHECK_FALSE (defaults.toLfoAmt);
+    CHECK (snap.pitchBendRange() == 2.0f);
+    set (pid::atAmount, 0.0f);
+    set (pid::atFreq2, 1.0f);
+    set (pid::atHpf, 1.0f);
+    set (pid::atLfoAmt, 1.0f);
+    set (pid::pbendRange, 12.0f);
+    const auto changed = snap.read (0.0f).aftertouch;
+    CHECK (changed.amount == Catch::Approx (-1.0f));
+    CHECK_FALSE (changed.toFreq1);
+    CHECK (changed.toFreq2);
+    CHECK_FALSE (changed.toLpf);
+    CHECK (changed.toHpf);
+    CHECK_FALSE (changed.toAmp);
+    CHECK (changed.toLfoAmt);
+    CHECK (snap.pitchBendRange() == 12.0f);
+}
+
+TEST_CASE ("Plug-in scales the pitch wheel by Pitch Wheel Range and routes channel pressure", "[plugin][state][aftertouch]")
+{
+    JuceSession session;
+    NocturneProcessor p;
+    p.prepareToPlay (48000.0, 256);
+    juce::AudioBuffer<float> buf (2, 256);
+    auto block = [&] (juce::MidiBuffer midi) {
+        buf.clear();
+        p.processBlock (buf, midi);
+    };
+    auto set = [&] (const char* id, float v) {
+        auto* param = p.getState().getParameter (id);
+        REQUIRE (param != nullptr);
+        param->setValueNotifyingHost (param->convertTo0to1 (v));
+    };
+    const float fullUp = 8191.0f / 8192.0f;
+
+    // Wheel fully down at the default range (2 semitones).
+    juce::MidiBuffer down;
+    down.addEvent (juce::MidiMessage::pitchWheel (1, 0), 0);
+    block (down);
+    CHECK (p.getEngine().getParams().pitchBendSemis == Catch::Approx (-2.0f));
+
+    // Wheel fully up at range 7.
+    set (pid::pbendRange, 7.0f);
+    juce::MidiBuffer up;
+    up.addEvent (juce::MidiMessage::pitchWheel (1, 16383), 0);
+    block (up);
+    CHECK (p.getEngine().getParams().pitchBendSemis == Catch::Approx (7.0f * fullUp));
+
+    // The range changes with the wheel held still: the next block follows it.
+    set (pid::pbendRange, 12.0f);
+    block ({});
+    CHECK (p.getEngine().getParams().pitchBendSemis == Catch::Approx (12.0f * fullUp));
+    set (pid::pbendRange, 0.0f);
+    block ({});
+    CHECK (p.getEngine().getParams().pitchBendSemis == 0.0f);
+
+    // Channel pressure reaches the engine: Amp destination at full amount with
+    // Amp Env Amount at half doubles the voice level (0.5 -> 1) after the glide.
+    juce::MidiBuffer centre;
+    centre.addEvent (juce::MidiMessage::pitchWheel (1, 8192), 0);
+    block (centre);
+    set (pid::atAmount, 254.0f);
+    set (pid::atAmp, 1.0f);
+    set (pid::aenvAmount, 63.5f);
+    set (pid::distortion, 0.0f);
+    set (pid::fxOn, 0.0f);
+    set (pid::masterVolume, 0.5f); // stays under the output stage's knee at the doubled level
+    auto level = [&] (int pressure) {
+        juce::MidiBuffer m;
+        m.addEvent (juce::MidiMessage::channelPressureChange (1, pressure), 0);
+        block (m);
+        for (int i = 0; i < 100; ++i)
+            block ({});
+        double s = 0.0;
+        for (int b = 0; b < 20; ++b)
+        {
+            block ({});
+            for (int i = 0; i < 256; ++i)
+                s += (double) buf.getSample (0, i) * buf.getSample (0, i);
+        }
+        return std::sqrt (s / (20.0 * 256.0));
+    };
+    juce::MidiBuffer note;
+    note.addEvent (juce::MidiMessage::noteOn (1, 57, (juce::uint8) 127), 0);
+    block (note);
+    const double none = level (0), full = level (127);
+    INFO ("level none=" << none << " full=" << full);
+    REQUIRE (none > 1.0e-3);
+    CHECK (full / none == Catch::Approx (2.0).epsilon (0.02));
 }

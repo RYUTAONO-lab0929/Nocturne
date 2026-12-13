@@ -58,6 +58,7 @@ Unknown: scale of each destination at full amount (semitones / cutoff semitones 
 - Destinations (each on/off): **Freq 1, Freq 2, LFO Amount, Amp, LP Filter, HP Filter**. DOCUMENTED [OM p.60-61]; NRPN 110-115 [OM p.79-80].
 - Amp destination with Amp Env Amount at full has no effect (VCA already max). DOCUMENTED [OM p.61].
 - Response curves: 4 [OM p.16] → 8 in OS 1.6.7 [ADD p.5].
+- Implementation (NOC-MOD-EXP-001, baseline): effect = amount × pressure, smoothed 5 ms as a product (so moving either the pressure or the amount glides), sent to the voices per sample beside the LFO; with pressure held, switching on the first voice destination glides in, and other destination switches take effect at once, as the LFO's do. Freq 1/2 ±1 octave and LPF/HPF ±4 octaves at full scale, as the LFO (INFERRED, U-AT-1). Amp adds amount × pressure to Amp Env Amount, clamped 0..1, which matches the documented "no effect at full Env Amount" (law INFERRED). LFO Amt adds amount × pressure to the LFO depth, clamped −1..1; a negative depth plays the inverted wave (on the Amp: gain 1 + d·u). No pressure, a centre amount or no destination leaves the output bit-identical. Curves: linear only (pressure = value/127) until the global curve setting exists.
 - Poly key pressure is listed as received [OM p.73]; whether it drives anything outside MPE: UNVERIFIED.
 
 ## 4. Velocity
@@ -115,6 +116,6 @@ All ✔ cells DOCUMENTED per sections above; depth scalings UNVERIFIED.
 ## Nocturne implementation notes (NOC-MOD-LFO-001, baseline)
 - One global LFO in the engine, evaluated per sample and passed to voices in 64-sample chunks. Key reset when no other note is held; notes sustained by the pedal count as held (INFERRED). Free-running between notes. On reset, random draws a fresh value (INFERRED).
 - Shapes in manual order; triangle starts at 0 rising; random holds one value per cycle (seeded, reproducible).
-- Depth = clamp(initial amount + mod wheel, 0, 1), smoothed 5 ms (law INFERRED). With depth exactly 0 for a whole block the engine renders voices in one call, as without an LFO (bit-identical); otherwise in 64-sample chunks. No destination selected also leaves the output bit-identical.
+- Depth = clamp(initial amount + mod wheel, 0, 1), smoothed 5 ms (law INFERRED); with LFO Amt as an aftertouch destination, + amount × pressure, clamped −1..1 (§3). With depth exactly 0 for a whole block the engine renders voices in one call, as without an LFO (bit-identical); otherwise in 64-sample chunks. No destination selected also leaves the output bit-identical.
 - INFERRED full-depth ranges: Freq 1/2 ±1 octave, PW 1+2 ±0.45, LPF/HPF ±4 octaves; Amp gain = 1 − depth·(1 − u), u = LFO mapped to 0..1 (bipolar shapes rescaled), so the VCA never exceeds unity or inverts.
-- Rate 0.05–500 Hz (INFERRED). Not yet: clock sync (NOC-CLOCK-001), random-at-max-rate white noise, aftertouch depth (NOC-MOD-EXP-001). LFO waveforms are not band-limited at audio rates.
+- Rate 0.05–500 Hz (INFERRED). Not yet: clock sync (NOC-CLOCK-001), random-at-max-rate white noise. LFO waveforms are not band-limited at audio rates.
