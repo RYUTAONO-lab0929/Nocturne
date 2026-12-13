@@ -9,19 +9,7 @@ trap 'chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
 fails=0; checks=0
 ok() { checks=$((checks + 1)); if eval "$1"; then :; else fails=$((fails + 1)); printf 'FAIL: %s  [%s]\n' "$2" "$1"; fi; }
 
-make_bundle() { # dir arch marker
-  mkdir -p "$1/Contents/MacOS" "$1/Contents/Resources"
-  printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Nocturne</string><key>CFBundleIdentifier</key><string>org.nocturne.test</string><key>CFBundlePackageType</key><string>BNDL</string></dict></plist>\n' > "$1/Contents/Info.plist"
-  printf 'int main(void){return 0;}\n' > "$WORK/stub.c"
-  cc -arch "$2" -o "$1/Contents/MacOS/Nocturne" "$WORK/stub.c" || exit 2
-  printf '%s\n' "$3" > "$1/Contents/Resources/marker.txt"
-  codesign --force --sign - "$1" >/dev/null 2>&1 || exit 2
-}
-make_artefacts() { # dir arch marker
-  make_bundle "$1/VST3/Nocturne.vst3" "$2" "$3"
-  make_bundle "$1/AU/Nocturne.component" "$2" "$3"
-  make_bundle "$1/Standalone/Nocturne.app" "$2" "$3"
-}
+source "$ROOT/tests/scripts/fake_bundles.sh"   # make_bundle, make_artefacts
 
 if [ $# -ge 1 ]; then V1="$1"; REAL=1; else V1="$WORK/v1"; make_artefacts "$V1" arm64 v1; REAL=0; fi
 V2="$WORK/v2"; make_artefacts "$V2" arm64 v2
