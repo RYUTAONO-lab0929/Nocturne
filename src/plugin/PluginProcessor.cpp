@@ -100,7 +100,8 @@ void NocturneProcessor::applyMpeSettings (EngineSink& sink) noexcept
         // channel): end them all, wherever they are held (INFERRED).
         seq.allNotesOff (sink);
         arp.clearKeys (sink);
-        mpeZone.reset(); // MPE on starts with channels 2-7 (ADD p.2)
+        // The zone is kept: a Configuration Message sent before MPE was
+        // switched on still counts (INFERRED).
     }
     mpeActive = c;
     engine.setMpe (dsp::SynthEngine::MpeSettings { c.on, (float) c.noteBendRange,
@@ -140,6 +141,15 @@ bool NocturneProcessor::handleMpeMember (const juce::MidiMessage& m, int ch) noe
 
 void NocturneProcessor::handleMidi (const juce::MidiMessage& m, int sampleOffset, EngineSink& sink) noexcept
 {
+    // MPE Configuration Message (RPN 6) on channel 1: taken whether MPE is on
+    // or off, and kept (INFERRED). While MPE is on, a changed zone ends the
+    // notes: notes on channels that left it could never be released.
+    if (m.isController() && mpeZone.controller (m.getChannel(), m.getControllerNumber(), m.getControllerValue())
+        && mpeActive.on)
+    {
+        engine.allNotesOff();
+        engine.resetAllChannels();
+    }
     // MPE (NOC-MIDI-002): member channels play per-note; the master channel
     // takes the path below (keys, wheels, pedal, CC / NRPN, all global);
     // other channels are ignored apart from All Notes / Sound Off (INFERRED).
@@ -155,13 +165,6 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m, int sampleOffset
         {
             if (! (m.isAllNotesOff() || m.isAllSoundOff()))
                 return;
-        }
-        else if (m.isController() && mpeZone.controller (ch, m.getControllerNumber(), m.getControllerValue()))
-        {
-            // MPE Configuration Message: the member channels changed. Notes on
-            // channels that left the zone could never be released: end them.
-            engine.allNotesOff();
-            engine.resetAllChannels();
         }
     }
     // Keys and the sustain pedal go through the arpeggiator (NOC-SEQ-001): with

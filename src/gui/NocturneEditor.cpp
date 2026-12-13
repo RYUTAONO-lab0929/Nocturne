@@ -85,6 +85,14 @@ bool NocturneEditor::keyPressed (const juce::KeyPress& key)
     // every other key goes on to the host.
     const auto mods = key.getModifiers();
     const auto code = key.getKeyCode();
+    // Shift+F10, the usual context-menu key: opens the background menu (MPE,
+    // window size, ...) without a mouse; the arrow keys and Return move
+    // through it.
+    if (code == juce::KeyPress::F10Key && mods.isShiftDown() && ! mods.isCommandDown() && ! mods.isAltDown())
+    {
+        showMenu (createBackgroundMenu(), panel, [this] (int r) { handleBackgroundMenu (r); });
+        return true;
+    }
     if ((code == 'Z' || code == 'z') && mods.isCommandDown() && ! mods.isAltDown())
     {
         if (processor.getParameterUndo().gestureOpen())
@@ -144,7 +152,10 @@ juce::PopupMenu NocturneEditor::createBackgroundMenu() const
     // MPE (#58): the hardware's MIDI Channel = mpe and Globals page 3 (ADD p.2-4).
     const auto mpe = processor.getMpeConfig();
     juce::PopupMenu mpeMenu;
-    mpeMenu.addItem (mpeOnItem, "MPE On (lower zone, channels 2-7)", true, mpe.on);
+    // The zone the audio thread uses now: channels 2-16 unless a sender's MPE
+    // Configuration Message narrowed it (src/midi/Mpe.h).
+    mpeMenu.addItem (mpeOnItem, "MPE On (master channel 1, note channels 2-" + juce::String (1 + processor.getMpeZoneMembers()) + ")",
+                     true, mpe.on);
     mpeMenu.addSeparator();
     auto ranges = [] (int first, int current) {
         juce::PopupMenu m;

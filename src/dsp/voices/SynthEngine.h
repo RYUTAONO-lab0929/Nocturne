@@ -364,6 +364,12 @@ public:
                 }
     }
 
+    /** MPE per-channel controllers (INFERRED, after the MPE spec and JUCE's
+        MPE classes): a member channel's bend and CC 74 are sticky, they stay
+        after its note ends and apply to the channel's next note until a new
+        value arrives. All Notes Off clears the per-channel pressure (no key
+        is held, so no finger presses one) and keeps bend and CC 74; All
+        Sound Off clears all three, as prepare() does (#173). */
     void allNotesOff() noexcept
     {
         heldCount = 0;
@@ -372,6 +378,7 @@ public:
         for (auto& v : voices)
             if (v.isGateOn())
                 v.release();
+        chPressure.fill (0.0f);
     }
 
     void allSoundOff() noexcept
@@ -386,6 +393,7 @@ public:
         // snap to their new targets: nothing sounds to jump, and the next note
         // starts exactly as without pressure. The mod wheel stays.
         clearPressure();
+        resetAllChannels(); // and the per-channel (MPE) bend, CC 74 and pressure
         lfoDepth.snap (lfoDepthTarget());
         atEffect.snap (atEffectTarget());
     }

@@ -135,7 +135,7 @@ check asked for in #65. No row claims a result from Live.
 | Mono and stereo output | — | PARTIAL | `tests/integration/test_plugin_output.cpp` "Plug-in Stereo/Mono: Mono centres the voices whatever Pan Spread is"; `tests/integration/test_plugin_fx.cpp` "Mono: a host block longer than prepared is processed in every chunk" | M20 |
 | Reverb tail after stop and in renders (8 s reported) | — | PARTIAL | `tests/integration/test_plugin_fx.cpp` "Hall, room, plate and spring reverbs in slot B: audible when On, bit-exact dry when Off, tail reported" | M21 |
 | No hanging notes on stop (All Notes Off) | — | PARTIAL | `tests/unit/test_unison.cpp` "All Notes Off and All Sound Off clear the unison key stack"; `tests/unit/test_dsp_core.cpp` "All Sound Off silences immediately"; `CMakeLists.txt` "stress.soak_detects_" (stuck-voice check after All Notes Off) | M22 |
-| MPE from a clip or controller: lower zone 2-7, per-note bend, CC 74, pressure (#58) | — | PARTIAL | `tests/integration/test_plugin_mpe.cpp` "Plug-in MPE: notes on member channels 2 and 3 bend independently", "Plug-in MPE: CC 74 and pressure on a member channel reach only its voice" and "Plug-in MPE: the settings round-trip through the session state, not presets"; `tests/unit/test_mpe.cpp` "MPE: two notes on different member channels bend independently (rendered pitch)" | M23 |
+| MPE from a clip or controller: lower zone 2-16 (hardware 2-7), per-note bend, CC 74, pressure (#58) | — | PARTIAL | `tests/integration/test_plugin_mpe.cpp` "Plug-in MPE: notes on member channels 2 and 3 bend independently", "Plug-in MPE: CC 74 and pressure on a member channel reach only its voice" and "Plug-in MPE: the settings round-trip through the session state, not presets"; `tests/unit/test_mpe.cpp` "MPE: two notes on different member channels bend independently (rendered pitch)" | M23 |
 <!-- checklist:end -->
 
 Summary: 12 of 12 §17 items are PARTIAL (Nocturne's side tested, Live side manual); no
@@ -461,9 +461,13 @@ A note that keeps sounding is a failure.
 ### M23 · MPE (per-note bend, CC 74, pressure)
 
 1. On a new MIDI track load Nocturne (VST3, then AU). Right-click the panel background
-   → MPE → MPE On. Leave the ranges at their defaults (master 2, per-note 48).
+   → MPE → MPE On (the item reads "note channels 2-16"). Leave the ranges at their
+   defaults (master 2, per-note 48). Close the menu, click the panel background and
+   press Shift+F10: the same menu opens (note whether Live keeps the key).
 2. Right-click Nocturne's device title bar in Live: switch the plug-in's MPE mode on, open
-   MPE Settings and choose Lower Zone with 6 note channels.
+   MPE Settings and choose Lower Zone (keep Live's number of note channels; then try 6,
+   and reopen Nocturne's MPE menu to see whether the item now reads "2-7", i.e. whether
+   Live sends the MPE Configuration Message).
 3. Draw a two-note clip (C3 and G3, two bars). In the clip's MPE editor draw a pitch
    curve up one octave on C3 only, a Slide (CC 74) ramp on G3 only, and a Pressure ramp
    on C3 only. Set Aftertouch Amount up and Aftertouch → LPF on.
@@ -476,8 +480,10 @@ and the pressure ramp opens only C3's filter; after reopening, MPE is still on. 
 step 5 MPE stays on (presets do not carry it). In step 6 the notes no longer bend on
 their own: the clip's per-note data is then heard as channel-wide messages (both notes
 bend together), as on the hardware with MIDI Channel not set to mpe (INFERRED). If
-notes are missing, check that Live sends 6 note channels (Nocturne ignores channels 8
-and up). Record the Live version and the format in Results.
+notes are missing, compare the channels Live uses with the zone the MPE menu item shows.
+Record the Live version, the format, whether Shift+F10 worked and the zone shown after
+step 2 in Results. This check also confirms the host steps in the user manual's "Using
+MPE in a DAW", which are UNVERIFIED until then.
 
 ## Results
 

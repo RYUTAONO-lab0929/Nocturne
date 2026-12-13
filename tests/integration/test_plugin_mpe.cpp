@@ -1,5 +1,5 @@
 // Integration tests: MPE in the plug-in (NOC-MIDI-002, #58; Prophet-6 OS
-// 1.6.7 addendum p.2-4). MIDI goes through processBlock: member channels 2-7
+// 1.6.7 addendum p.2-4). MIDI goes through processBlock: member channels 2-16 by default
 // play per-note, the master channel 1 is global, the settings live in the
 // session state and the editor's background menu.
 #include <catch2/catch_test_macros.hpp>
@@ -203,6 +203,7 @@ TEST_CASE ("Plug-in MPE: note-offs match the channel; notes outside the zone are
     JuceSession session;
     NocturneProcessor p;
     setUp (p, true);
+    CHECK (p.getMpeZoneMembers() == 15); // channels 2-16 by default (INFERRED adaptation; hardware 2-7)
     render (p, kBlock, { { 0, on (2, 60) }, { 1, on (3, 60) } });
     CHECK (gateOn (p) == 2); // one note, two channels, two voices
     render (p, kBlock, { { 0, off (4, 60) }, { 1, off (1, 60) } });
@@ -213,7 +214,9 @@ TEST_CASE ("Plug-in MPE: note-offs match the channel; notes outside the zone are
     CHECK (gateOn (p) == 0);
 
     render (p, kBlock, { { 0, on (8, 62) }, { 1, on (16, 63) } });
-    CHECK (gateOn (p) == 0); // outside channels 2-7
+    CHECK (gateOn (p) == 2); // channels 8-16 are note channels too
+    render (p, kBlock, { { 0, off (8, 62) }, { 1, off (16, 63) } });
+    CHECK (gateOn (p) == 0);
     render (p, kBlock, { { 0, on (1, 64) } });
     CHECK (gateOn (p) == 1); // the master channel plays, untagged
     render (p, kBlock, { { 0, off (1, 64) } });
@@ -224,19 +227,82 @@ TEST_CASE ("Plug-in MPE: note-offs match the channel; notes outside the zone are
     CHECK (p.getMpeZoneMembers() == 9);
     render (p, kBlock, { { 0, on (10, 62) } });
     CHECK (gateOn (p) == 1);
+    render (p, kBlock, { { 0, on (11, 63) }, { 1, on (16, 64) } });
+    CHECK (gateOn (p) == 1); // outside 2-10 now
     render (p, kBlock, { { 0, off (10, 62) } });
     CHECK (gateOn (p) == 0);
-    // Switching MPE off and on again returns to channels 2-7.
+
+    // A zone change ends the notes held (a channel that left the zone could
+    // never release its note).
+    render (p, kBlock, { { 0, on (5, 62) } });
+    CHECK (gateOn (p) == 1);
+    render (p, kBlock, { { 0, cc (1, 101, 0) }, { 1, cc (1, 100, 6) }, { 2, cc (1, 6, 3) } });
+    CHECK (p.getMpeZoneMembers() == 3);
+    CHECK (gateOn (p) == 0);
+
+    // Switching MPE off and on keeps the zone; a message sent while MPE is off counts.
     p.setMpeConfig (midi::MpeConfig {});
-    render (p, kBlock);
+    render (p, kBlock, { { 0, cc (1, 101, 0) }, { 1, cc (1, 100, 6) }, { 2, cc (1, 6, 12) } });
+    CHECK (p.getMpeZoneMembers() == 12);
     midi::MpeConfig c;
     c.on = true;
     p.setMpeConfig (c);
     render (p, kBlock);
-    CHECK (p.getMpeZoneMembers() == 6);
+    CHECK (p.getMpeZoneMembers() == 12);
 }
 
-TEST_CASE ("Plug-in MPE off: channels change nothing (regression against channel 1)", "[plugin][mpe]")
+TEST_CASE ("Plug-in MPE: channels above 7 bend per note (default zone, and after a Configuration Message)", "[plugin][mpe]")
+{
+    JuceSession session;
+    NocturneProcessor p;
+    setUp (p, true);
+    render (p, kBlock, { { 0, on (16, 57) }, { 10, on (10, 64) } });
+    auto s = render (p, 4800, { { 0, wheel (16, 8192 + 2048) } }); // +12 on channel 16 only
+    CHECK (std::abs (centsFrom (estimateFrequency (s.l, kSettle), 69)) < 3.0);
+    CHECK (std::abs (centsFrom (estimateFrequency (s.r, kSettle), 64)) < 3.0);
+    render (p, kBlock, { { 0, off (16, 57) }, { 0, off (10, 64) } });
+    render (p, 96000); // releases die away
+
+    render (p, kBlock, { { 0, cc (1, 101, 0) }, { 1, cc (1, 100, 6) }, { 2, cc (1, 6, 9) } });
+    render (p, kBlock, { { 0, on (10, 57) }, { 10, on (3, 64) } });
+    s = render (p, 4800, { { 0, wheel (10, 8192 - 2048) } }); // -12 on channel 10 only
+    const bool leftIs10 = std::abs (centsFrom (estimateFrequency (s.l, kSettle), 45)) < 3.0;
+    const bool rightIs10 = std::abs (centsFrom (estimateFrequency (s.r, kSettle), 45)) < 3.0;
+    CHECK (leftIs10 != rightIs10);
+    CHECK (std::abs (centsFrom (estimateFrequency (leftIs10 ? s.r : s.l, kSettle), 64)) < 3.0);
+}
+
+TEST_CASE ("Plug-in MPE: the sustain pedal on channel 1 holds member notes; other member CCs stay local", "[plugin][mpe]")
+{
+    JuceSession session;
+    NocturneProcessor p;
+    setUp (p, true);
+    render (p, kBlock, { { 0, on (3, 60) }, { 1, cc (1, 64, 127) }, { 2, off (3, 60) } });
+    CHECK (gateOn (p) == 1); // held by the pedal
+    render (p, kBlock, { { 0, cc (1, 64, 0) } });
+    CHECK (gateOn (p) == 0);
+
+    // A pedal on a member channel is ignored (zone-wide messages belong on channel 1).
+    render (p, kBlock, { { 0, on (3, 60) }, { 1, cc (3, 64, 127) }, { 2, off (3, 60) } });
+    CHECK (gateOn (p) == 0);
+
+    // The mod wheel on a member channel does not move the global mod wheel.
+    render (p, kBlock, { { 0, cc (3, 1, 127) } });
+    CHECK (p.getEngine().getModWheel() == 0.0f);
+    render (p, kBlock, { { 0, cc (1, 1, 127) } });
+    CHECK (p.getEngine().getModWheel() == 1.0f);
+    // Nor does a parameter CC (CC 74 aside, which is the per-note Y axis).
+    const float res = p.getLiveValue (pid::lpfRes);
+    render (p, kBlock, { { 0, cc (3, 103, 127) } }); // CC 103 = LPF resonance (src/midi/MidiParamMap.h)
+    CHECK (p.getLiveValue (pid::lpfRes) == res);
+}
+
+// Within this build: with MPE off, MIDI spread over channels 2-7 sounds
+// exactly as the same MIDI on channel 1, i.e. channel-agnostic as before MPE
+// existed. (That the engine is byte-identical to the pre-MPE engine was checked
+// in review against main; the unit test "MPE off: channels and per-note
+// messages change nothing (regression)" pins the engine side.)
+TEST_CASE ("Plug-in MPE off: MIDI on channels 2-7 sounds exactly as on channel 1", "[plugin][mpe]")
 {
     JuceSession session;
     auto play = [] (bool spread) {
@@ -338,12 +404,22 @@ TEST_CASE ("Plug-in MPE: the editor's background menu switches MPE and sets its 
     CHECK (c.yDest == midi::MpeConfig::yPwAll);
     CHECK (c.yBipolar);
     // The menu shows the state (MPE submenu present, the on item ticked).
-    const auto menu = ed->createBackgroundMenu();
-    bool found = false;
-    for (juce::PopupMenu::MenuItemIterator it (menu, true); it.next();)
-        if (it.getItem().itemID == NocturneEditor::mpeOnItem)
-            found = it.getItem().isTicked;
-    CHECK (found);
+    auto onItem = [&ed] {
+        const auto menu = ed->createBackgroundMenu();
+        std::pair<bool, juce::String> r { false, {} };
+        for (juce::PopupMenu::MenuItemIterator it (menu, true); it.next();)
+            if (it.getItem().itemID == NocturneEditor::mpeOnItem)
+                r = { it.getItem().isTicked, it.getItem().text };
+        return r;
+    };
+    CHECK (onItem().first);
+    // The label shows the zone in use: 2-16 by default, then what an MPE
+    // Configuration Message set.
+    CHECK (onItem().second.endsWith ("note channels 2-16)"));
+    p.setPlayConfigDetails (0, 2, kSr, kBlock);
+    p.prepareToPlay (kSr, kBlock);
+    render (p, kBlock, { { 0, cc (1, 101, 0) }, { 1, cc (1, 100, 6) }, { 2, cc (1, 6, 6) } });
+    CHECK (onItem().second.endsWith ("note channels 2-7)"));
     ed->handleBackgroundMenu (NocturneEditor::mpeOnItem);
     CHECK_FALSE (p.getMpeConfig().on);
     e.reset();

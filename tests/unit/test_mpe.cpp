@@ -409,21 +409,28 @@ TEST_CASE ("MPE: malformed values and channels never produce NaN or a stuck voic
     CHECK (e.activeVoiceCount() == 0);
 }
 
-TEST_CASE ("MPE zone: lower zone 2-7 by default; RPN 6 on channel 1 sets the member channels", "[mpe][zone]")
+TEST_CASE ("MPE zone: note channels 2-16 by default; RPN 6 on channel 1 sets the member channels", "[mpe][zone]")
 {
+    // The hardware's zone is 2-7 (ADD p.2, DOCUMENTED); Nocturne takes 2-16
+    // by default so 15-channel senders lose no notes (INFERRED adaptation).
     MpeZone z;
+    CHECK (MpeZone::kHardwareMembers == 6);
+    CHECK (z.members() == 15);
     CHECK (z.isMaster (1));
     CHECK (! z.isMember (1));
-    for (int ch = 2; ch <= 7; ++ch)
+    for (int ch = 2; ch <= 16; ++ch)
         CHECK (z.isMember (ch));
-    CHECK (! z.isMember (8));
-    CHECK (! z.isMember (16));
+    CHECK (! z.isMember (17));
+    CHECK (! z.isMember (0));
 
     auto mcm = [&z] (int ch, int n) {
         bool changed = z.controller (ch, 101, 0);
         changed = z.controller (ch, 100, 6) || changed;
         return z.controller (ch, 6, n) || changed;
     };
+    CHECK (mcm (1, 6)); // the hardware's 2-7
+    CHECK (z.isMember (7));
+    CHECK (! z.isMember (8));
     CHECK (mcm (1, 15));
     CHECK (z.members() == 15);
     CHECK (z.isMember (16));
@@ -446,7 +453,7 @@ TEST_CASE ("MPE zone: lower zone 2-7 by default; RPN 6 on channel 1 sets the mem
     CHECK (! z.controller (1, 6, 9));
     CHECK (z.members() == 3);
     z.reset();
-    CHECK (z.members() == 6);
+    CHECK (z.members() == 15);
 }
 
 TEST_CASE ("MPE settings: packed into one word, sanitised", "[mpe]")
@@ -471,4 +478,85 @@ TEST_CASE ("MPE settings: packed into one word, sanitised", "[mpe]")
     CHECK (store.load() == MpeConfig {});
     store.store (c);
     CHECK (store.load() == c);
+}
+
+TEST_CASE ("MPE: a stolen voice's fading note keeps its own channel's expression", "[mpe]")
+{
+    SynthEngine e;
+    prepare (e, baseParams());
+    for (int ch = 2; ch <= 7; ++ch)
+        e.noteOn (50 + ch, 1.0f, ch);
+    run (e, 2400);
+    e.setNoteBend (8, 0.25f); // the new note's channel, bent +12 before its note
+    e.noteOn (70, 1.0f, 8);   // all six voices busy: one is stolen
+    int stolen = -1;
+    for (int v = 0; v < SynthEngine::kNumVoices; ++v)
+        if (e.getVoice (v).isStealFading())
+            stolen = v;
+    REQUIRE (stolen >= 0);
+    const auto& voice = e.getVoice (stolen);
+    CHECK (voice.getChannel() == 8);
+    const int old = voice.getExpressionChannel();
+    CHECK (old >= 2);
+    CHECK (old <= 7); // the fading old note, not channel 8's +12
+    CHECK (e.expressionFor (old).bendSemis == 0.0f);
+    run (e, 4800); // the fade ends
+    CHECK (! voice.isStealFading());
+    CHECK (voice.getExpressionChannel() == 8);
+}
+
+TEST_CASE ("MPE: bend and CC 74 are sticky per channel; All Notes Off clears pressure, All Sound Off clears all", "[mpe]")
+{
+    // INFERRED, after the MPE spec and JUCE's MPE classes: the last bend and
+    // CC 74 of a channel apply to its next note; no key is held after All
+    // Notes Off, so no pressure either (#173); All Sound Off is a full reset.
+    auto p = baseParams();
+    p.aftertouch.amount = 1.0f;
+    p.aftertouch.toLpf = true;
+    SynthEngine e;
+    prepare (e, p, Mpe { true, 48.0f, Mpe::YDest::lpf, false });
+    auto touch = [&e] {
+        e.setNoteBend (3, 0.25f);
+        e.setNoteTimbre (3, 100.0f);
+        e.setNotePressure (3, 1.0f);
+    };
+    touch();
+    e.noteOn (57, 1.0f, 3);
+    run (e, 2400);
+    CHECK (e.expressionFor (3).pressure > 0.0f);
+
+    e.allNotesOff();
+    CHECK (e.expressionFor (3).bendSemis == Catch::Approx (12.0));
+    CHECK (e.expressionFor (3).cutoffOctaves > 0.0f);
+    CHECK (e.expressionFor (3).pressure == 0.0f);
+    run (e, 48000); // the release ends
+    e.noteOn (57, 1.0f, 3); // the next note on channel 3 starts bent: A4
+    const auto s = run (e, 4800);
+    std::vector<float> sum (s.l.size());
+    for (size_t i = 0; i < sum.size(); ++i)
+        sum[i] = s.l[i] + s.r[i]; // whichever voice took it
+    CHECK (std::abs (cents (estimateFrequency (tail (sum, 480)), hz (69))) < 3.0);
+
+    touch();
+    e.allSoundOff();
+    CHECK (e.expressionFor (3).bendSemis == 0.0f);
+    CHECK (e.expressionFor (3).cutoffOctaves == 0.0f);
+    CHECK (e.expressionFor (3).pressure == 0.0f);
+}
+
+TEST_CASE ("MPE: per-note pressure goes through the aftertouch curve", "[mpe]")
+{
+    auto p = baseParams();
+    p.aftertouch.amount = 1.0f;
+    p.aftertouch.toLpf = true;
+    for (int curve : { 0, 7 })
+    {
+        p.aftertouch.curve = curve;
+        SynthEngine e;
+        prepare (e, p);
+        e.setNotePressure (3, 0.5f);
+        const float expected = responseCurve (0.5f, curve);
+        CHECK (expected != Catch::Approx (0.5f));
+        CHECK (e.expressionFor (3).pressure == Catch::Approx (expected));
+    }
 }

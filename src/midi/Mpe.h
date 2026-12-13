@@ -24,11 +24,17 @@
 //  - The voices are not tied to channels: any free voice takes a member
 //    channel's note, and remembers the channel. The hardware's fixed voice =
 //    channel mapping only differs in which voice's Vintage spread a note gets.
-//  - The zone defaults to channels 2-7 (6 member channels). An MPE
-//    Configuration Message (RPN 6, value N = 1-15) on channel 1 sets the
-//    member channels to 2..N+1; N = 0 (zone off) and a message on channel 16
-//    (upper zone) are ignored, so a stray message never silences the synth.
-//    The zone is not saved: it returns to 2-7 when MPE is switched on.
+//  - The zone defaults to channels 2-16 (15 member channels), not the
+//    hardware's 2-7: many senders use 15 note channels (LinnStrument and
+//    Seaboard defaults, Logic's MIDI Mono Mode, often DAWs), and since the
+//    voices are not tied to channels a wider zone loses no notes. A plug-in
+//    adaptation, INFERRED; the hardware's 2-7 stays DOCUMENTED (ADD p.2).
+//  - An MPE Configuration Message (RPN 6, value N = 1-15) on channel 1 sets
+//    the member channels to 2..N+1, so a sender can narrow (or restore) the
+//    zone. It is taken whether MPE is on or off and kept when MPE is switched
+//    on; N = 0 (zone off) and a message on channel 16 (upper zone) are
+//    ignored, so a stray message never silences the synth. The zone is not
+//    saved with the session (it is the sender's to announce).
 //  - Notes outside the master channel and the zone are ignored.
 #pragma once
 
@@ -115,17 +121,19 @@ class MpeZone
 {
 public:
     static constexpr int kMasterChannel = 1;    // lower zone (ADD p.2)
-    static constexpr int kDefaultMembers = 6;   // channels 2-7 (ADD p.2)
+    static constexpr int kHardwareMembers = 6;  // channels 2-7 on the hardware (ADD p.2), DOCUMENTED
     static constexpr int kMaxMembers = 15;
+    static constexpr int kDefaultMembers = kMaxMembers; // channels 2-16: plug-in adaptation, INFERRED
 
-    int members() const noexcept { return memberCount; }
+    /** Number of member channels (any thread: the editor shows it). */
+    int members() const noexcept { return memberCount.load (std::memory_order_relaxed); }
     bool isMaster (int ch) const noexcept { return ch == kMasterChannel; }
-    bool isMember (int ch) const noexcept { return ch > kMasterChannel && ch <= kMasterChannel + memberCount; }
+    bool isMember (int ch) const noexcept { return ch > kMasterChannel && ch <= kMasterChannel + members(); }
 
-    /** Back to channels 2-7, no RPN selected. */
+    /** Back to the default zone, no RPN selected. */
     void reset() noexcept
     {
-        memberCount = kDefaultMembers;
+        memberCount.store (kDefaultMembers, std::memory_order_relaxed);
         rpnMsb = rpnLsb = 127;
     }
 
@@ -145,9 +153,9 @@ public:
             case 99:
             case 98: rpnMsb = rpnLsb = 127; return false;
             case 6:
-                if (rpnMsb == 0 && rpnLsb == 6 && value >= 1 && value <= kMaxMembers && value != memberCount)
+                if (rpnMsb == 0 && rpnLsb == 6 && value >= 1 && value <= kMaxMembers && value != members())
                 {
-                    memberCount = value;
+                    memberCount.store (value, std::memory_order_relaxed);
                     return true;
                 }
                 return false;
@@ -156,7 +164,8 @@ public:
     }
 
 private:
-    int memberCount = kDefaultMembers;
+    std::atomic<int> memberCount { kDefaultMembers };
+    static_assert (std::atomic<int>::is_always_lock_free);
     int rpnMsb = 127, rpnLsb = 127;
 };
 } // namespace nocturne::midi
