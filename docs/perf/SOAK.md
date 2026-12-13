@@ -11,13 +11,18 @@ recorded for information only (for speed see [`BENCHMARK.md`](BENCHMARK.md)).
 
 ## What runs
 
-`soak::Chain` is the plug-in's audio path without JUCE, step for step as
-`NocturneProcessor::prepareToPlay` / `handleMidi` / `processBlock`: the parameter values
-live in a `state::ParamValues` array (the table the plug-in's APVTS is built from, so every
-parameter and its full range is covered), are converted with `hw::toSynthParams` at the start
-of the block and after every MIDI event, MIDI is sample-accurate, then distortion -> effects A + B
-(stereo, or the mono-bus fold) -> Master Volume -> output stage. Keep it in step with
-`src/plugin/PluginProcessor.cpp`.
+`soak::Chain` is a JUCE-free copy of the plug-in's audio path (`NocturneProcessor::prepareToPlay`
+/ `handleMidi` / `processBlock`): the parameter values live in a `state::ParamValues` array (the
+table the plug-in's APVTS is built from, so every parameter and its full range is covered), are
+converted with `hw::toSynthParams` at the start of the block and after every MIDI event, MIDI is
+sample-accurate, then distortion -> effects A + B (stereo, or the mono-bus fold) -> Master Volume
+-> output stage. The copy is held to the processor by
+`tests/integration/test_soak_equivalence.cpp` (in `nocturne_plugin_tests`): the same seeded
+parameters, automation and MIDI (notes, wheels, aftertouch, sustain, CC 120 / 121 / 123) fed to
+both for 400 blocks of random sizes, at 48 kHz and 96 kHz in stereo and at 44.1 kHz on a mono bus,
+must give **bit-identical** output. A change to the processor fails that test until the rig is
+updated. Chord Learn's capture is message-thread bookkeeping with no effect on a block's audio
+and is not copied.
 
 The workload is seeded (splitmix64, the same on every platform: a seed reproduces a run) and is
 a random sequence of 1-6 s scenes:
@@ -34,8 +39,8 @@ a random sequence of 1-6 s scenes:
 | tiny | 1-3 sample blocks |
 | controllers | All Sound Off (CC 120), Reset All Controllers (CC 121), All Notes Off (CC 123), host transport changes |
 
-In every scene 25 % of blocks also move 1-3 random parameters (hosts automate while notes
-play). Random parameter values hit the minimum or the maximum 15 % of the time each. Block
+In every scene 25 % of blocks also move 1-3 random automatable parameters (hosts automate while
+notes play; the non-automatable chord memory is only set by preset changes). Random parameter values hit the minimum or the maximum 15 % of the time each. Block
 sizes per scene: the prepared maximum, random 1..max, odd sizes (1, 2, 3, 5, 17, 31, 63, 127,
 129, 1001) or random 1-64. The host transport changes tempo (including out-of-range values,
 which the clock clamps), play state and position. Flush-to-zero is on, as
@@ -49,19 +54,28 @@ which the clock clamps), play state and position. Flush-to-zero is on, as
 | `bound` | a peak of 16 (+24 dBFS) or more before the output stage, or 1.0 or more after it |
 | `subnormal` | a subnormal sample at any stage while flush-to-zero is on |
 | `dc` | the output's mean over a 10 s window above 0.2 |
-| `dropout` | the probe chord on a known patch is below -60 dBFS RMS or not on 5 voices |
-| `stuck` | voices still active 1.5 s after the probe chord's release (about 0.25 s), or 45 s after All Notes Off |
-| `alloff` | a voice still active right after All Sound Off |
+| `dropout` | a probe note played alone, on any of the six voices, or the 6-note probe chord is below -60 dBFS RMS (or the chord is not on 6 voices) |
+| `stuck` | voices still active 1.5 s after a probe release (about 0.25 s), or 45 s after All Notes Off |
+| `alloff` | a voice still active right after All Sound Off (all six voices playing) |
+| `headroom` | the hot probe patch does not drive Master Volume's output above 1.0, so the output stage's limit would go untested |
 | `silence` | output and Master Volume output not below -80 dBFS for 50 ms within 20 s once every voice is idle |
 
 **Probes.** Because the engine sanitises its output (a non-finite voice sum becomes 0) and the
 output stage maps NaN to 0, a voice whose state went bad would only show up as silence. So every
-15 s (or a third of a shorter run) the workload stops: the parameters go to their defaults
-(keeping the effect types, effects on/off, oscillator quality and stereo/mono in use) with a
-short amp release, Reset All Controllers + All Notes Off, the voices must drain and the output
-fall silent (this catches DC building up anywhere and tails that never end), a 5-note chord
-must sound, released it must drain within 1.5 s and fall silent again, and every second probe
-checks All Sound Off the same way.
+15 s (`--probe-every`; the first one at a third of the run if that is sooner) the workload stops
+and the parameters go to their defaults (keeping the effect types, effects on/off, oscillator
+quality and stereo/mono in use) with a short amp release. Then, in order:
+
+1. Reset All Controllers + All Notes Off: the voices must drain and the output fall silent
+   (this catches DC building up anywhere and tails that never end).
+2. Six single notes with amp sustain 0 and effects off: each note is measured alone, then held
+   until it has decayed to level 0, so it keeps its voice busy but silent and the next note takes
+   the next voice. Every one of the six voices must sound on its own.
+3. A 6-note chord must sound on six voices; released, it must drain within 1.5 s and fall silent.
+4. The same chord, then All Sound Off: no voice may be active one sample later, then silence.
+5. A hot patch (both oscillators, sub and noise at full, resonance at maximum, 6-voice unison,
+   Master Volume 1, effects off) must drive Master Volume's output above 1.0 (it reaches 1.3-1.6),
+   while the `bound` check holds the output stage below 1.0. Released, it must drain.
 
 **Informational, never a gate.** Per block: thread-CPU and wall-clock time / the block's real
 duration, p50 / p99 / p99.9 / max for blocks of 32 samples or more (1-sample blocks are
@@ -75,11 +89,11 @@ a shared machine none of this is a real-time measurement.
 ```bash
 cmake --preset dsp-only && cmake --build --preset dsp-only --target nocturne_soak
 ./build/dsp-only/nocturne_soak --minutes 60 --seed 64 --json soak.json   # the 1 h soak
-./build/dsp-only/nocturne_soak --seconds 10 --seed 1 --quiet               # what ctest runs
+./build/dsp-only/nocturne_soak --seconds 10 --probe-every 3 --seed 1 --quiet   # what ctest runs
 ```
 
 Options: `--minutes M | --seconds S` (simulated time), `--seed N`, `--probe-every S`, `--no-ftz`,
-`--inject none|nan|stuck|dc|offset|blowup`, `--inject-at S`, `--expect CHECK`, `--json FILE`,
+`--inject none|nan|stuck|dc|offset|blowup|subnormal|alloff|dropout`, `--inject-at S`, `--expect CHECK`, `--json FILE`,
 `--quiet`. Exit code 0 = no check tripped (with `--expect`: exactly that check tripped).
 A failure prints the check, the simulated time and the seed; the same seed replays the run.
 
@@ -87,71 +101,94 @@ A failure prints the check, the simulated time and the seed; the same seed repla
 
 | test | what |
 |---|---|
-| `stress.soak_short_seed1`, `stress.soak_short_seed2` | 10 s simulated each, every check hard |
+| `stress.soak_short_seed1`, `stress.soak_short_seed2` | 10 s simulated each, probes every 3 s (at least two full probes, All Sound Off and headroom included), every check hard |
 | `stress.soak_detects_nan` | `--inject nan` must trip `nonfinite` |
 | `stress.soak_detects_stuck_voice` | `--inject stuck` (one probe note-off lost) must trip `stuck` |
 | `stress.soak_detects_growing_dc` | `--inject dc` (offset growing 1e-6 per block) must trip `silence` |
-| `stress.soak_detects_dc_offset` | `--inject offset` (constant 0.3) must trip `dc` |
+| `stress.soak_detects_dc_offset` | `--inject offset` (constant 0.3 from the start) must trip `dc` at the 10 s window |
 | `stress.soak_detects_runaway` | `--inject blowup` (gain growing as e^3t) must trip `bound` |
+| `stress.soak_detects_subnormal` | `--inject subnormal` (one subnormal written by bit pattern) must trip `subnormal` |
+| `stress.soak_detects_all_sound_off` | `--inject alloff` (the probe's CC 120 is lost) must trip `alloff` |
+| `stress.soak_detects_dead_engine` | `--inject dropout` (engine output zeroed) must trip `dropout` |
 
-Faults are injected by the rig after Master Volume, never in `src/dsp`. The tests run in the
-`asan` preset too (Debug + ASan/UBSan, `UBSAN_OPTIONS=halt_on_error=1`): about 10-30 s per short
-soak there, about 4 s for all seven in `dsp-only`.
+Faults are injected by the rig (after Master Volume; `dropout` after the engine; `stuck` and
+`alloff` by dropping a probe event), never in `src/dsp`. The tests run in the `asan` preset too
+(Debug + ASan/UBSan, `UBSAN_OPTIONS=halt_on_error=1`): up to about 40 s per short soak there on a
+loaded machine, a few seconds for all ten in `dsp-only`. The subnormal check reads the bit
+pattern: with flush-to-zero on, a float compare reads a subnormal as 0.
 
-## Mutation check (2026-12-13)
+## Mutation check (2026-12-13, after the #187 review)
 
-Temporary edits in `src/dsp`, each built and run for 60 s simulated with seeds 1, 2 and 3,
-then reverted with `git checkout -- src`:
+Temporary edits in `src/dsp`, each built and run for 60 s simulated with seeds 1, 2 and 3 and
+as the ctest short soak (10 s, probes every 3 s, seeds 1 and 2), then reverted with
+`git checkout -- src`. Times are simulated seconds at which the run failed.
 
-| mutant | result |
-|---|---|
-| `Voice::release()` ignores note 60 | **caught** by `stuck`, 3/3 seeds (first probe) |
-| `AdsrEnvelope` release never reaches idle (`level < 0`) | **caught** by `stuck`, 3/3 seeds (45 s drain bound) |
-| `MasterVolume` adds a DC growing 1e-9 per sample | **caught** by `silence`, 3/3 seeds |
-| `Distortion` writes NaN when the amount is at its maximum | **caught** by `nonfinite`, 3/3 seeds (0.01-1.8 s) |
-| `OutputStage` no longer limits | **caught** by `bound` on 1/3 seeds in 60 s: random patches rarely exceed full scale before the output stage |
-| `sanitize()` lets NaN through | **not caught**, 0/3: nothing in the DSP produced a NaN for it to pass on |
+| mutant | 60 s, seeds 1 / 2 / 3 | ctest short soak, seeds 1 / 2 |
+|---|---|---|
+| `Voice::release()` ignores note 60 | `stuck` 18.7 / 18.7 / 18.8 | `stuck` 6.7 / 6.7 |
+| `AdsrEnvelope` release never reaches idle (`level < 0`) | `stuck` 60.0 / 18.3 / 60.0 | `stuck` 48.0 / 48.0 (the probe finishes past the run's end) |
+| `MasterVolume` adds a DC growing 1e-9 per sample | `silence` 35.1 / 35.0 / 35.1 | `silence` 23.1 / 23.0 |
+| `Distortion` writes NaN when the amount is at its maximum | `nonfinite` 5.5 / 0.0 / 0.3 | passes / `nonfinite` 0.0 (seed 1 never sets the maximum in 10 s) |
+| `OutputStage` no longer limits | `bound` 20.0 / 17.6 / 17.6 (the hot probe patch) | `bound` 5.6 / 5.6 |
+| `SynthEngine::allSoundOff()` skips voice 0 | `alloff` 18.7 / 17.5 / 17.5 | `alloff` 5.5 / 5.4 |
+| `SynthEngine::allSoundOff()` skips voice 5 | `alloff` 18.7 / 17.4 / 17.5 | `alloff` 5.5 / 5.4 |
+| voice 3 renders but outputs nothing | `dropout` 16.0 / 16.0 / 16.1 | `dropout` 4.0 / 4.0 |
+| `sanitize()` lets NaN / Inf through | passes 3/3 | passes |
+
+The last one cannot show in the soak: the plug-in's parameter mapping clamps every value, so no
+NaN reaches `sanitize()`. It is caught by the unit test `tests/unit/test_nonfinite_guard.cpp`
+(non-finite `SynthParams` fed straight to a `SynthEngine`; 3 of its 7 checks fail on the
+mutant, with 10240 non-finite samples for `ampEnvAmount = +inf`). The output stage's limiting is
+also covered by `tests/unit/test_output_stage.cpp`.
+
+The equivalence test fails as it should when the rig stops calling `setParams` after a MIDI event
+(mismatch within 6-11 blocks) and when the processor scales one sample by 1.0000001 before the
+output stage (mismatch at block 2).
 
 ## Result: 60-minute local run
 
 **PASS: no check tripped in 60 simulated minutes.** This is a local engineering run of the
-software, not hardware MEASURED data and not a real-time measurement.
+software, not hardware MEASURED data and not a real-time measurement. It was run on the rig as
+revised after the #187 review (per-voice probes, All Sound Off on six voices and the hot patch in
+every probe); an earlier run of the first version, same seed, also passed.
 
 - Machine: Apple M2 (4P + 4E), 16 GB, macOS 26.6, Apple clang 21.0.0, arm64, `dsp-only` preset
-  (Release `-O3`), flush-to-zero on. Code: branch `feature/64-stress-tests` on main d86d342.
-- Machine state: **heavily loaded** by parallel builds of other branches (1-minute load
-  average 38 at the start, 21 at the end).
-- Command: `nocturne_soak --minutes 60 --seed 64 --json ...`; 593 s wall (6.1x faster than real time).
+  (Release `-O3`), flush-to-zero on. Code: branch `feature/64-stress-tests` on main f57a4bb.
+- Machine state: shared. 1-minute load average 6 at the start and 4.5 at the end; a sanitizer
+  build and test run of this branch ran alongside for part of it.
+- Command: `nocturne_soak --minutes 60 --seed 64 --json ...`; 658 s wall (5.5x faster than real time).
 - Raw JSON: [`docs/validation/soak/2026-12-13-apple-m2-60min-seed64.json`](../validation/soak/2026-12-13-apple-m2-60min-seed64.json).
 
 | | |
 |---|---|
-| simulated time | 3600 s: 44.1 kHz 448 s, 48 kHz 505 s, 88.2 kHz 499 s, 96 kHz 603 s, 176.4 kHz 688 s, 192 kHz 854 s |
-| blocks | 7 407 716, sizes 1-4096; 148 prepares (sample-rate / block-size / mono-bus changes) |
-| workload | 5 115 511 MIDI events, 8 932 429 parameter changes |
-| probes | 221 (All Notes Off drain, chord, release drain, silence; 110 with All Sound Off) |
+| simulated time | 3600 s: 44.1 kHz 504 s, 48 kHz 831 s, 88.2 kHz 884 s, 96 kHz 281 s, 176.4 kHz 719 s, 192 kHz 378 s |
+| blocks | 5 184 317, sizes 1-4096; 140 prepares (sample-rate / block-size / mono-bus changes) |
+| workload | 3 194 777 MIDI events, 5 087 641 parameter changes |
+| probes | 192, each with All Notes Off drain, six single-voice notes, chord, release drain, All Sound Off and the hot patch |
 | NaN / Inf | 0 at every stage and in every envelope |
 | subnormal samples | 0 |
-| peaks | engine 7.67, distortion 7.67, effects 5.85, Master Volume 4.89 (limit 16); output stage < 1 |
-| largest \|DC\| over 10 s | 0.0095 (limit 0.2) |
-| probe chord, lowest RMS | 0.024 (-32 dBFS; limit -60 dBFS) |
+| peaks | engine 4.88, distortion 4.63, effects 3.78, Master Volume 3.78 (limit 16); output stage 0.99999994 (limit < 1) |
+| hot probe patch | Master Volume peak at least 1.16 in every probe (must exceed 1.0) |
+| largest \|DC\| over 10 s | 0.033 (limit 0.2) |
+| quietest probe note or chord | RMS 0.018 (-35 dBFS; limit -60 dBFS) |
 | slowest drain after release | 0.153 s (limit 1.5 s) |
-| slowest return to silence | 2.71 s (limit 20 s) |
-| CPU per sample, workload vs tails | 1.28 µs vs 0.22 µs: no denormal stall |
-| thread CPU / real time, blocks >= 32 | p50 0.060, p99 0.61, p99.9 0.95, max 2.44; 2553 blocks over budget |
-| wall / real time, blocks >= 32 | p50 0.060, p99 0.69, p99.9 3.5, max 343; 13 145 blocks over budget |
+| slowest return to silence | 2.74 s (limit 20 s) |
+| CPU per sample, workload vs tails | 1.65 µs vs 0.23 µs: no denormal stall |
+| thread CPU / real time, blocks >= 32 | p50 0.078, p99 0.74, p99.9 1.01, max 3.44; 2874 blocks over budget |
+| wall / real time, blocks >= 32 | p50 0.078, p99 0.81, p99.9 3.0, max 137; 11 660 blocks over budget |
 
-Reading the timing rows: they are informational and come from a machine with load 21-38. The tool
-does not break the over-budget blocks down by rate or patch (INFERRED: most are high-rate blocks
-on the heaviest random patches, Oscillator Quality High with every modulation path on, where
-`BENCHMARK.md` already shows about half the budget used on a quieter machine); the huge wall-clock maxima are the
-thread being descheduled (thread CPU max 2.4 vs wall max 343). They say nothing about a
-host on a quiet machine; use `nocturne_bench` for that.
+Reading the timing rows: they are informational, from a shared machine, and the percentiles
+come from a histogram with 0.002 bins. The tool does not break the over-budget blocks down by
+rate or patch (INFERRED: most are high-rate blocks on the heaviest random patches, Oscillator
+Quality High with every modulation path on, where `BENCHMARK.md` already shows about half the
+budget used on a quieter machine). The huge wall-clock maxima are the thread being descheduled
+(thread CPU max 3.4 vs wall max 137). Nothing here describes a host on a quiet machine; use
+`nocturne_bench` for that.
 
 Notes from the run:
-- The engine output reached 7.67 (+17.7 dBFS) before the output stage on extreme random patches
-  (resonance, sub, noise and both oscillators at full, unison). It is finite and bounded, and the
-  output stage brings it under full scale, but it is far above the -1 dBFS knee.
-- With `--no-ftz` (5 min, seed 64, informational) the stages produced 2.5 million subnormal
-  samples, yet CPU per sample in the tails stayed below the workload's (0.25 vs 1.26 µs) and no
-  check tripped. The plug-in always runs with flush-to-zero (`juce::ScopedNoDenormals`).
+- The engine output reached 4.88 (+13.8 dBFS) before the output stage on extreme random patches
+  (7.67 in the first version's run). It stays finite and bounded, and the output stage brings
+  it under full scale, but it is far above the -1 dBFS knee.
+- With `--no-ftz` (5 min, seed 64, informational) the stages produced 29 916 subnormal samples,
+  yet CPU per sample in the tails stayed below the workload's (0.20 vs 1.29 µs), and no check
+  tripped. The plug-in always runs with flush-to-zero (`juce::ScopedNoDenormals`).

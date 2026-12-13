@@ -1,13 +1,13 @@
 {
   "seed": 64, "ftz": true, "inject": "none",
   "passed": true, "check": "", "message": "", "failed_at_s": 0.000,
-  "simulated_s": 3600.001, "wall_s": 593.2, "load_avg_1m_end": 20.88,
-  "blocks": 7407716, "events": 5115511, "param_changes": 8932429, "probes": 221, "prepares": 148,
+  "simulated_s": 3600.001, "wall_s": 657.6, "load_avg_1m_end": 4.52,
+  "blocks": 5184317, "events": 3194777, "param_changes": 5087641, "probes": 192, "prepares": 140,
   "block_min": 1, "block_max": 4096,
-  "seconds_per_rate": {"44100": 448, "48000": 505, "88200": 499, "96000": 603, "176400": 688, "192000": 854},
-  "peak": {"engine": 7.66716, "distortion": 7.66716, "effects": 5.84935, "master volume": 4.89123, "output stage": 1},
-  "subnormals": 0, "max_abs_dc_mean_10s": 0.00953016, "max_silence_wait_s": 2.708, "max_drain_s": 0.153, "min_probe_rms": 0.0242916,
-  "cpu_ratio": {"p50": 0.0604, "p99": 0.6105, "p999": 0.9535, "max": 2.4405, "max_all_blocks": 65.6321, "over_budget": 2553},
-  "wall_ratio": {"p50": 0.0605, "p99": 0.6934, "p999": 3.5465, "max": 342.7197, "max_all_blocks": 3272.0657, "over_budget": 13145},
-  "cpu_us_per_sample": {"workload": 1.2753, "tails": 0.2158}
+  "seconds_per_rate": {"44100": 504, "48000": 831, "88200": 884, "96000": 281, "176400": 719, "192000": 378},
+  "peak": {"engine": 4.87603521, "distortion": 4.63349152, "effects": 3.78453755, "master volume": 3.78413963, "output stage": 0.99999994},
+  "subnormals": 0, "max_abs_dc_mean_10s": 0.032732, "max_silence_wait_s": 2.742, "max_drain_s": 0.153, "min_probe_rms": 0.0178916, "min_hot_master_peak": 1.15564,
+  "cpu_ratio": {"p50": 0.0780, "p99": 0.7380, "p999": 1.0060, "max": 3.4400, "max_all_blocks": 91.0159, "over_budget": 2874},
+  "wall_ratio": {"p50": 0.0780, "p99": 0.8100, "p999": 3.0220, "max": 136.5644, "max_all_blocks": 4606.3994, "over_budget": 11660},
+  "cpu_us_per_sample": {"workload": 1.6546, "tails": 0.2251}
 }

@@ -2,7 +2,7 @@
 // See tools/stress/SoakRig.h for the workload and the checks, docs/perf/SOAK.md for usage.
 //
 //   nocturne_soak [--minutes M | --seconds S] [--seed N] [--probe-every S] [--no-ftz]
-//                 [--inject none|nan|stuck|dc|offset|blowup] [--inject-at S] [--expect CHECK]
+//                 [--inject none|nan|stuck|dc|offset|blowup|subnormal|alloff|dropout] [--inject-at S] [--expect CHECK]
 //                 [--json FILE] [--quiet]
 //
 // Exit code: 0 when no check tripped (or, with --expect, when exactly that check
@@ -22,7 +22,7 @@ int usage()
 {
     std::fprintf (stderr,
                   "usage: nocturne_soak [--minutes M | --seconds S] [--seed N] [--probe-every S] [--no-ftz]\n"
-                  "                     [--inject none|nan|stuck|dc|offset|blowup] [--inject-at S] [--expect CHECK]\n"
+                  "                     [--inject none|nan|stuck|dc|offset|blowup|subnormal|alloff|dropout] [--inject-at S] [--expect CHECK]\n"
                   "                     [--json FILE] [--quiet]\n");
     return 2;
 }
@@ -47,10 +47,10 @@ void writeJson (const char* path, const soak::Options& o, const soak::Summary& s
         std::fprintf (f, "%s\"%.0f\": %ld", i ? ", " : "", soak::kRates[i], s.secondsPerRate[i]);
     std::fprintf (f, "},\n  \"peak\": {");
     for (int st = 0; st < soak::stCount; ++st)
-        std::fprintf (f, "%s\"%s\": %.6g", st ? ", " : "", soak::stageName (st), (double) s.peak[st]);
+        std::fprintf (f, "%s\"%s\": %.9g", st ? ", " : "", soak::stageName (st), (double) s.peak[st]);
     std::fprintf (f, "},\n  \"subnormals\": %ld, \"max_abs_dc_mean_10s\": %.6g, \"max_silence_wait_s\": %.3f, \"max_drain_s\": %.3f, "
-                     "\"min_probe_rms\": %.6g,\n",
-                  s.subnormals, s.maxAbsDcMean, s.maxSilenceWait, s.maxDrain, s.minProbeRms);
+                     "\"min_probe_rms\": %.6g, \"min_hot_master_peak\": %.6g,\n",
+                  s.subnormals, s.maxAbsDcMean, s.maxSilenceWait, s.maxDrain, s.minProbeRms, s.minHotPeak);
     std::fprintf (f, "  \"cpu_ratio\": {\"p50\": %.4f, \"p99\": %.4f, \"p999\": %.4f, \"max\": %.4f, \"max_all_blocks\": %.4f, \"over_budget\": %ld},\n",
                   cpu[0], cpu[1], cpu[2], cpu[3], s.timing.maxCpuRatioAll, s.timing.overBudgetCpu);
     std::fprintf (f, "  \"wall_ratio\": {\"p50\": %.4f, \"p99\": %.4f, \"p999\": %.4f, \"max\": %.4f, \"max_all_blocks\": %.4f, \"over_budget\": %ld},\n",
@@ -111,10 +111,10 @@ int main (int argc, char** argv)
     const soak::Summary s = run.run();
     const double loadEnd = bench::loadAverage1m();
 
-    double cpu[4] = { soak::percentile (s.timing.cpuRatio, 0.5), soak::percentile (s.timing.cpuRatio, 0.99),
-                      soak::percentile (s.timing.cpuRatio, 0.999), soak::percentile (s.timing.cpuRatio, 1.0) };
-    double wall[4] = { soak::percentile (s.timing.wallRatio, 0.5), soak::percentile (s.timing.wallRatio, 0.99),
-                       soak::percentile (s.timing.wallRatio, 0.999), soak::percentile (s.timing.wallRatio, 1.0) };
+    double cpu[4] = { s.timing.cpuRatio.percentile (0.5), s.timing.cpuRatio.percentile (0.99),
+                      s.timing.cpuRatio.percentile (0.999), s.timing.cpuRatio.percentile (1.0) };
+    double wall[4] = { s.timing.wallRatio.percentile (0.5), s.timing.wallRatio.percentile (0.99),
+                       s.timing.wallRatio.percentile (0.999), s.timing.wallRatio.percentile (1.0) };
 
     std::printf ("simulated %.1f s in %.1f s wall (%.1fx real time), load %.1f at the end\n", s.seconds, s.wallSeconds,
                  s.wallSeconds > 0 ? s.seconds / s.wallSeconds : 0.0, loadEnd);
@@ -125,9 +125,9 @@ int main (int argc, char** argv)
         std::printf (" %.0f=%ld", soak::kRates[i], s.secondsPerRate[i]);
     std::printf ("\npeaks:");
     for (int st = 0; st < soak::stCount; ++st)
-        std::printf (" %s %.3g%s", soak::stageName (st), (double) s.peak[st], st + 1 < soak::stCount ? "," : "");
-    std::printf ("\nsubnormal samples %ld, max |DC| over 10 s %.3g, probe chord min RMS %.3g, drain max %.3f s, silence wait max %.2f s\n",
-                 s.subnormals, s.maxAbsDcMean, s.minProbeRms, s.maxDrain, s.maxSilenceWait);
+        std::printf (" %s %.7g%s", soak::stageName (st), (double) s.peak[st], st + 1 < soak::stCount ? "," : "");
+    std::printf ("\nsubnormal samples %ld, max |DC| over 10 s %.3g, probe min RMS %.3g, hot patch min master peak %.3g, drain max %.3f s, silence wait max %.2f s\n",
+                 s.subnormals, s.maxAbsDcMean, s.minProbeRms, s.minHotPeak, s.maxDrain, s.maxSilenceWait);
     std::printf ("CPU / real time per block (>= 32 samples, informational): p50 %.3f p99 %.3f p99.9 %.3f max %.3f; any block max %.3f; "
                  "over budget %ld\n",
                  cpu[0], cpu[1], cpu[2], cpu[3], s.timing.maxCpuRatioAll, s.timing.overBudgetCpu);

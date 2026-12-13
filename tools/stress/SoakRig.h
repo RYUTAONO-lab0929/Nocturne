@@ -12,31 +12,36 @@
 // changes, sample-rate changes by re-prepare and block sizes from 1 sample up,
 // including odd sizes.
 //
-// Checks (each one has a name; Checker::failure() reports the first that tripped):
+// Checks (each has a name; Summary::check holds the first that tripped):
 //   nonfinite  any NaN / Inf after the engine, the distortion, the effects, Master
 //              Volume or the output stage, or in a voice's envelope level
 //   bound      |x| above kStageBound before the output stage, or >= 1 after it
 //   subnormal  a subnormal sample at any stage while flush-to-zero is on (as in
 //              processBlock); counted, not failed, with --no-ftz
 //   dc         |mean| of the output over a 10 s window above kDcLimit
-//   dropout    a probe chord on a known patch that does not sound
+//   dropout    a probe note (on each voice alone) or the probe chord does not sound
 //   stuck      a voice still active long after its notes were released
 //   alloff     a voice still active right after All Sound Off
+//   headroom   the hot probe patch does not reach above full scale at Master Volume
+//              (so the output stage's limit was not exercised)
 //   silence    output not back below kSilencePeak within kSilenceSeconds once
 //              every voice is idle (accumulating DC, self-oscillating tails)
-// Probes: every probeEvery seconds the workload stops, loads a known patch (the
-// parameter defaults, keeping the current effect types and oscillator quality),
-// sends All Notes Off and checks the voices drain, plays a chord and checks it
-// sounds, releases it and checks the voices drain, then waits for silence. Every
-// second probe also checks All Sound Off.
+// Probes: every probeEvery seconds the workload stops and loads a known patch (the
+// parameter defaults, keeping the current effect types, fx on/off, oscillator
+// quality and stereo/mono). Then: All Notes Off, the voices must drain and the
+// output fall silent; six single notes, each held at amp sustain 0 so the next one
+// takes the next voice, must each sound alone (every voice checked); a six-note
+// chord must sound and drain when released; the same chord must stop at once on
+// All Sound Off; a hot patch must drive Master Volume's output above 1 while the
+// output stage keeps it below 1 (check `headroom`).
 //
 // Per-block CPU time (thread CPU and wall clock vs the block's real-time duration)
 // is recorded for information only: offline on a shared machine it is not a
 // pass/fail criterion.
 //
 // Fault injection (Options::inject, test-only, never in src/dsp) proves the checks
-// can fail: tests/performance/test_soak.cpp runs each fault and requires the
-// matching check to trip.
+// can fail: the ctest stress.soak_detects_* tests (CMakeLists.txt) run each fault
+// with --expect and require the matching check to trip.
 #pragma once
 
 #include <algorithm>
@@ -85,14 +90,16 @@ inline constexpr double kProbeDrainSeconds = 1.5;
 /** Before the probe patch's release applies, a voice may still be releasing with a
     20 s release (2 x 20 s to -80 dB). */
 inline constexpr double kFirstDrainSeconds = 45.0;
-/** The probe chord must reach this RMS (-60 dBFS) at the output. */
+/** Probe amp decay with sustain 0 (panel 0-127; about 0.15 s) for the one-voice-at-a-time check. */
+inline constexpr float kProbeVoiceDecay = 68.0f;
+/** Probe notes and the chord must reach this RMS (-60 dBFS) at the output. */
 inline constexpr double kProbeMinRms = 1.0e-3;
 
 inline constexpr std::array<double, 6> kRates { 44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0 };
 inline constexpr std::array<int, 12> kMaxBlocks { 1, 7, 32, 64, 128, 128, 256, 333, 512, 1024, 2048, 4096 };
 inline constexpr std::array<int, 10> kOddBlocks { 1, 2, 3, 5, 17, 31, 63, 127, 129, 1001 };
 
-enum class Inject { none, nan, stuck, dc, offset, blowup };
+enum class Inject { none, nan, stuck, dc, offset, blowup, subnormal, alloff, dropout };
 
 inline const char* injectName (Inject i) noexcept
 {
@@ -104,13 +111,16 @@ inline const char* injectName (Inject i) noexcept
         case Inject::dc: return "dc";
         case Inject::offset: return "offset";
         case Inject::blowup: return "blowup";
+        case Inject::subnormal: return "subnormal";
+        case Inject::alloff: return "alloff";
+        case Inject::dropout: return "dropout";
     }
     return "?";
 }
 
 inline bool parseInject (const char* s, Inject& out) noexcept
 {
-    for (auto i : { Inject::none, Inject::nan, Inject::stuck, Inject::dc, Inject::offset, Inject::blowup })
+    for (auto i : { Inject::none, Inject::nan, Inject::stuck, Inject::dc, Inject::offset, Inject::blowup, Inject::subnormal, Inject::alloff, Inject::dropout })
         if (! std::strcmp (s, injectName (i)))
         {
             out = i;
@@ -180,7 +190,9 @@ struct StageTap
 
 /** The plug-in's audio path without JUCE: NocturneProcessor::prepareToPlay,
     handleMidi and processBlock, step by step, on a ParamValues array standing in
-    for the APVTS. Keep it in step with PluginProcessor.cpp. */
+    for the APVTS (Chord Learn capture is message-thread bookkeeping and is left out).
+    tests/integration/test_soak_equivalence.cpp requires its output to be
+    bit-identical to the processor's; keep it in step with PluginProcessor.cpp. */
 class Chain
 {
 public:
@@ -271,6 +283,9 @@ public:
         tap.stage (stOutput, l, r, n);
     }
 
+    /** The last block's output (right == left on a mono bus). */
+    const float* outLeft() const noexcept { return left.data(); }
+    const float* outRight() const noexcept { return mono ? left.data() : right.data(); }
     const dsp::SynthEngine& getEngine() const noexcept { return engine; }
     double sampleRate() const noexcept { return sr; }
     int maxBlock() const noexcept { return maxBlockSize; }
@@ -333,9 +348,44 @@ private:
 };
 
 // ---------------------------------------------------------------- results
+/** Fixed-size histogram of per-block time / real time (no allocation while running):
+    bins of 0.002 up to 16; anything above counts in the top bin (max is kept separately). */
+class RatioHistogram
+{
+public:
+    static constexpr double kStep = 0.002;
+    static constexpr int kBins = 8000;
+    void add (double r) noexcept
+    {
+        const int b = r <= 0.0 ? 0 : (int) std::min ((double) kBins - 1, r / kStep);
+        ++bins[(size_t) b];
+        ++count;
+        maxSeen = std::max (maxSeen, r);
+    }
+    /** Upper edge of the bin holding the q-quantile (q = 1: the exact maximum). */
+    double percentile (double q) const noexcept
+    {
+        if (count == 0)
+            return 0.0;
+        if (q >= 1.0)
+            return maxSeen;
+        const auto want = (long long) std::ceil (q * (double) count);
+        long long seen = 0;
+        for (int b = 0; b < kBins; ++b)
+            if ((seen += bins[(size_t) b]) >= want)
+                return std::min (maxSeen, (b + 1) * kStep);
+        return maxSeen;
+    }
+
+private:
+    std::array<long long, kBins> bins {};
+    long long count = 0;
+    double maxSeen = 0.0;
+};
+
 struct Timing
 {
-    std::vector<float> cpuRatio, wallRatio; // blocks of >= 32 samples, as hosts use
+    RatioHistogram cpuRatio, wallRatio; // blocks of >= 32 samples, as hosts use
     double maxCpuRatioAll = 0, maxWallRatioAll = 0; // every block, 1-sample blocks included
     long overBudgetCpu = 0, overBudgetWall = 0;    // blocks >= 32 samples whose time exceeded their duration
     double activeCpuUs = 0, activeSamples = 0;     // workload
@@ -357,18 +407,11 @@ struct Summary
     double maxAbsDcMean = 0;
     double maxSilenceWait = 0, maxDrain = 0;
     double minProbeRms = 1e9;
+    double minHotPeak = 1e9; // Master Volume peak of the hot probe patch
     double wallSeconds = 0;
     Timing timing;
 };
 
-inline double percentile (std::vector<float> v, double q)
-{
-    if (v.empty())
-        return 0.0;
-    const auto k = (size_t) std::min ((double) v.size() - 1.0, q * (double) v.size());
-    std::nth_element (v.begin(), v.begin() + (long) k, v.end());
-    return v[k];
-}
 
 // ---------------------------------------------------------------- soak
 class Soak : private StageTap
@@ -382,8 +425,6 @@ public:
         if (opt.ftz)
             ftz = std::make_unique<bench::ScopedFlushToZero>();
         const auto wall0 = std::chrono::steady_clock::now();
-        res.timing.cpuRatio.reserve (1u << 20);
-        res.timing.wallRatio.reserve (1u << 20);
         prepare (48000.0, 128, false);
         nextProbe = std::min (opt.probeEvery, std::max (1.0, opt.seconds / 3.0));
         while (t < opt.seconds && ! res.failed)
@@ -430,7 +471,9 @@ private:
     void renderBlock (int n, bool quiet = false)
     {
         n = std::clamp (n, 1, chain.maxBlock());
-        std::stable_sort (queue.begin(), queue.begin() + numQueued, [] (const Event& a, const Event& b) { return a.pos < b.pos; });
+        for (int i = 1; i < numQueued; ++i) // stable insertion sort by position (a handful of events)
+            for (int j = i; j > 0 && queue[(size_t) j - 1].pos > queue[(size_t) j].pos; --j)
+                std::swap (queue[(size_t) j - 1], queue[(size_t) j]);
         for (int e = 0; e < numQueued; ++e)
             queue[(size_t) e].pos = std::min (queue[(size_t) e].pos, n);
         const double c0 = bench::threadCpuUs();
@@ -445,8 +488,8 @@ private:
         tm.maxWallRatioAll = std::max (tm.maxWallRatioAll, wall / budget);
         if (n >= 32)
         {
-            tm.cpuRatio.push_back ((float) (cpu / budget));
-            tm.wallRatio.push_back ((float) (wall / budget));
+            tm.cpuRatio.add (cpu / budget);
+            tm.wallRatio.add (wall / budget);
             tm.overBudgetCpu += cpu > budget ? 1 : 0;
             tm.overBudgetWall += wall > budget ? 1 : 0;
         }
@@ -494,6 +537,9 @@ private:
     {
         if (st == stMaster)
             injectFault (l, r, n);
+        if (st == stEngine && opt.inject == Inject::dropout && t >= opt.injectAt) // a dead engine
+            for (int i = 0; i < n; ++i)
+                l[i] = r[i] = 0.0f;
         float peak = 0.0f;
         for (int ch = 0; ch < (r == l ? 1 : 2); ++ch)
         {
@@ -507,11 +553,16 @@ private:
                     fail ("nonfinite", "%s output: sample %d of channel %d is %f", stageName (st), i, ch, (double) v);
                     return;
                 }
-                if (a != 0.0f && a < FLT_MIN)
+                // By bit pattern: with flush-to-zero on, a float compare would read a
+                // subnormal as 0.
+                uint32_t bits;
+                std::memcpy (&bits, &v, sizeof bits);
+                if ((bits & 0x7F800000u) == 0 && (bits & 0x007FFFFFu) != 0)
                 {
                     ++res.subnormals;
                     if (opt.ftz)
-                        fail ("subnormal", "%s output: subnormal %g with flush-to-zero on", stageName (st), (double) v);
+                        fail ("subnormal", "%s output: subnormal sample (bits 0x%08x) with flush-to-zero on", stageName (st),
+                              (unsigned) bits);
                 }
                 peak = std::max (peak, a);
             }
@@ -533,7 +584,10 @@ private:
             lastSamples += n;
         }
         if (st == stMaster)
+        {
             lastPeakMaster = peak;
+            hotPeak = std::max (hotPeak, peak);
+        }
     }
 
     void injectFault (float* l, float* r, int n) noexcept
@@ -562,6 +616,12 @@ private:
                         r[i] += 0.3f;
                 }
                 break;
+            case Inject::subnormal: // one subnormal sample, written by bit pattern (no FP arithmetic)
+            {
+                const uint32_t bits = 0x00000123u;
+                std::memcpy (&l[n / 2], &bits, sizeof bits);
+                break;
+            }
             case Inject::blowup: // gain growing as exp(3 t)
             {
                 const float g = (float) std::exp (3.0 * (t - opt.injectAt));
@@ -574,7 +634,9 @@ private:
                 break;
             }
             case Inject::none:
-            case Inject::stuck: break;
+            case Inject::stuck:
+            case Inject::alloff:
+            case Inject::dropout: break;
         }
     }
 
@@ -653,7 +715,8 @@ private:
         for (int k = 0; k < count; ++k)
         {
             const auto i = (std::size_t) rng.intIn (0, (int) state::kParamCount - 1);
-            setParam (i, randomValue (i));
+            if (state::kParams[i].automatable) // hosts cannot automate the others; presets still set them
+                setParam (i, randomValue (i));
         }
     }
 
@@ -893,6 +956,32 @@ private:
         }
     }
 
+    static std::size_t idx (const char* id) noexcept { return *state::indexOf (id); }
+
+    /** Renders `seconds` and returns the RMS of the output's left channel over it. */
+    double measureRms (double seconds)
+    {
+        lastSumSquares = 0;
+        lastSamples = 0;
+        renderUntil (seconds, [] { return false; }, false);
+        return std::sqrt (lastSumSquares / (double) std::max (1L, lastSamples));
+    }
+
+    /** Releases the notes, then requires every voice to drain and the output to fall silent. */
+    void releaseAndDrain (std::initializer_list<int> notes, int skipNote, const char* what)
+    {
+        const auto& engine = chain.getEngine();
+        for (int note : notes)
+            if (note != skipNote)
+                queueEvent (Event::noteOff, 0, note);
+        const double d = renderUntil (kProbeDrainSeconds, [&] { return engine.activeVoiceCount() == 0; }, false);
+        if (d < 0)
+            return fail ("stuck", "%d voice(s) still active %.1f s after %s was released (release about 0.25 s)",
+                         engine.activeVoiceCount(), kProbeDrainSeconds, what);
+        res.maxDrain = std::max (res.maxDrain, d);
+        waitForSilence (what);
+    }
+
     void probe()
     {
         ++res.probes;
@@ -900,8 +989,8 @@ private:
         // Known patch: the defaults, keeping the effect types, fx on/off and quality in use.
         auto v = state::defaults();
         for (const char* keep : { pid::fxOn, pid::fxAType, pid::fxBType, pid::oscQuality, pid::stereoMono })
-            v[*state::indexOf (keep)] = chain.values[*state::indexOf (keep)];
-        v[*state::indexOf (pid::aenvR)] = kProbeRelease;
+            v[idx (keep)] = chain.values[idx (keep)];
+        v[idx (pid::aenvR)] = kProbeRelease;
         chain.values = v;
         sustain = false;
         held.clear();
@@ -914,44 +1003,91 @@ private:
             return fail ("stuck", "%d voice(s) still active %.0f s after All Notes Off", engine.activeVoiceCount(), kFirstDrainSeconds);
         waitForSilence ("All Notes Off");
 
-        // 2. A chord on the known patch sounds.
-        static constexpr int chord[] = { 48, 55, 60, 64, 67 };
+        // 2. Every voice sounds on its own. Amp sustain 0: a held note decays to level 0
+        //    and keeps its voice busy but silent, so the next note takes the next free
+        //    voice and is heard alone. A dead voice (silent, or stuck at 0) fails here.
+        chain.values[idx (pid::aenvS)] = 0.0f;
+        chain.values[idx (pid::aenvD)] = kProbeVoiceDecay;
+        chain.values[idx (pid::fxOn)] = 0.0f; // no effect tail of the previous note in the measurement
+        static constexpr int single[] = { 50, 53, 57, 62, 65, 69 };
+        unsigned covered = 0;
+        for (int note : single)
+        {
+            queueEvent (Event::noteOn, 0, note, 0.8f);
+            renderBlock (1);
+            int voice = -1;
+            for (int k = 0; k < dsp::SynthEngine::kNumVoices; ++k)
+                if (engine.getVoice (k).isGateOn() && engine.getVoice (k).getNote() == note)
+                    voice = k;
+            renderUntil (0.01, [] { return false; }, false); // attack
+            const double rms = measureRms (0.03);
+            res.minProbeRms = std::min (res.minProbeRms, rms);
+            if (res.failed)
+                return;
+            if (voice < 0 || rms < kProbeMinRms)
+                return fail ("dropout", "probe note %d alone on voice %d: output RMS %g (min %g)", note, voice, rms, kProbeMinRms);
+            covered |= 1u << voice;
+            const auto& vc = engine.getVoice (voice);
+            if (renderUntil (2.0, [&] { return vc.getAmpLevel() == 0.0f; }, false) < 0)
+                return fail ("stuck", "voice %d did not decay to its sustain level 0 within 2 s", voice);
+        }
+        if (covered != (1u << dsp::SynthEngine::kNumVoices) - 1)
+            return fail ("dropout", "single probe notes reached only voices 0x%x of 0x3f", covered);
+        queueEvent (Event::allNotesOff, 0);
+        if (renderUntil (kProbeDrainSeconds, [&] { return engine.activeVoiceCount() == 0; }, false) < 0)
+            return fail ("stuck", "%d voice(s) still active after the single probe notes", engine.activeVoiceCount());
+        chain.values[idx (pid::aenvS)] = v[idx (pid::aenvS)];
+        chain.values[idx (pid::aenvD)] = v[idx (pid::aenvD)];
+        chain.values[idx (pid::fxOn)] = v[idx (pid::fxOn)];
+        waitForSilence ("the single probe notes");
+
+        // 3. A six-note chord sounds on all six voices, then drains when released.
+        static constexpr int chord[] = { 48, 55, 60, 64, 67, 71 };
         for (int note : chord)
             queueEvent (Event::noteOn, 0, note, 0.8f);
         renderUntil (0.1, [] { return false; }, false);
-        lastSumSquares = 0;
-        lastSamples = 0;
-        renderUntil (0.2, [] { return false; }, false);
-        const double rms = std::sqrt (lastSumSquares / std::max (1L, lastSamples));
+        const double rms = measureRms (0.2);
         res.minProbeRms = std::min (res.minProbeRms, rms);
-        if (! res.failed && (rms < kProbeMinRms || engine.activeVoiceCount() != 5))
-            return fail ("dropout", "probe chord: output RMS %g (min %g), %d voices active (want 5)", rms, kProbeMinRms,
+        if (! res.failed && (rms < kProbeMinRms || engine.activeVoiceCount() != 6))
+            return fail ("dropout", "probe chord: output RMS %g (min %g), %d voices active (want 6)", rms, kProbeMinRms,
                          engine.activeVoiceCount());
-
-        // 3. Released, the voices drain within the probe release.
         const bool stuckFault = opt.inject == Inject::stuck && t >= opt.injectAt;
-        for (int note : chord)
-            if (! (stuckFault && note == 60)) // fault: the note-off for one key is lost
-                queueEvent (Event::noteOff, 0, note);
-        d = renderUntil (kProbeDrainSeconds, [&] { return engine.activeVoiceCount() == 0; }, false);
-        if (d < 0)
-            return fail ("stuck", "%d voice(s) still active %.1f s after their notes were released (release about 0.25 s)",
-                         engine.activeVoiceCount(), kProbeDrainSeconds);
-        res.maxDrain = std::max (res.maxDrain, d);
-        waitForSilence ("the probe chord's release");
+        releaseAndDrain ({ 48, 55, 60, 64, 67, 71 }, stuckFault ? 60 : -1, "the probe chord"); // fault: one note-off lost
+        if (res.failed)
+            return;
 
-        // 4. Every second probe: All Sound Off silences the voices at once.
-        if (res.probes % 2 == 0 && ! res.failed)
-        {
-            for (int note : chord)
-                queueEvent (Event::noteOn, 0, note, 0.8f);
-            renderUntil (0.05, [] { return false; }, false);
+        // 4. All Sound Off silences all six voices at once.
+        for (int note : chord)
+            queueEvent (Event::noteOn, 0, note, 0.8f);
+        renderUntil (0.05, [] { return false; }, false);
+        if (! (opt.inject == Inject::alloff && t >= opt.injectAt)) // fault: the CC 120 is lost
             queueEvent (Event::allSoundOff, 0);
-            renderBlock (1);
-            if (engine.activeVoiceCount() != 0)
-                return fail ("alloff", "%d voice(s) active right after All Sound Off", engine.activeVoiceCount());
-            waitForSilence ("All Sound Off");
-        }
+        renderBlock (1);
+        if (engine.activeVoiceCount() != 0)
+            return fail ("alloff", "%d voice(s) active right after All Sound Off", engine.activeVoiceCount());
+        waitForSilence ("All Sound Off");
+        if (res.failed)
+            return;
+
+        // 5. Headroom: a hot patch drives Master Volume's output past full scale, and
+        //    the output stage must still keep it below 1 (the bound check).
+        chain.values[idx (pid::osc1Level)] = 127.0f;
+        chain.values[idx (pid::osc2Level)] = 127.0f;
+        chain.values[idx (pid::subLevel)] = 127.0f;
+        chain.values[idx (pid::noiseLevel)] = 127.0f;
+        chain.values[idx (pid::lpfRes)] = 255.0f;
+        chain.values[idx (pid::unisonOn)] = 1.0f;
+        chain.values[idx (pid::unisonMode)] = 5.0f; // 6 voices
+        chain.values[idx (pid::masterVolume)] = 1.0f;
+        chain.values[idx (pid::fxOn)] = 0.0f;
+        queueEvent (Event::noteOn, 0, 48, 1.0f);
+        renderUntil (0.05, [] { return false; }, false);
+        hotPeak = 0.0f;
+        renderUntil (0.2, [] { return false; }, false);
+        res.minHotPeak = std::min (res.minHotPeak, (double) hotPeak);
+        if (! res.failed && ! (hotPeak > 1.0f))
+            return fail ("headroom", "hot probe patch: Master Volume output peak %g, expected above 1", (double) hotPeak);
+        releaseAndDrain ({ 48 }, -1, "the hot probe note");
     }
 
     Options opt;
@@ -973,5 +1109,6 @@ private:
     double lastSumSquares = 0;
     long lastSamples = 0;
     float injDc = 0;
+    float hotPeak = 0;
 };
 } // namespace nocturne::soak
