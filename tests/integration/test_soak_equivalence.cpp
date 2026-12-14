@@ -4,13 +4,23 @@
 // processor's processBlock, handleMidi or parameter reading changes, this fails
 // until the rig is brought back in step, so the soak keeps testing the real path.
 //
-// Parameter CCs and NRPNs (NOC-MIDI-001) are part of the stream. Nothing here
-// runs a message loop, so the processor's message timer never fires and its
-// received values stay pending (live, not yet in the APVTS); the rig likewise
-// never calls deliverMidi(). Both then skip host writes to those parameters at
-// the block start, the same rule on both sides.
+// Parameter CCs and NRPNs (NOC-MIDI-001) are part of the stream, on random
+// channels (ParamReceiver keeps an NRPN selection per channel). Nothing here
+// runs a message loop, so the processor's message timer never fires by itself:
+// at random block boundaries the test does its job on both sides
+// (applyMidiParameterChanges / deliverMidi) and requires the host values (APVTS
+// raw values / rig values) to match bit for bit. Between deliveries received
+// values stay pending and host writes to them are skipped; after a delivery a
+// host write to a delivered parameter (often back to its old value) must reach
+// the sound again (#194).
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <bit>
+#include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <vector>
 
@@ -81,8 +91,10 @@ void randomEvent (soak::Rng& rng, int pos, juce::MidiBuffer& midi, std::vector<s
         case 10: case 11: case 12:
         {
             // Parameter MIDI: a documented CC, a 14-bit NRPN, a data step or a
-            // stray data byte; channel 1 or 2 (each keeps its own NRPN selection).
-            const int ch = rng.chance (0.8) ? 1 : 2;
+            // stray data byte, on any channel (each keeps its own NRPN selection;
+            // MPE is off, so every channel reaches the receiver). Channel 1 half
+            // the time, so selections are often reused.
+            const int ch = rng.chance (0.5) ? 1 : rng.intIn (2, 16);
             auto cc = [&] (int number, int value) {
                 midi.addEvent (juce::MidiMessage::controllerEvent (ch, number, value), pos);
                 ev.push_back ({ pos, E::controller, number, (float) value, ch });
@@ -107,10 +119,12 @@ void randomEvent (soak::Rng& rng, int pos, juce::MidiBuffer& midi, std::vector<s
         }
         default:
         {
-            const int k = rng.intIn (0, 2);
-            midi.addEvent (k == 0 ? juce::MidiMessage::allSoundOff (1)
-                           : k == 1 ? juce::MidiMessage::controllerEvent (1, 121, 0) : juce::MidiMessage::allNotesOff (1), pos);
-            ev.push_back ({ pos, k == 0 ? E::allSoundOff : k == 1 ? E::resetControllers : E::allNotesOff, 0, 0.0f, 1 });
+            // Any channel: with MPE off they act on every channel; Reset All
+            // Controllers also clears that channel's NRPN selection.
+            const int k = rng.intIn (0, 2), ch = rng.chance (0.5) ? 1 : rng.intIn (2, 16);
+            midi.addEvent (k == 0 ? juce::MidiMessage::allSoundOff (ch)
+                           : k == 1 ? juce::MidiMessage::controllerEvent (ch, 121, 0) : juce::MidiMessage::allNotesOff (ch), pos);
+            ev.push_back ({ pos, k == 0 ? E::allSoundOff : k == 1 ? E::resetControllers : E::allNotesOff, 0, 0.0f, ch });
             break;
         }
     }
@@ -153,15 +167,66 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed)
     NoTap tap;
     juce::AudioBuffer<float> buf (channels, maxBlock);
     double energy = 0.0;
+
+    std::array<std::atomic<float>*, state::kParamCount> raw {};
+    for (std::size_t i = 0; i < state::kParamCount; ++i)
+        raw[i] = p.getState().getRawParameterValue (state::kParams[i].id);
+    auto hostsAgree = [&] {
+        for (std::size_t i = 0; i < state::kParamCount; ++i)
+            if (std::bit_cast<std::uint32_t> (c.values[i]) != std::bit_cast<std::uint32_t> (raw[i]->load()))
+                return false;
+        return true;
+    };
+    // Parameters a delivery changed, with their host value before it: a later
+    // host write puts that value back (the resync after delivery).
+    std::vector<std::size_t> delivered;
+    std::array<float, state::kParamCount> beforeDelivery {};
+    int deliveries = 0, deliveredValues = 0, resyncs = 0, pendingBlocks = 0;
+    // The message timer on both sides; false when the counts or host values differ.
+    auto deliverBoth = [&] {
+        const auto before = c.values;
+        const int fromProcessor = p.applyMidiParameterChanges();
+        const int fromRig = c.deliverMidi();
+        if (fromProcessor != fromRig || ! hostsAgree())
+            return false;
+        ++deliveries;
+        deliveredValues += fromRig;
+        for (std::size_t i = 0; i < state::kParamCount; ++i)
+            if (c.values[i] != before[i]
+                && std::find (delivered.begin(), delivered.end(), i) == delivered.end())
+            {
+                delivered.push_back (i);
+                beforeDelivery[i] = before[i];
+            }
+        return true;
+    };
+
     for (int b = 0; b < 400; ++b)
     {
         const int n = rng.chance (0.5) ? maxBlock : rng.intIn (1, maxBlock); // odd sizes included
+        // About every fourth block boundary, before or after this block's host writes.
+        const bool deliver = rng.chance (0.25), deliverFirst = rng.chance (0.5);
+        if (deliver && deliverFirst && ! deliverBoth())
+            return b;
         for (int k = rng.intIn (0, 3); k > 0; --k)
         {
             const auto i = (std::size_t) rng.intIn (0, (int) state::kParamCount - 1);
             if (state::kParams[i].automatable && ! keepAudible (i))
                 setBoth (p, c, i, randomValue (rng, i));
         }
+        // A host write to a parameter MIDI moved: usually back to its value
+        // before the delivery (the processor's live value must follow it, as a
+        // host value that "did not change" would not), else a random one.
+        if (! delivered.empty() && rng.chance (0.3))
+        {
+            const auto at = (std::size_t) rng.intIn (0, (int) delivered.size() - 1);
+            const auto i = delivered[at];
+            delivered.erase (delivered.begin() + (std::ptrdiff_t) at);
+            setBoth (p, c, i, rng.chance (0.7) ? beforeDelivery[i] : randomValue (rng, i));
+            ++resyncs;
+        }
+        if (deliver && ! deliverFirst && ! deliverBoth())
+            return b;
         // The sequencer's actions (not automatable, so skipped above) and
         // sequence loads, on both sides (NOC-SEQ-002).
         if (rng.chance (0.1))
@@ -208,16 +273,24 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed)
             for (int i = 0; i < n; ++i)
                 energy += (double) want[i] * want[i];
         }
+        // Received values the host side (APVTS / rig values) does not have yet.
+        for (std::size_t i = 0; i < state::kParamCount; ++i)
+            if (p.getLiveValue (state::kParams[i].id) != raw[i]->load())
+            {
+                ++pendingBlocks;
+                break;
+            }
     }
     REQUIRE (energy > 1.0); // something was played, so equality means something
-    // The CC / NRPN path ran: some parameters play a received value the host
-    // side (APVTS / rig values) does not have yet.
-    int received = 0;
-    for (std::size_t i = 0; i < state::kParamCount; ++i)
-        received += p.getLiveValue (state::kParams[i].id) != p.getState().getRawParameterValue (state::kParams[i].id)->load() ? 1 : 0;
-    REQUIRE (received >= 5);
+    // Every path ran: values played while pending, deliveries that wrote
+    // received values to the host, and host writes after a delivery.
+    CHECK (pendingBlocks >= 20);
+    CHECK (deliveries >= 50);
+    CHECK (deliveredValues >= 20);
+    CHECK (resyncs >= 10);
     for (std::size_t i = 0; i < state::kParamCount; ++i)
         REQUIRE (c.liveValue (i) == p.getLiveValue (state::kParams[i].id));
+    REQUIRE (deliverBoth()); // what is still pending, then every host value agrees
     REQUIRE (c.sequence() == p.getSequence()); // recordings and loads agree too
     return -1;
 }
@@ -229,4 +302,49 @@ TEST_CASE ("Soak rig output is bit-identical to NocturneProcessor", "[plugin][so
     SECTION ("48 kHz, max block 128, stereo") { CHECK (firstMismatch (48000.0, 128, 2, 11) == -1); }
     SECTION ("96 kHz, max block 333, stereo") { CHECK (firstMismatch (96000.0, 333, 2, 12) == -1); }
     SECTION ("44.1 kHz, max block 64, mono bus") { CHECK (firstMismatch (44100.0, 64, 1, 13) == -1); }
+}
+
+TEST_CASE ("Soak rig host write equals the APVTS after applyMidiParameterChanges", "[plugin][soak]")
+{
+    // soak::Chain::hostValueAfterWrite against the real parameters, for every
+    // parameter: the write applyMidiParameterChanges makes (copied here, as no
+    // MIDI is needed to call it) over old values far from, equal to and within
+    // a few ulps of the new one, where the APVTS keeps the old value. The soak
+    // workload above rarely reaches those cases (#194).
+    JuceSession session;
+    NocturneProcessor p;
+    soak::Rng rng (21);
+    int keptOld = 0, moved = 0;
+    for (std::size_t i = 0; i < state::kParamCount; ++i)
+    {
+        auto* prm = p.getState().getParameter (state::kParams[i].id);
+        auto* raw = p.getState().getRawParameterValue (state::kParams[i].id);
+        const auto& s = state::kParams[i];
+        auto write = [&] (float v) { prm->setValueNotifyingHost (prm->convertTo0to1 (v)); };
+        for (int k = 0; k < 300; ++k)
+        {
+            // Received values: integers for discrete kinds, any in-range float otherwise.
+            float v = k == 0 ? s.min : k == 1 ? s.max : (float) rng.range (s.min, s.max);
+            if (s.kind != state::Kind::continuous)
+                v = std::round (v);
+            write (rng.chance (0.5) ? (float) rng.range (s.min, s.max) : v);
+            if (rng.chance (0.5)) // the old value a few ulps from the new one
+            {
+                const float near = soak::Chain::hostValueAfterWrite (i, v, raw->load());
+                float o = near;
+                for (int u = rng.intIn (-3, 3); u != 0; u += u > 0 ? -1 : 1)
+                    o = std::nextafter (o, u > 0 ? s.max : s.min);
+                write (o);
+            }
+            const float old = raw->load();
+            write (v);
+            const float got = raw->load();
+            INFO ("parameter " << s.id << ", v " << v << ", old " << old);
+            REQUIRE (std::bit_cast<std::uint32_t> (got) == std::bit_cast<std::uint32_t> (soak::Chain::hostValueAfterWrite (i, v, old)));
+            keptOld += got == old && got != v ? 1 : 0;
+            moved += got != v ? 1 : 0;
+        }
+    }
+    CHECK (keptOld >= 20); // the approximatelyEqual branch ran
+    CHECK (moved >= 20);   // values that do not survive the round trip exactly
 }
