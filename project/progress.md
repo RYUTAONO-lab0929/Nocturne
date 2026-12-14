@@ -566,3 +566,16 @@ Resume: open the repo in Claude Code and run
 - Evidence tags: still no MEASURED data (the preset sounding times are the test's own render measurements).
 - Not verified: listening, auval, Ableton Live loading, M1 CPU, a real GitHub release, and any hardware comparison (no hardware data).
 - Next: #211, #170, #181, #192-#194, #226, the follow-ups in #205 and #202, and #200 once the owner has run ABLETON M22.
+
+## Iteration 54 — 2026-12-14
+- Merged in this batch (2 PRs, one at a time, each on current main):
+  - #228: status record for iteration 53 (squash ed64f70).
+  - #229 (for #226): a zone change also ends the sequencer's notes and the arpeggiator's keys. When: while MPE is on, a zone change ends notes the same way All Notes Off (CC 123) does; this covers an MPE Configuration Message that changes the zone, and the zone reset after a state load when the zone changed. What ends: the sequencer's notes (playback continues), the arpeggiator's keys (latched ones too) and the engine's notes; a zone change also resets every channel's bend and CC 74, which All Notes Off keeps, and its pressure, which All Notes Off already clears. What stays: the sustain pedal and Hold. MPE off: a zone change ends nothing. Code: endNotesAsAllNotesOff is now the single body of CC 123, and endNotesForZoneChange calls it and then resets the channels. Docs: MIDI_IMPLEMENTATION, USER_MANUAL and FEATURE_PARITY updated. All of this is INFERRED plug-in behaviour. Mutants: the author killed 12 of 12; the reviewer's round-1 survivors (zone detection ignoring the RPN selection; no channel reset) are killed by new tests. Optional follow-up noted by the reviewer: the pressure reset is not directly tested (same code path as bend and CC 74). Approved by the independent reviewer after 2 rounds (no GitHub review). Squash-merged as b03a082. Issue #226 is now in the CLOSED state.
+- In progress: #211 a11y valueChanged test gap (no PR yet); #200 still waits on the owner's ABLETON M22.
+- Test totals on main after #229 (b03a082), verified from the PR #229 CI run 49208355471 on fc14dd2 (all 3 jobs SUCCESS; fc14dd2 and b03a082 have the same tree, 1a8b144) and by counting TEST_CASEs in tests/integration: plug-in tests 174 cases, dsp ctest 550/550 (stress label 10/10; under ASan ctest reports the perf CPU guard as skipped), pytest 168 passed. The DSP job took 13m22s.
+- CI on main: the run on 375b8cf (#227, run 49199560833), in progress at iteration 53: all 3 jobs SUCCESS. The run on ed64f70 (#228, run 49203804232): all 3 jobs SUCCESS. The run on b03a082 (#229, run 49209972336) was in progress when this was written (pytest SUCCESS; DSP and plug-in jobs still running).
+- Issues: #226 now CLOSED. Still open from earlier: #200 (owner ABLETON M22), #202, #205, #211.
+- Owner / hardware only: the Ableton checks M1-M23 in docs/validation/ABLETON.md (M22 is also what #200 waits on; M23 is MPE); hardware calibration #19 and #70-#72; #196 item 3 (real-release run); human audition of the 100 UNVERIFIED factory presets.
+- Evidence tags: still no MEASURED data.
+- Not verified: listening, auval, Ableton Live loading, M1 CPU, a real GitHub release, and any hardware comparison (no hardware data).
+- Next: #211, #170, #181, #192-#194, the follow-ups in #205 and #202, and #200 once the owner has run ABLETON M22.
