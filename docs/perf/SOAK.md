@@ -269,7 +269,7 @@ measured for the committed seeds only.
   A's 26 kills. The #255 review replaced it.)
 - **Known limit.** 4 of the 72 runs have no audible block after the re-prepare at block 200, so a
   mutant that silences blocks 200 and later on both sides fails only 1 of the 72 runs. The floor
-  counts blocks over the whole run. Found in the #255 review; a follow-up issue tracks it.
+  counts blocks over the whole run. Found in the #255 review; #256 tracks it.
 - **CI.** The sweep step has `timeout-minutes: 5` (about 26 s in CI), as the pluginval step has a
   timeout of its own.
 
