@@ -341,5 +341,9 @@ if(NOCTURNE_BUILD_TESTS)
             nocturne_dsp NocturneFonts juce::juce_audio_utils Catch2::Catch2WithMain
             juce::juce_recommended_config_flags)
         catch_discover_tests(nocturne_plugin_tests)
+        # The soak equivalence test over 24 seeds and the #250 variants: hidden
+        # from the default run (about 15 s), run with the stress label.
+        add_test(NAME stress.soak_equivalence_sweep COMMAND nocturne_plugin_tests "[soak-sweep]")
+        set_tests_properties(stress.soak_equivalence_sweep PROPERTIES LABELS stress TIMEOUT 300)
     endif()
 endif()

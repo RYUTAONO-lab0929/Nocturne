@@ -101,6 +101,8 @@ jobs:
         run: |
           cmake --build --preset release --target nocturne_plugin_tests
           ./build/release/nocturne_plugin_tests_artefacts/Release/nocturne_plugin_tests
+      - name: Soak equivalence seed sweep (#250, hidden from the default run)
+        run: ./build/release/nocturne_plugin_tests_artefacts/Release/nocturne_plugin_tests "[soak-sweep]"
       - name: Upload GUI snapshot diffs (on failure)
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
