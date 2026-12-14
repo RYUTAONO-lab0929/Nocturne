@@ -315,7 +315,7 @@ add(B, "Rubber Floor", "Resonant, squelchy pluck bass; acid-tinged lines at low 
     lpf_resonance=170, lpf_cutoff=80, lpf_env_amount=210, fenv_decay=60, fenv_sustain=0, osc2_level=0)
 add(B, "Dark Matter", "Distorted, gritty bass with a buried sub; heavier tracks", BASS,
     distortion=40, lpf_cutoff=90, osc1_level=80, osc2_level=60, sub_level=40)
-add(B, "Felt Hammer", "Short, dull bass pluck; muted, plucked basslines under keys", BASS,
+add(B, "Felt Hammer", "Dull bass pluck that rings for most of a second; muted basslines under keys", BASS,
     aenv_decay=98, aenv_sustain=0, aenv_release=72, fenv_decay=66, fenv_sustain=0, lpf_cutoff=84, lpf_resonance=30)
 add(B, "Pulse Width Bass", "Hollow, pulse-width-modulated bass; funk-leaning lines", BASS,
     osc1_shape=254, osc1_pw=70, lfo_freq=60, lfo_initial_amt=40, lfo_dest_pw12=1)
@@ -371,10 +371,10 @@ add(B, "Chapel Drawbar", "Square-wave organ with an octave above, steady sustain
 add(B, "Music Box", "Bell-like plucked keys in a hall; lullaby figures", KEYS,
     osc1_shape=0, osc2_freq=43, osc2_level=36, aenv_decay=96, aenv_sustain=0, aenv_release=96, lpf_cutoff=122,
     fx_b_type=HALL, fx_b_param1=170)
-add(B, "Smoky Clav", "Snappy, resonant clavinet-like keys; funky comping", KEYS,
+add(B, "Smoky Clav", "Resonant clavinet-like keys with a medium decay; funky comping", KEYS,
     osc1_shape=254, osc1_pw=50, osc2_level=0, lpf_resonance=100, lpf_cutoff=104, fenv_decay=74, aenv_decay=94,
     aenv_sustain=0, aenv_release=72, osc1_level=112, fx_b_mix=15)
-add(B, "Toy Harpsichord", "Bright, short plucked keys with Osc 2 a fifth up; baroque-flavoured ostinatos", KEYS,
+add(B, "Toy Harpsichord", "Bright plucked keys with a ringing decay and Osc 2 a fifth up; baroque-flavoured ostinatos", KEYS,
     osc1_shape=127, osc2_freq=31, osc2_level=46, aenv_decay=96, aenv_sustain=0, aenv_release=70, lpf_cutoff=124,
     fx_a_type=0)
 
@@ -392,7 +392,7 @@ add(B, "Slow Machine", "Osc 2 as a slow low-frequency modulator of Osc 1's shape
     osc2_low_freq=1, osc2_freq=10, polymod_osc2_amt=200, polymod_dest_shape1=1, osc2_level=0)
 add(B, "Metal Rain", "Hard sync with Osc 2 sweeping Osc 1; scraping, metallic lines", EXP,
     osc1_sync=1, osc1_freq=40, polymod_osc2_amt=170, polymod_dest_freq1=1, osc2_freq=12)
-add(B, "Fractured Mirror", "Flanged, resonant noise bursts; experimental percussion", EXP,
+add(B, "Fractured Mirror", "Flanged, resonant noise hits with a ringing tail; experimental percussive textures", EXP,
     noise_level=127, osc1_level=0, osc2_level=0, aenv_attack=10, aenv_decay=104, aenv_sustain=0, aenv_release=80,
     lpf_resonance=120, lpf_cutoff=132, fx_a_type=FLANGER2, fx_a_mix=60, fx_a_param1=100, fx_a_param2=100)
 add(B, "Spring Junkyard", "Plucked tones crashing into a spring reverb; industrial ambience", EXP,
