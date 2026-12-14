@@ -245,6 +245,45 @@ measured for the committed seeds only.
 | CC 121 keeps the pedal | fail | CC 121 fails (both) | 37 (17 seeds) |
 | prepare skips `seq.reset()` | fail (block 202) | pass | 13 (10 seeds) |
 
+#253 (follow-ups from the #252 review) tightened the sweep without touching the committed sections
+(their RNG stream and counts are unchanged):
+
+- **Liveness.** Summed energy rests on a few loud notes (quietest run 0.027, against the old floor
+  of 0.01). Each run must now also be audible (block peak above 1e-4, -80 dBFS) in at least 20 of
+  its 400 blocks; the fewest over the 72 runs is 69 (seed 23, plain), so the margin is 3.45x. The
+  energy floor stays as a backstop, lowered to 0.001 (27x below 0.027). For reference, the fewest
+  non-zero output samples in a run is 15 058 (seed 11 with Clock Value pinned; the count depends on
+  block sizes and tails, so it is not used as the floor). Local engineering numbers, Release, not
+  MEASURED data.
+- **Invariant.** The sweep keeps `resyncs <= deliveredValues`, which holds for every seed.
+- **Clock Value variant.** Seed 10 plays 32nd notes in the sequencer window anyway, so pinning
+  32nd notes played exactly its plain run. The sweep now requires each variant's output (an FNV-1a
+  hash of every sample's bits) to differ from the plain run's for the same seed, compared only when
+  both runs matched the processor throughout. The Clock Value variant still pins 32nd notes; only
+  when that output equals the plain run's is it run again with 16th notes, and that run counts. Of
+  the 24 seeds only seed 10 falls back today, so 23 seeds keep 32nd-note coverage (#252's mutant A,
+  CC 120 keeping the pedal in the rig, still fails 26 of the 72 runs); the sweep fails if more than
+  3 seeds fall back. Holding the value draws no random numbers. Seed 7 was not affected: its output
+  changes, with little change in energy. (A first version pinned 16th notes wherever Clock Value
+  was already 32nd at the window's start: seeds 3, 9, 10, 13, 15 and 21, which lost one of mutant
+  A's 26 kills. The #255 review replaced it.)
+- **Known limit.** 4 of the 72 runs have no audible block after the re-prepare at block 200, so a
+  mutant that silences blocks 200 and later on both sides fails only 1 of the 72 runs. The floor
+  counts blocks over the whole run. Found in the #255 review; #256 tracks it.
+- **CI.** The sweep step has `timeout-minutes: 5` (about 26 s in CI), as the pluginval step has a
+  timeout of its own.
+
+| mutant (test, #253) | sweep result |
+|---|---|
+| output zeroed on both sides (equal, silent) | 72 of 72 runs fail the audible-block floor (0 >= 20); committed sections fail too |
+| output kept in one block of 25 only, both sides | 72 of 72 runs fail the audible-block floor (2-14 blocks) |
+| `resyncs <= deliveredValues` flipped | 72 of 72 runs fail |
+| resyncs over-counted (4 per resync) | 72 of 72 runs fail the invariant |
+| 16th-note rerun removed (32nd always) | seed 10's Clock Value variant fails (output equals the plain run) |
+| #252 mutant A (rig keeps the pedal at CC 120) | 26 of 72 runs fail, the same as before #253; no hash-comparison failures on top |
+
+The step timeout cannot be tested locally; `actionlint` accepts the workflow.
+
 Reverting the hot patch to the first version is not caught by a test: it still passes `headroom`,
 with less margin (see "Hot probe patch").
 
