@@ -277,6 +277,10 @@ the API call). **Pending (manual, #196 item 3):** after the first tagged release
 `./scripts/update.sh` against it once (with an older or no Nocturne installed), then
 run it again to see the "already installed" skip, then `--rollback`, and record the
 date, release and output here. This has not been done yet.
+The release workflow's pluginval step has not run yet either: since #240 it opens the
+editor (the same `scripts/validate.sh` GUI run as `ci.yml`, on the same `macos-15`
+runner), and the first `v*` tag will be its first run. Only the `ci.yml` run of that gate
+has passed so far.
 `tests/scripts/test_update.sh` builds fake releases with `package.sh` from small signed
 fake bundles and serves them this way (no network, temporary HOME). It covers good
 updates, `--version`, checksum mismatches (the old install must stay intact), a missing
@@ -309,7 +313,8 @@ linked worktree) and argument errors. Its git commands ignore your own git confi
 - **Release** (`release.yml`): runs **only on a pushed `v*` tag**, on `macos-15`
   (arm64). It checks the runner is arm64 and that the tag equals `v` + the version in
   `CMakeLists.txt`, runs the unit tests, builds and packages, runs pluginval
-  (strictness 10, editor opened, the same `scripts/validate.sh` run as `ci.yml`) and the plug-in integration tests, verifies and test-installs the
+  (strictness 10, editor opened, the same `scripts/validate.sh` run as `ci.yml`; not exercised in release.yml until
+  the first `v*` tag, #240) and the plug-in integration tests, verifies and test-installs the
   package, uploads it as a workflow artifact, and creates a **draft** GitHub release
   with exactly the files `SHA256SUMS` lists, plus `SHA256SUMS`. The owner writes the notes and publishes the draft.
 
@@ -318,3 +323,6 @@ linked worktree) and argument errors. Its git commands ignore your own git confi
 1. Set `project(Nocturne VERSION x.y.z)` in `CMakeLists.txt` on main.
 2. `git tag vx.y.z && git push origin vx.y.z`.
 3. Review the draft release, write notes, publish.
+4. If the package job fails on a GUI flake (for example in the pluginval editor tests),
+   use "Re-run failed jobs" on the tag's workflow run. Do not delete or re-tag: nothing
+   is published until you publish the draft.

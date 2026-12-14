@@ -110,7 +110,7 @@ check asked for in #65. No row claims a result from Live.
 <!-- checklist:begin -->
 | Check | §17 item | Status | Automated evidence (outside Live) | Manual |
 |---|---|---|---|---|
-| Passes pluginval strictness 10 (editor opened, VST3 only) | — | VERIFIED | `scripts/validate.sh` and `.github/workflows/ci.yml` step "pluginval (strictness 10, editor opened)"; release builds also in `.github/workflows/release.yml` step "pluginval (strictness 10, editor opened)" (the same script) | — |
+| Passes pluginval strictness 10 (editor opened, VST3 only) | — | VERIFIED | `scripts/validate.sh` and `.github/workflows/ci.yml` step "pluginval (strictness 10, editor opened)"; release builds also in `.github/workflows/release.yml` step "pluginval (strictness 10, editor opened)" (the same script; not exercised there until the first `v*` tag, #240) | — |
 | Bundles are arm64-only and correctly signed | — | VERIFIED | `.github/workflows/ci.yml` steps "Verify arm64 binaries" and "Bundle signatures (ad-hoc, strict verify)" | — |
 | Install, update, uninstall with backup and rollback | — | VERIFIED | `tests/scripts/test_install.sh`, `tests/scripts/test_update.sh`, run by `.github/workflows/ci.yml` step "Install/uninstall scripts (temporary HOME)" | — |
 | Live lists the VST3 as an instrument; AU passes auval | VST3 recognised as instrument | PARTIAL | VST3 category and synth flags are what pluginval loads: `.github/workflows/ci.yml` "pluginval (strictness 10, editor opened)". The AU is not validated anywhere | M1 |

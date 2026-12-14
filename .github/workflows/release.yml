@@ -53,6 +53,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/validate.sh build/release/Nocturne_artefacts/Release/VST3/Nocturne.vst3
+      - name: pluginval log (on failure)
+        # validate.sh prints the log only when pluginval itself fails; a step timeout
+        # kills it first, so print whatever was written (#240). Never fails by itself.
+        if: failure()
+        continue-on-error: true
+        run: cat build/pluginval.log || true
       - name: Plug-in integration tests
         run: |
           cmake --build --preset release --target nocturne_plugin_tests

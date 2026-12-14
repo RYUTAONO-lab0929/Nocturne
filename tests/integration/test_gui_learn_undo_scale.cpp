@@ -675,8 +675,10 @@ TEST_CASE ("Resize: fixed aspect ratio, 75-200 %, the panel layout unchanged", "
     }
 
     // A size set past the constrainer's limits (#240): the scale stays clamped to
-    // 75-200 %, uniform, and is what gets saved.
-    for (auto [w, h, expected] : { std::tuple { 4000, 3000, 2.0f }, std::tuple { 500, 400, 0.75f } })
+    // 75-200 %, uniform, and is what gets saved. 500 x 1500 is also off the ratio
+    // (width 37 %, height 148 %): the aspect must hold below the limit too.
+    for (auto [w, h, expected] : { std::tuple { 4000, 3000, 2.0f }, std::tuple { 500, 400, 0.75f },
+                                   std::tuple { 500, 1500, 0.75f } })
     {
         INFO ("setSize " << w << " x " << h << " (past the limits)");
         editor->setSize (w, h);
