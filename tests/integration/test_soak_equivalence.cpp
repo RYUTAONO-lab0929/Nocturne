@@ -958,3 +958,164 @@ TEST_CASE ("Soak rig follows the processor through CC 7, CC 74 and NRPN 167 (#19
     CHECK (bpms >= 100);
     CHECK (receivedTempoBlocks >= 50);
 }
+
+TEST_CASE ("Soak rig follows the processor through MIDI Start / Continue / Stop and NRPN 1088 / 170 / 171 (#205)", "[plugin][soak]")
+{
+    // The realtime messages press Play outside the CC / NRPN path, so the rig
+    // mirrors them by hand (midi::applyRealtime). A random stream of notes,
+    // Start / Continue / Stop, NRPN 1088 (Play), 170 / 171 (ignored) and 168,
+    // with a play head that comes, goes, stops and locates, so Start meets
+    // both a free-running and a host-following clock, with Play on and off.
+    // Kept apart from the main soak stream, so its seeds and floors stay as
+    // measured.
+    JuceSession session;
+    const std::uint64_t seed = GENERATE (41u, 42u, 43u);
+    const int channels = seed == 43u ? 1 : 2;
+    INFO ("seed " << seed);
+    NocturneProcessor p;
+    soak::Chain c;
+    for (const auto& [id, v] : { std::pair { pid::osc1Level, 110.0f }, std::pair { pid::lpfCutoff, 60.0f },
+                                 std::pair { pid::aenvS, 127.0f }, std::pair { pid::aenvAmount, 127.0f },
+                                 std::pair { pid::masterVolume, 0.8f }, std::pair { pid::clockValue, 7.0f } })
+        setBoth (p, c, *state::indexOf (id), v);
+    constexpr double rate = 48000.0;
+    constexpr int maxBlock = 256;
+    p.setPlayConfigDetails (0, channels, rate, maxBlock);
+    p.prepareToPlay (rate, maxBlock);
+    c.prepare (rate, maxBlock, channels == 1);
+    dsp::SeqPattern seq;
+    seq.length = 7;
+    for (int s = 0; s < seq.length; ++s)
+        if (s != 3)
+            seq.steps[(size_t) s].addNote (50 + 3 * s, 90);
+    p.setSequence (seq);
+    c.loadSequence (seq);
+    soak::Rng rng (seed);
+    TestHead head;
+    bool attached = true;
+    p.setPlayHead (&head);
+    NoTap tap;
+    juce::AudioBuffer<float> buf (channels, maxBlock);
+    int starts = 0, continues = 0, stops = 0, playNrpns = 0, modeNrpns = 0, restarts = 0, followingStarts = 0;
+    double energy = 0.0;
+    using E = soak::Event;
+    const auto seqOn = *state::indexOf (pid::seqOn);
+    for (int b = 0; b < 800; ++b)
+    {
+        if (rng.chance (0.05))
+            head.randomise (rng);
+        if (rng.chance (0.03))
+        {
+            attached = ! attached;
+            p.setPlayHead (attached ? &head : nullptr);
+        }
+        const auto transport = head.seen (attached);
+        const bool following = transport.playing && transport.hasPosition;
+        const int n = rng.chance (0.5) ? maxBlock : rng.intIn (1, maxBlock);
+        juce::MidiBuffer midi;
+        std::vector<E> ev;
+        std::vector<int> pos;
+        for (int k = rng.intIn (0, 3); k > 0; --k)
+            pos.push_back (rng.intIn (0, n - 1));
+        std::sort (pos.begin(), pos.end());
+        bool playOn = c.liveValue (seqOn) >= 0.5f; // before this block's messages
+        for (int at : pos)
+        {
+            const int ch = rng.chance (0.5) ? 1 : rng.intIn (2, 16);
+            auto nrpn = [&] (int number, int value) {
+                for (auto [cc, v] : { std::pair { 99, number >> 7 }, { 98, number & 127 }, { 6, value >> 7 }, { 38, value & 127 } })
+                {
+                    midi.addEvent (juce::MidiMessage::controllerEvent (ch, cc, v), at);
+                    ev.push_back ({ at, E::controller, cc, (float) v, ch });
+                }
+            };
+            const int note = rng.intIn (40, 80);
+            switch (rng.intIn (0, 7))
+            {
+                case 0:
+                {
+                    const auto m = juce::MidiMessage::noteOn (1, note, (juce::uint8) rng.intIn (1, 127));
+                    midi.addEvent (m, at);
+                    ev.push_back ({ at, E::noteOn, note, m.getFloatVelocity() });
+                    break;
+                }
+                case 1:
+                    midi.addEvent (juce::MidiMessage::noteOff (1, note), at);
+                    ev.push_back ({ at, E::noteOff, note, 0.0f });
+                    break;
+                case 2:
+                    midi.addEvent (juce::MidiMessage::midiStart(), at);
+                    ev.push_back ({ at, E::midiStart, 0, 0.0f });
+                    ++starts;
+                    restarts += playOn && ! following ? 1 : 0;
+                    followingStarts += following ? 1 : 0;
+                    playOn = true;
+                    break;
+                case 3:
+                    midi.addEvent (juce::MidiMessage::midiContinue(), at);
+                    ev.push_back ({ at, E::midiContinue, 0, 0.0f });
+                    ++continues;
+                    playOn = true;
+                    break;
+                case 4:
+                    midi.addEvent (juce::MidiMessage::midiStop(), at);
+                    ev.push_back ({ at, E::midiStop, 0, 0.0f });
+                    ++stops;
+                    playOn = false;
+                    break;
+                case 5:
+                {
+                    const int v = rng.chance (0.2) ? rng.intIn (0, 16383) : rng.intIn (0, 1);
+                    nrpn (rng.chance (0.7) ? 1088 : 168, v);
+                    ++playNrpns;
+                    playOn = v >= 1;
+                    break;
+                }
+                default:
+                    nrpn (rng.chance (0.5) ? 170 : 171, rng.chance (0.2) ? rng.intIn (0, 16383) : rng.intIn (0, 1));
+                    ++modeNrpns;
+                    break;
+            }
+        }
+        buf.setSize (channels, n, false, false, true);
+        buf.clear();
+        p.processBlock (buf, midi);
+        {
+            const bench::ScopedFlushToZero ftz;
+            c.process (n, ev.data(), (int) ev.size(), transport, tap);
+        }
+        head.advance (n, rate);
+        INFO ("block " << b);
+        for (int ch = 0; ch < channels; ++ch)
+        {
+            const float* want = buf.getReadPointer (ch);
+            const float* got = ch == 0 ? c.outLeft() : c.outRight();
+            REQUIRE (std::memcmp (want, got, sizeof (float) * (size_t) n) == 0);
+            for (int i = 0; i < n; ++i)
+                energy += (double) want[i] * want[i];
+        }
+        REQUIRE (c.liveValue (seqOn) == p.getLiveValue (pid::seqOn));
+        REQUIRE (p.getLiveValue (pid::seqOn) == (playOn ? 1.0f : 0.0f));
+        if (rng.chance (0.25))
+        {
+            REQUIRE (p.applyMidiParameterChanges() == c.deliverMidi());
+            REQUIRE (c.values[seqOn] == p.getState().getRawParameterValue (pid::seqOn)->load());
+        }
+    }
+    p.setPlayHead (nullptr);
+    INFO ("Start " << starts << " (restarts " << restarts << ", following " << followingStarts << "), Continue " << continues
+                   << ", Stop " << stops << ", Play NRPNs " << playNrpns << ", mode NRPNs " << modeNrpns);
+    // Seeds 41 / 42 / 43 give at least: Start 140 (restarts 56, following
+    // the host 43), Continue 108, Stop 131, Play NRPNs 148, mode NRPNs 282.
+    // The floors keep a margin and still catch a path that stopped running.
+    CHECK (energy > 1.0);
+    CHECK (starts >= 60);
+    CHECK (restarts >= 10);
+    CHECK (followingStarts >= 10);
+    CHECK (continues >= 60);
+    CHECK (stops >= 60);
+    CHECK (playNrpns >= 60);
+    CHECK (modeNrpns >= 100);
+    for (std::size_t i = 0; i < state::kParamCount; ++i)
+        REQUIRE (c.liveValue (i) == p.getLiveValue (state::kParams[i].id));
+}

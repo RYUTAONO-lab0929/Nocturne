@@ -11,7 +11,8 @@ The research summary, claim by claim with page refs and tags, is [SEQUENCER_NOTE
 - DOCUMENTED: Record, then play the steps on the keys; a chord keeps growing while a key stays held; tens/increment enters a rest (no key) or one more tied step per press (keys held) [OM p.42]; bank/decrement steps back and erases the step [OM p.44]; the sequence is saved with the program [OM p.42].
 - INFERRED: the step is entered when the last key is released (S5).
 - DOCUMENTED: Play runs at the BPM and Value shared with the arpeggiator [OM p.43, p.46]; holding Record and pressing a key while it plays transposes it from middle C, and with Unison on no Record is needed [OM p.43]. Middle C = MIDI 60 is INFERRED.
-- DOCUMENTED: the arpeggiator and the sequencer disable each other [OM p.38, p.41]; MIDI Start / Stop can start and stop playback [OM p.43]; the CC table has no sequencer entries [OM p.76-77].
+- DOCUMENTED: the arpeggiator and the sequencer disable each other [OM p.38, p.41]; MIDI Start / Stop can start and stop playback [OM p.43], and one MIDI clock mode (In, No Start/Stop) ignores them [OM p.14]; the CC table has no sequencer entries [OM p.76-77].
+- DOCUMENTED: NRPN 170 Seq Mode and 171 Seq Play Mode are printed with a name and a 0-1 range only [OM p.80]; no page describes a sequencer mode or play mode. 1088 Seq Play/Stop 0-1 is a control NRPN, not saved with the program, available only in the normal seq-jack mode [OM p.81]; in that mode a footswitch on the seq jack starts the sequencer [OM p.15].
 
 The manual's text is not reproduced here; the page numbers are the source.
 
@@ -19,12 +20,12 @@ The manual's text is not reproduced here; the page numbers are the source.
 
 | ID | Range | Default | Automatable | MIDI receive | Saved |
 |---|---|---|---|---|---|
-| `seq_on` | Off / On | Off | Yes | NRPN 168 (INFERRED: Seq On/Off read as Play) | yes |
+| `seq_on` | Off / On | Off | Yes | NRPN 168 (INFERRED: Seq On/Off read as Play); 1088 Seq Play/Stop and MIDI Start / Continue / Stop press it too (INFERRED, #205) | yes |
 | `seq_record` | Off / On | Off | No | — | always 0 |
 | `seq_rest_tie` | Off / On | Off | No | — | always 0 |
 | `seq_step_back` | Off / On | Off | No | — | always 0 |
 
-Appended at the end of the schema (indices 99-102, hint 1). Rest/Tie and Step Back stand in for the hardware buttons: **every change** of their value is one press (so a panel click, which toggles, is one press). Their switch LEDs therefore show the parity of the presses, not a state; they are not reset after a press, because a reset would itself be a change, and a host or MIDI that set them meanwhile would be miscounted. Record, Rest/Tie and Step Back are actions, not program data: `getStateInformation` and `writePresetText` write them as 0 (the live parameters keep their value) and every load reads them as 0 (like Chord Learn), so a load never starts recording or enters a step. The length is part of the sequence data (set by recording or NRPN 169), not a parameter. NRPN 169 and 256-1023 write the sequence data (see "Sequence data over NRPN" below, #205); 170-171 (Seq Mode / Play Mode, U-SEQ-5) are ignored, and 1088 (Seq Play/Stop) is a jack-mode control NRPN, not mapped.
+Appended at the end of the schema (indices 99-102, hint 1). Rest/Tie and Step Back stand in for the hardware buttons: **every change** of their value is one press (so a panel click, which toggles, is one press). Their switch LEDs therefore show the parity of the presses, not a state; they are not reset after a press, because a reset would itself be a change, and a host or MIDI that set them meanwhile would be miscounted. Record, Rest/Tie and Step Back are actions, not program data: `getStateInformation` and `writePresetText` write them as 0 (the live parameters keep their value) and every load reads them as 0 (like Chord Learn), so a load never starts recording or enters a step. The length is part of the sequence data (set by recording or NRPN 169), not a parameter. NRPN 169 and 256-1023 write the sequence data (see "Sequence data over NRPN" below, #205); 170-171 (Seq Mode / Play Mode, U-SEQ-5) are received and change nothing, and 1088 (Seq Play/Stop) sets Play (see "MIDI Start / Stop and NRPN 1088" below, #205).
 
 ## Behaviour
 
@@ -70,6 +71,21 @@ Numbering and printed ranges are DOCUMENTED [OM p.80; MIDI_IMPLEMENTATION §6]: 
 - Out of range: values clamp to the printed ranges (length 0-63, notes 12-108, velocities 0-127), as parameter NRPNs clamp to their parameter range. CC 96 / 97 do not step sequence data. While Record is on (step entry) sequence NRPNs are ignored: recording owns the sequence until it ends.
 - Threads: the NRPN is parsed and applied on the audio thread, in the sequencer's own fixed arrays (no allocation, no lock). A change is published exactly as a recording is (the same triple buffer and load epoch), so it plays from the next tick, is saved, and the host is told the project changed; an edit made before a newer load is dropped. The soak rig mirrors the path and the soak equivalence test sends sequence NRPNs from its own random stream.
 
+## MIDI Start / Stop and NRPN 1088 (#205)
+
+Code: `midi::applyRealtime` ([`src/midi/SeqTransport.h`](../../src/midi/SeqTransport.h)) and `Sequencer::restart`, called by `handleMidi` and the soak rig alike; 1088 in `ParamReceiver::nrpnParam`.
+
+- DOCUMENTED [OM p.43]: MIDI Start / Stop start and stop sequencer playback. The manual says nothing about Continue. One MIDI clock mode ignores Start / Stop [OM p.14]; Nocturne has no MIDI clock setting (NRPN 1027 is ignored, REFERENCES #6), so it always responds (INFERRED).
+- INFERRED: the message presses Play (`seq_on`), as the panel switch: Start and Continue set it on, Stop sets it off. The value reaches the host like any received parameter value (the message timer), so the project shows Play as switched. Only the sequencer is switched; the arpeggiator is left as it is (the manual names the sequencer).
+- INFERRED: **the host transport wins.** The messages never move the clock (CLOCK.md). Following the host, Play on joins the step of the host position (as Play on mid-bar), and a Start while playing changes nothing. Free-running (host stopped, no position or no play head), Play on starts step 1 at the message's sample, and a Start while playing begins a new run there: the sounding notes end, the transposition returns to 0 and step 1 sounds at once (MIDI Start means from the beginning). Continue never restarts; Nocturne keeps no stopped position, so a Continue after a Stop starts as Play on does. A message already in force (Start while on, Stop while off) sends nothing to the host.
+- The realtime messages have no channel; they are handled before the MPE routing, so they work with MPE on.
+- INFERRED: **1088 Seq Play/Stop** sets Play like 168 (0 = off, 1 = on, larger values clamp to 1; CC 96 / 97 step it). The hardware takes it only in the normal seq-jack mode; Nocturne has no seq jack (NRPN 1039 is not received) and acts as in that mode, whose footswitch starts the sequencer [OM p.15]. On the hardware 1088 is not program data; in Nocturne Play is `seq_on`, which the session saves, so a received 1088 is saved like a click on Play.
+- Tests: `[seq][midi-transport]` (unit: Start / Stop sample positions at block sizes 1, 37, 1000; restart and transposition; host grid wins; Continue after Stop; which messages change Play), `[midi][nrpn]` (1088 and 170 / 171), `[plugin][seq][midi]` (the processor, MPE on and off; a Start or Continue following the host and 170 / 171 are sample-for-sample no-ops), and a soak equivalence case (seeds 41-43) that sends Start / Continue / Stop, 1088, 168 and 170 / 171 to the processor and the rig.
+
+## Seq Mode / Seq Play Mode (NRPN 170 / 171, U-SEQ-5): not implemented
+
+The manual prints the two numbers with a name and a 0-1 range [OM p.80] and describes no sequencer mode or play mode anywhere (checked: the sequencer chapter, p.40-47, the global settings, p.12-16, and the MIDI appendix, p.72-81). What the two values select is UNVERIFIED, so Nocturne adds no parameter for them: 170 / 171 are received, change no parameter and no sequence data (also with CC 96 / 97 after them), and leave the sound unchanged sample for sample (`[midi][nrpn]`, `[plugin][seq][midi]`). `midi::kUnimplementedSeqNrpns` keeps them out of the NRPN table. They can be implemented once NRPN transmit monitoring of a hardware unit shows what they do (U-SEQ-5).
+
 ## Not done (follow-ups)
 
-Seq Mode / Seq Play Mode (meanings undocumented, U-SEQ-5), MIDI Start / Stop, sequencer MIDI note out (#48 / Feature row 54), a step editor and display (panel #54), internal BPM / tap tempo.
+Seq Mode / Seq Play Mode (UNVERIFIED, above), sequencer MIDI note out (#48 / Feature row 54), a step editor and display (panel #54), internal BPM / tap tempo.

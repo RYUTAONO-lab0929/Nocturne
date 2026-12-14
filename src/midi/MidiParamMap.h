@@ -239,6 +239,22 @@ constexpr double receivedBpm (int value) noexcept
     return static_cast<double> (value < kMinBpm ? kMinBpm : value > kMaxBpm ? kMaxBpm : value);
 }
 
+/** Control NRPN 1088 Seq Play/Stop (OM p.81, DOCUMENTED: number, range 0-1,
+    received and not saved with a program, only in the normal seq-jack mode).
+    In the normal mode a footswitch on the seq jack starts and stops the
+    sequencer (OM p.15), so 1088 is read as the Play switch (INFERRED, #205):
+    Nocturne has no seq jack and acts as in the normal mode, and its Play
+    switch is `seq_on`, so 1088 sets `seq_on` like 168 does (value clamped to
+    0-1). Not a kNrpnMap row: that table is the program and global NRPNs as
+    printed on p.78-80 (ParamReceiver::nrpnParam adds it). */
+inline constexpr int kSeqPlayStopNrpn = 1088;
+
+/** Seq Mode (170) and Seq Play Mode (171), 0-1 each (OM p.80): the manual
+    prints only the names and ranges and describes no such modes anywhere, so
+    Nocturne receives them and does nothing (UNVERIFIED, U-SEQ-5, #205). Listed
+    so a later row cannot map them by accident. */
+inline constexpr int kUnimplementedSeqNrpns[] = { 170, 171 };
+
 /** NRPNs that carry data, not a parameter value: sequence data and BPM. */
 constexpr bool isDataNrpn (int number) noexcept { return isSequenceDataNrpn (number) || number == kBpmNrpn; }
 
@@ -341,6 +357,11 @@ constexpr bool nrpnMapIsValid() noexcept
                 return false;
         if (isDataNrpn (m.number))
             return false; // sequence data or BPM, never a parameter row
+        if (m.number == kSeqPlayStopNrpn)
+            return false; // the control NRPN is added by ParamReceiver, not a row
+        for (int unimplemented : kUnimplementedSeqNrpns)
+            if (m.number == unimplemented)
+                return false;
         for (std::size_t b = a + 1; b < std::size (kNrpnMap); ++b)
             if (kNrpnMap[b].number == m.number)
                 return false; // duplicate NRPN
@@ -349,5 +370,6 @@ constexpr bool nrpnMapIsValid() noexcept
 }
 } // namespace detail
 static_assert (detail::ccMapIsValid(), "CC rows: known automatable parameter, unreserved CC, not 7 / 74, no duplicates");
-static_assert (detail::nrpnMapIsValid(), "NRPN rows: known automatable parameter, not ignored, null, sequence data or BPM, no duplicates");
+static_assert (detail::nrpnMapIsValid(), "NRPN rows: known automatable parameter, not ignored, null, sequence data, BPM, 1088 or 170 / 171, no duplicates");
+static_assert (! isDataNrpn (kSeqPlayStopNrpn) && ! isDataNrpn (170) && ! isDataNrpn (171));
 } // namespace nocturne::midi

@@ -171,6 +171,22 @@ bool NocturneProcessor::handleMpeMember (const juce::MidiMessage& m, int ch) noe
 
 void NocturneProcessor::handleMidi (const juce::MidiMessage& m, int sampleOffset, EngineSink& sink) noexcept
 {
+    // MIDI Start / Continue / Stop (system real-time, no channel, so before
+    // the MPE routing below) press the sequencer's Play switch; they never
+    // move the clock, so the host transport wins (#205, INFERRED;
+    // midi/SeqTransport.h). MIDI clock and Song Position stay ignored.
+    if (m.isMidiStart() || m.isMidiContinue() || m.isMidiStop())
+    {
+        const auto r = m.isMidiStart() ? midi::Realtime::start
+                       : m.isMidiContinue() ? midi::Realtime::continuePlay : midi::Realtime::stop;
+        midi::ParamChange change;
+        if (midi::applyRealtime (r, live.value ((std::size_t) midi::kSeqOnParam) >= 0.5f, seq, sampleOffset, sink, change))
+        {
+            live.set ((std::size_t) change.index, change.value);
+            midiMailbox.post ((std::size_t) change.index, change.value);
+        }
+        return;
+    }
     // MPE Configuration Message (RPN 6) on channel 1: taken whether MPE is on
     // or off, and kept (INFERRED). While MPE is on, a changed zone ends the
     // notes: notes on channels that left it could never be released. The

@@ -8,7 +8,7 @@ MIDI Channel (All, 1-16; OS 1.6.7 adds `mpe` after 16 [ADD p.2]), MIDI Clock (Of
 
 ## 2. Channel messages
 
-Received [OM p.73]: Note Off (velocity ignored), Note On (vel 0 = off), Poly Key Pressure, CC, Program Change (0-99 within current bank), Channel Pressure, Pitch Bend (14-bit). System real-time: MIDI clock (F8) [OM p.73]; start/stop implied by clock modes [OM p.13-14].
+Received [OM p.73]: Note Off (velocity ignored), Note On (vel 0 = off), Poly Key Pressure, CC, Program Change (0-99 within current bank), Channel Pressure, Pitch Bend (14-bit). System real-time: MIDI clock (F8) [OM p.73]; Start / Stop start and stop the sequencer [OM p.43] and are ignored in the In, No Start/Stop clock mode [OM p.14]; Continue is not mentioned. Nocturne (#205, INFERRED): Start / Continue / Stop press the sequencer's Play switch; the host transport keeps the position; MIDI clock and Song Position are ignored (docs/specs/SEQUENCER.md).
 
 Transmitted [OM p.74]: Note Off/On, CC, Program Change, Channel Pressure, Pitch Bend.
 
@@ -121,7 +121,7 @@ Ranges below are as printed. Where they contradict other pages, Nocturne's recei
 | 832-895 | 0-127 | vel 5 | 896-959 | 12-108 | note 6 |
 | 960-1023 | 0-127 | vel 6 | | | |
 
-Value-meaning notes (INFERRED unless stated): bipolar 0-254 params centre at 127; Glide Mode 0-3 = FR, FRA, FT, FTA (order of manual, OM p.49-50); Arp Mode 0-4 = Up, Down, Up+Down, Random, Assign (OM p.41 order); Arp Range 0-2 = 1-3 octaves; Arp Time Sig 0-9 = the 10 clock values Half…32nd (OM p.40); Unison Mode 0-6 = voice counts and/or chord memory (UNVERIFIED mapping; Nocturne maps by identity, 0-5 = 1-6 voices, 6 = Chord, REFERENCES #8); Key Mode 0-5 = LO/LOr/Hi/Hir/LAS/LAr (order INFERRED: each priority followed by its retrigger variant; no source gives the values; an earlier draft of the parameter matrix guessed LO/Hi/LAS/LOr/Hir/LAr; the plug-in uses this order, NOC-VOICE-004; the default LAr is index 5 in both); Seq Mode / Seq Play Mode meanings UNVERIFIED; sequence data (169, 256-1023): numbers and ranges as printed, the meaning of the values (length = value + 1, velocity 0 = unused slot, rests and ties) INFERRED (U-SEQ-6, Nocturne receives them since #205, docs/specs/SEQUENCER.md); FX select index↔type mapping UNVERIFIED (Nocturne uses manual order, REFERENCES #1).
+Value-meaning notes (INFERRED unless stated): bipolar 0-254 params centre at 127; Glide Mode 0-3 = FR, FRA, FT, FTA (order of manual, OM p.49-50); Arp Mode 0-4 = Up, Down, Up+Down, Random, Assign (OM p.41 order); Arp Range 0-2 = 1-3 octaves; Arp Time Sig 0-9 = the 10 clock values Half…32nd (OM p.40); Unison Mode 0-6 = voice counts and/or chord memory (UNVERIFIED mapping; Nocturne maps by identity, 0-5 = 1-6 voices, 6 = Chord, REFERENCES #8); Key Mode 0-5 = LO/LOr/Hi/Hir/LAS/LAr (order INFERRED: each priority followed by its retrigger variant; no source gives the values; an earlier draft of the parameter matrix guessed LO/Hi/LAS/LOr/Hir/LAr; the plug-in uses this order, NOC-VOICE-004; the default LAr is index 5 in both); Seq Mode / Seq Play Mode meanings UNVERIFIED (only names and ranges are printed; Nocturne ignores 170 / 171, #205); sequence data (169, 256-1023): numbers and ranges as printed, the meaning of the values (length = value + 1, velocity 0 = unused slot, rests and ties) INFERRED (U-SEQ-6, Nocturne receives them since #205, docs/specs/SEQUENCER.md); FX select index↔type mapping UNVERIFIED (Nocturne uses manual order, REFERENCES #1).
 
 Not present in NRPN table: Hold, Osc 1 fine (does not exist), program-level vintage mode, MPE settings.
 
@@ -131,7 +131,7 @@ Ranges as printed; decisions for the contradictory ones are in docs/research/REF
 
 1024 Master Fine Tune 0-100 · 1025 Master Coarse Tune 0-24 · 1026 MIDI Channel 0-16 (0 = All) · 1027 MIDI Clock 0-3 (Off/Master/Slave/Slave Thru; p.80 says 0-4; not acted on, REFERENCES #6) · 1028 Clock Port 0-1 · 1029 Param Send 0-2 (NRPN/CC/Off; received not transmitted) · 1030 Param Receive 0-2 (transmitted, ignored on receive) · 1031 MIDI Control 0-1 · 1032 SysEx 0-1 · 1033 MIDI Out 0-3 (Off/MIDI/USB/MIDI+USB; p.80 says 0-1; not acted on, REFERENCES #6) · 1035 Local Control 0-1 · 1037 Pot Mode 0-2 · 1039 Seq Jack 0-3 · 1040 Sustain Polarity 0-3 · 1041 Velocity Response 0-3 (Nocturne 0-7, REFERENCES #11) · 1042 AT Response 0-3 (Nocturne 0-7, REFERENCES #5) · 1043 Mono/Stereo 0-1 · 1044 Alt Tuning 0-16.
 
-Control NRPN (not stored) [OM p.81]: 1088 Seq Play/Stop 0-1 (normal seq-jack mode only).
+Control NRPN (not stored) [OM p.81]: 1088 Seq Play/Stop 0-1 (normal seq-jack mode only). Nocturne (#205, INFERRED): sets the Play switch `seq_on`, like 168.
 
 ## 8. SysEx [OM p.81-84]
 

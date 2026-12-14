@@ -567,6 +567,11 @@ and listed in [SEQUENCER.md](../specs/SEQUENCER.md).
   stopped, the sequence starts with step 1 at once and keeps running at the last
   tempo. While Play or Record is on, the arpeggiator and Hold are off and keys play
   normally (a latched arpeggio stops); the sustain pedal still holds the sequence's notes.
+  MIDI Start and Continue switch Play on and MIDI Stop switches it off [OM p.43]; so
+  does NRPN 1088 (1 = on, 0 = off) [OM p.81]. They never move your DAW's position: while
+  the DAW plays, the steps stay on its grid; while it is stopped, Play starts with step 1
+  at the message, and a Start while the sequence plays starts it again from step 1.
+  How Nocturne handles them is INFERRED (see [SEQUENCER.md](../specs/SEQUENCER.md)).
 - **Record** (`seq_record`) — "Sequencer Record". With Play off, step entry: hold one
   or more keys (up to six) and let go of all of them to enter them as the next step.
   The first entry replaces the old sequence; the sequence ends at the last step
@@ -944,8 +949,8 @@ the full table is in `src/midi/MidiParamMap.h`):
   control, clamped to its range: Bend Range takes 0–24 but stops at 12, the effect
   types take the full lists (0–9 and 0–13), the velocity and aftertouch curves take 0–7, Unison Mode 0–6
   (6 = Chord). NRPN 127/127, an RPN, or CC 121 clears the selection. NRPNs for
-  features Nocturne does not have (Seq Mode / Play Mode, MIDI clock and port
-  settings, tunings) are ignored. BPM (NRPN 167) is no control either: see the table
+  features Nocturne does not have (Seq Mode / Play Mode, whose meaning the hardware's
+  documents do not give; MIDI clock and port settings; tunings) are ignored. BPM (NRPN 167) is no control either: see the table
   above. Some value orders are not documented by the
   hardware (LFO shape, effect type, Stereo/Mono: UNVERIFIED).
 - **Timing.** The sound follows a received value at once, at the MIDI event's sample
@@ -1213,7 +1218,8 @@ In the footer, between the value display and the logo:
 - **Arpeggiator and sequencer.** They follow the host's tempo and transport; there is
   no internal BPM or tap tempo yet, and their notes are not sent to MIDI
   out. The sequencer has no per-step gate, swing amount or Seq Mode / Play Mode
-  settings (U-SEQ-1, U-SEQ-5).
+  settings (U-SEQ-1, U-SEQ-5). MIDI clock is not followed: the host transport is the
+  clock, and MIDI Start / Stop only switch Play.
 - **Not implemented yet:** Program Change / bank select over MIDI,
   CC/NRPN transmit (receive is done, [#57](https://github.com/RYUTAONO-lab0929/Nocturne/issues/57)),
   program volume,
