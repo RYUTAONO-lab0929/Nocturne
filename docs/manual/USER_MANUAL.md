@@ -1015,9 +1015,9 @@ The menu lists common bend ranges; a project can hold any value 1–96.
   ignored. A zone change while MPE is on ends the notes sounding, as All Notes Off
   does: the sequencer's notes end (it keeps playing) and the arpeggiator forgets its
   keys, latched ones too, so they do not start again at its next step; the sustain
-  pedal and Hold stay as they are. Unlike All Notes Off, it also resets every
-  channel's bend, CC 74 and pressure (I). The addendum does
-  not mention this message (I).
+  pedal and Hold stay as they are. It clears every channel's pressure, as All
+  Notes Off does, and unlike All Notes Off it also resets every channel's bend and
+  CC 74 (I). The addendum does not mention this message (I).
 
 **Voices, glide, unison, arpeggiator.** Six voices are shared by the note channels;
 with more than six notes the usual voice stealing applies. On the hardware voice 1–6
