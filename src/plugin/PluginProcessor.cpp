@@ -99,14 +99,7 @@ void NocturneProcessor::applyMpeSettings (EngineSink& sink) noexcept
         const int before = mpeZone.members();
         mpeZone.reset();
         if (mpeActive.on && mpeZone.members() != before)
-        {
-            // Engine only, as for an MCM below: the arpeggiator and the
-            // sequencer keep their keys and notes (known asymmetry, follow-up;
-            // only master-channel notes pass through them, and the master
-            // channel never leaves the zone).
-            engine.allNotesOff();
-            engine.resetAllChannels();
-        }
+            endNotesForZoneChange (sink); // as for an MCM below (#226)
     }
     const auto c = mpeStore.load();
     if (c == mpeActive)
@@ -125,6 +118,26 @@ void NocturneProcessor::applyMpeSettings (EngineSink& sink) noexcept
                                                    static_cast<dsp::SynthEngine::MpeSettings::YDest> (c.yDest),
                                                    c.yBipolar }); // releases the engine's notes on a switch
     pitchBendSemis = pitchWheel * wheelRange();
+}
+
+void NocturneProcessor::endNotesAsAllNotesOff (EngineSink& sink) noexcept
+{
+    seq.allNotesOff (sink); // its notes end; playback goes on
+    arp.clearKeys (sink); // latched keys too, and the arpeggiated note
+    engine.allNotesOff();
+}
+
+void NocturneProcessor::endNotesForZoneChange (EngineSink& sink) noexcept
+{
+    // #226, INFERRED: a zone change means "the notes end", everywhere they
+    // are held, as for All Notes Off (CC 123): the sequencer's notes end
+    // (playback goes on) and the arpeggiator forgets its keys, latched ones
+    // too, so it does not start again at its next step the notes the engine
+    // has just ended. The pedal and Hold stay as they are, as after CC 123.
+    endNotesAsAllNotesOff (sink);
+    // Beyond CC 123 (which keeps bend and CC 74): every channel's bend,
+    // CC 74 and pressure are reset, as the channels now belong to a new zone.
+    engine.resetAllChannels();
 }
 
 bool NocturneProcessor::handleMpeMember (const juce::MidiMessage& m, int ch) noexcept
@@ -160,17 +173,15 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m, int sampleOffset
 {
     // MPE Configuration Message (RPN 6) on channel 1: taken whether MPE is on
     // or off, and kept (INFERRED). While MPE is on, a changed zone ends the
-    // notes: notes on channels that left it could never be released.
+    // notes: notes on channels that left it could never be released. The
+    // sequencer's notes and the arpeggiator's keys end with them (#226).
     // The message then goes on below: CC 101 / 100 / 6 of an MCM also reach
     // ParamReceiver, which drops data entry for an RPN (it implements none).
     // If it ever handles RPN data entry, it must leave RPN 6 (0 / 6) to the
     // zone, or an MCM would also change a parameter (#222).
     if (m.isController() && mpeZone.controller (m.getChannel(), m.getControllerNumber(), m.getControllerValue())
         && mpeActive.on)
-    {
-        engine.allNotesOff();
-        engine.resetAllChannels();
-    }
+        endNotesForZoneChange (sink);
     // MPE (NOC-MIDI-002): member channels play per-note; the master channel
     // takes the path below (keys, wheels, pedal, CC / NRPN, all global);
     // other channels are ignored apart from All Notes / Sound Off (INFERRED).
@@ -215,9 +226,7 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m, int sampleOffset
         // the pedal state follows the MIDI 1.0 rule that All Notes Off does not
         // override the hold pedal: it stays down, so notes played while it is
         // still down are held until a pedal-up, CC 121 or CC 120.
-        seq.allNotesOff (sink); // its notes end; playback goes on
-        arp.clearKeys (sink); // latched keys too, and the arpeggiated note
-        engine.allNotesOff();
+        endNotesAsAllNotesOff (sink);
     }
     else if (m.isAllSoundOff())
     {
