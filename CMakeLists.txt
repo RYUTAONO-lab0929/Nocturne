@@ -27,6 +27,21 @@ option(NOCTURNE_SANITIZERS "Build tests with ASan/UBSan" OFF)
 add_library(nocturne_dsp INTERFACE)
 target_include_directories(nocturne_dsp INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_features(nocturne_dsp INTERFACE cxx_std_20)
+# Floating-point contraction pinned (#192): a * b + c within one expression may
+# become one fused multiply-add, never across statements. "on" is Apple clang's
+# default for C++, so this changes no result here; it stops a compiler whose
+# default is "fast" (GCC) from fusing after inlining, which can differ between the
+# plug-in (LTO) and the tests, and would break the soak equivalence test's
+# bit-exact compare. Every target that links nocturne_dsp (plug-in, tests, tools)
+# gets it; ctest build.fp_contract_pinned checks the compile commands. Order: a
+# target's own target_compile_options (even -ffp-contract=fast) come before the
+# options it gets from nocturne_dsp's INTERFACE, so this "on" comes later and wins;
+# a per-source COMPILE_OPTIONS comes after it and would win, which that test catches.
+# Keep the pin on the INTERFACE (do not move it into each target).
+# MSVC does not contract by default (/fp:precise without /fp:contract) and gets no flag.
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(nocturne_dsp INTERFACE -ffp-contract=on)
+endif()
 
 add_executable(nocturne_render tools/rendering/nocturne_render.cpp)
 target_link_libraries(nocturne_render PRIVATE nocturne_dsp)
@@ -159,7 +174,7 @@ endif()
 if(NOCTURNE_BUILD_TESTS)
     enable_testing()
     add_subdirectory(external/Catch2 EXCLUDE_FROM_ALL)
-    add_executable(nocturne_unit_tests tests/unit/test_dsp_core.cpp tests/unit/test_hardware_mapping.cpp tests/unit/test_state_format.cpp tests/unit/test_host_clock.cpp tests/unit/test_lfo_sync.cpp tests/unit/test_lfo_noise.cpp tests/unit/test_effects_chain.cpp tests/unit/test_digital_delay.cpp tests/unit/test_bbd_delay.cpp tests/unit/test_chorus.cpp tests/unit/test_phaser.cpp tests/unit/test_flanger.cpp tests/unit/test_ring_mod.cpp tests/unit/test_reverb.cpp tests/unit/test_spring_reverb.cpp tests/unit/test_lpf_models.cpp tests/unit/test_newton_lowpass.cpp tests/unit/test_headroom.cpp tests/unit/test_vca.cpp tests/unit/test_output_stage.cpp tests/unit/test_osc_alias.cpp tests/unit/test_mixer_stage.cpp tests/unit/test_quality_modes.cpp tests/unit/test_osc_morph.cpp tests/unit/test_filter_order.cpp tests/unit/test_envelope_curves.cpp tests/unit/test_distortion.cpp tests/unit/test_aftertouch.cpp tests/unit/test_glide.cpp tests/unit/test_pan_spread.cpp tests/unit/test_unison.cpp tests/unit/test_key_modes.cpp tests/unit/test_steal_fade.cpp tests/unit/test_master_volume.cpp tests/unit/test_response_curves.cpp tests/unit/test_chord_memory.cpp tests/unit/test_nonfinite_guard.cpp tests/unit/test_midi_param_map.cpp tests/unit/test_arpeggiator.cpp tests/unit/test_sequencer.cpp tests/unit/test_sequence_format.cpp tests/unit/test_midi_learn.cpp tests/unit/test_preset_library.cpp tests/unit/test_mpe.cpp)
+    add_executable(nocturne_unit_tests tests/unit/test_dsp_core.cpp tests/unit/test_hardware_mapping.cpp tests/unit/test_state_format.cpp tests/unit/test_host_clock.cpp tests/unit/test_lfo_sync.cpp tests/unit/test_lfo_noise.cpp tests/unit/test_effects_chain.cpp tests/unit/test_digital_delay.cpp tests/unit/test_bbd_delay.cpp tests/unit/test_chorus.cpp tests/unit/test_phaser.cpp tests/unit/test_flanger.cpp tests/unit/test_ring_mod.cpp tests/unit/test_reverb.cpp tests/unit/test_spring_reverb.cpp tests/unit/test_lpf_models.cpp tests/unit/test_newton_lowpass.cpp tests/unit/test_headroom.cpp tests/unit/test_vca.cpp tests/unit/test_output_stage.cpp tests/unit/test_osc_alias.cpp tests/unit/test_mixer_stage.cpp tests/unit/test_quality_modes.cpp tests/unit/test_osc_morph.cpp tests/unit/test_filter_order.cpp tests/unit/test_envelope_curves.cpp tests/unit/test_distortion.cpp tests/unit/test_aftertouch.cpp tests/unit/test_glide.cpp tests/unit/test_pan_spread.cpp tests/unit/test_unison.cpp tests/unit/test_key_modes.cpp tests/unit/test_steal_fade.cpp tests/unit/test_master_volume.cpp tests/unit/test_response_curves.cpp tests/unit/test_chord_memory.cpp tests/unit/test_nonfinite_guard.cpp tests/unit/test_midi_param_map.cpp tests/unit/test_arpeggiator.cpp tests/unit/test_sequencer.cpp tests/unit/test_sequence_format.cpp tests/unit/test_midi_learn.cpp tests/unit/test_preset_library.cpp tests/unit/test_mpe.cpp tests/unit/test_fp_contract.cpp)
     target_link_libraries(nocturne_unit_tests PRIVATE nocturne_dsp Catch2::Catch2WithMain)
     if(NOCTURNE_SANITIZERS)
         target_compile_options(nocturne_unit_tests PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
@@ -167,6 +182,22 @@ if(NOCTURNE_BUILD_TESTS)
     endif()
     include(${CMAKE_CURRENT_SOURCE_DIR}/external/Catch2/extras/Catch.cmake)
     catch_discover_tests(nocturne_unit_tests)
+
+    # The fp-contract pin above (#192): every compile command of this project's own
+    # sources must end up with -ffp-contract=on (no later override, no fast math);
+    # the second test feeds the check compile commands that break it, so it can fail.
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+        add_test(NAME build.fp_contract_pinned
+            COMMAND ${CMAKE_COMMAND} -DCOMPILE_COMMANDS=${CMAKE_BINARY_DIR}/compile_commands.json
+                    -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/cmake/check_fp_contract.cmake)
+        add_test(NAME build.fp_contract_check_detects_unpinned
+            COMMAND ${CMAKE_COMMAND} -DCOMPILE_COMMANDS=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/fp_contract_unpinned.json
+                    -DSOURCE_DIR=/fixture -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/cmake/check_fp_contract.cmake)
+        # Exactly the three broken entries, and not the good one, are reported.
+        set_tests_properties(build.fp_contract_check_detects_unpinned PROPERTIES
+            PASS_REGULAR_EXPRESSION "3 of 4 compile commands not pinned"
+            FAIL_REGULAR_EXPRESSION "good\\.cpp")
+    endif()
 
     # Audio regression tests (NOC-QA-002): seeded, feature-based, non-circular
     # (tests/regression/README.md). Engine-only, so every preset runs them.
@@ -240,7 +271,7 @@ if(NOCTURNE_BUILD_TESTS)
     endforeach()
     set(NOCTURNE_SOAK_FAULTS
         "nan nonfinite" "stuck stuck_voice stuck" "dc growing_dc silence" "blowup runaway bound"
-        "subnormal subnormal subnormal" "alloff all_sound_off alloff" "dropout dead_engine dropout")
+        "subnormal subnormal subnormal" "alloff all_sound_off alloff" "dropout dead_engine dropout" "cold cold_headroom headroom" "warm warm_headroom headroom")
     set(NOCTURNE_SOAK_TESTS stress.soak_short_seed1 stress.soak_short_seed2)
     foreach(fault IN LISTS NOCTURNE_SOAK_FAULTS)
         # "<inject> [<test name>] <check that must trip>"

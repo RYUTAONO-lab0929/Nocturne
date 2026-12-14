@@ -1,0 +1,12 @@
+[
+  { "directory": "/fixture/build", "file": "/fixture/src/good.cpp",
+    "command": "/usr/bin/c++ -O3 -ffp-contract=on -c /fixture/src/good.cpp" },
+  { "directory": "/fixture/build", "file": "/fixture/tests/missing.cpp",
+    "command": "/usr/bin/c++ -O3 -c /fixture/tests/missing.cpp" },
+  { "directory": "/fixture/build", "file": "/fixture/tools/overridden.cpp",
+    "command": "/usr/bin/c++ -ffp-contract=on -O3 -ffp-contract=fast -c /fixture/tools/overridden.cpp" },
+  { "directory": "/fixture/build", "file": "/fixture/src/fastmath.cpp",
+    "arguments": ["/usr/bin/c++", "-ffp-contract=on", "-ffast-math", "-c", "/fixture/src/fastmath.cpp"] },
+  { "directory": "/fixture/build", "file": "/fixture/external/JUCE/ignored.cpp",
+    "command": "/usr/bin/c++ -O3 -c /fixture/external/JUCE/ignored.cpp" }
+]

@@ -13,6 +13,13 @@
 // values stay pending and host writes to them are skipped; after a delivery a
 // host write to a delivered parameter (often back to its old value) must reach
 // the sound again (#194).
+//
+// A host play head (#192) feeds both sides the same transport: tempo (out of
+// range included, which the clock clamps), PPQ position, play / stop, locates,
+// missing fields, a head with no position and no head at all. So the tempo-
+// synced paths (host clock, arpeggiator, sequencer, LFO sync, the effects'
+// clock) are compared too. Halfway through, both are prepared again at a new
+// sample rate and maximum block size, as a host does.
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -25,9 +32,11 @@
 #include <cstring>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../../tools/stress/SoakRig.h"
+#include "dsp/sequencing/HostClock.h"
 #include "plugin/PluginProcessor.h"
 
 using namespace nocturne;
@@ -141,6 +150,20 @@ bool keepAudible (std::size_t i)
     return false;
 }
 
+/** Effect A held as a tempo-synced delay, so the effects' clock is compared.
+    Only the effects read fx::Clock's tempo (and of them only the delays); the
+    arpeggiator, sequencer and LFO sync follow the HostClock itself, which every
+    section compares. Random values rarely line a synced delay up. */
+constexpr const char* kSyncedDelayA[] = { pid::fxOn, pid::fxAType, pid::fxASync, pid::fxAMix };
+
+bool keepSyncedDelay (std::size_t i)
+{
+    for (const char* id : kSyncedDelayA)
+        if (i == *state::indexOf (id))
+            return true;
+    return false;
+}
+
 /** A float at full precision and as its bits, so a failure shows an ulp difference. */
 std::string exact (float x)
 {
@@ -149,13 +172,72 @@ std::string exact (float x)
     return text;
 }
 
+/** The host's play head. The rig gets the transport processBlock builds from
+    it: a missing head or position leaves dsp::HostClock::Transport at its
+    defaults, a missing tempo or PPQ leaves that field at its default. */
+struct TestHead final : juce::AudioPlayHead
+{
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        if (! reports)
+            return {};
+        PositionInfo pos;
+        if (t.hasTempo)
+            pos.setBpm (t.bpm);
+        if (t.hasPosition)
+            pos.setPpqPosition (t.ppq);
+        pos.setIsPlaying (t.playing);
+        return pos;
+    }
+
+    dsp::HostClock::Transport seen (bool attached) const noexcept
+    {
+        dsp::HostClock::Transport out;
+        if (! attached || ! reports)
+            return out;
+        if (t.hasTempo)
+        {
+            out.hasTempo = true;
+            out.bpm = t.bpm;
+        }
+        if (t.hasPosition)
+        {
+            out.hasPosition = true;
+            out.ppq = t.ppq;
+        }
+        out.playing = t.playing;
+        return out;
+    }
+
+    /** A host change: tempo, play state, a locate, a missing field (as SoakRig's randomTransport). */
+    void randomise (soak::Rng& rng) noexcept
+    {
+        t.hasTempo = rng.chance (0.85);
+        t.bpm = rng.chance (0.1) ? (rng.chance (0.5) ? 5.0 : 1000.0) : rng.range (30.0, 250.0); // out of range: clamped
+        t.hasPosition = rng.chance (0.85);
+        t.playing = rng.chance (0.75);
+        if (rng.chance (0.5))
+            t.ppq = rng.range (0.0, 1.0e4); // a loop or locate
+    }
+
+    void advance (int n, double rate) noexcept
+    {
+        if (t.playing)
+            t.ppq += n / rate * t.bpm / 60.0;
+    }
+
+    bool reports = true; // false: getPosition() returns nothing this block
+    dsp::HostClock::Transport t { true, 97.0, true, 0.0, true };
+};
+
 struct NoTap : soak::StageTap
 {
     void stage (int, float*, float*, int) noexcept override {}
 };
 
-/** Returns the index of the first block whose output differs, or -1. */
-int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed)
+/** Returns the index of the first block whose output differs, or -1. At block
+    200 both sides are prepared again at rate2 / maxBlock2. */
+int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, double rate2, int maxBlock2, bool holdDelay)
 {
     NocturneProcessor p;
     soak::Chain c;
@@ -171,12 +253,40 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed)
     setBoth (p, c, *state::indexOf (pid::aenvS), 127.0f);
     setBoth (p, c, *state::indexOf (pid::aenvAmount), 127.0f);
     setBoth (p, c, *state::indexOf (pid::masterVolume), 0.8f);
+    if (holdDelay)
+    {
+        setBoth (p, c, *state::indexOf (pid::fxOn), 1.0f);
+        setBoth (p, c, *state::indexOf (pid::fxAType), (float) dsp::fx::Type::ddl);
+        setBoth (p, c, *state::indexOf (pid::fxASync), 1.0f);
+        setBoth (p, c, *state::indexOf (pid::fxAMix), 100.0f);
+    }
     p.setPlayConfigDetails (0, channels, rate, maxBlock);
     p.prepareToPlay (rate, maxBlock);
     c.prepare (rate, maxBlock, channels == 1);
 
+    // The transport has its own random stream, so its changes do not shift the
+    // parameter and MIDI stream.
+    TestHead head;
+    soak::Rng transportRng (seed ^ 0x7e3a9c15u);
+    bool attached = true;
+    p.setPlayHead (&head);
+    int headlessBlocks = 0, transportChanges = 0;
+    // Blocks played at a host tempo the internal clock does not have, per path
+    // that follows it (what plays: the live values).
+    int arpBlocks = 0, seqBlocks = 0, lfoBlocks = 0, delayBlocks = 0;
+    auto live = [&] (const char* id) { return c.liveValue (*state::indexOf (id)); };
+    auto on = [&] (const char* id) { return live (id) >= 0.5f; };
+    auto syncedDelay = [&] (const char* type, const char* sync) {
+        const int t = (int) std::lround (live (type));
+        return on (sync) && (t == (int) dsp::fx::Type::bbd || t == (int) dsp::fx::Type::ddl);
+    };
+    // Blocks 120-199: the sequencer plays a pattern of notes at 250 BPM up to
+    // the re-prepare at block 200, so its state there is not the reset one and
+    // both prepares must reset it (a rig that skips seq.reset() fails).
+    constexpr int kSeqFrom = 120;
+
     NoTap tap;
-    juce::AudioBuffer<float> buf (channels, maxBlock);
+    juce::AudioBuffer<float> buf (channels, std::max (maxBlock, maxBlock2));
     double energy = 0.0;
 
     std::array<std::atomic<float>*, state::kParamCount> raw {};
@@ -214,6 +324,44 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed)
 
     for (int b = 0; b < 400; ++b)
     {
+        if (b == 200) // a host prepares again: new rate and maximum block, notes and tails cut
+        {
+            rate = rate2;
+            maxBlock = maxBlock2;
+            p.setPlayConfigDetails (0, channels, rate, maxBlock);
+            p.prepareToPlay (rate, maxBlock);
+            c.prepare (rate, maxBlock, channels == 1);
+        }
+        if (transportRng.chance (0.06))
+        {
+            head.randomise (transportRng);
+            ++transportChanges;
+        }
+        if (transportRng.chance (0.03)) // the head disappears, or comes back
+        {
+            attached = ! attached;
+            p.setPlayHead (attached ? &head : nullptr);
+        }
+        head.reports = ! transportRng.chance (0.03); // a host with no position this block
+        const bool forceSeq = b >= kSeqFrom && b < 200;
+        if (forceSeq) // playing at 250 BPM (the clock's maximum), head attached
+        {
+            head.t.hasTempo = head.t.hasPosition = head.t.playing = head.reports = true;
+            head.t.bpm = 250.0;
+            if (! attached)
+                p.setPlayHead (&head);
+            attached = true;
+        }
+        const auto transport = head.seen (attached);
+        headlessBlocks += attached && head.reports ? 0 : 1;
+        if (transport.hasTempo && transport.playing && transport.bpm != dsp::HostClock::kDefaultBpm)
+        {
+            seqBlocks += on (pid::seqOn) ? 1 : 0;
+            arpBlocks += on (pid::arpOn) && ! on (pid::seqOn) ? 1 : 0; // the sequencer excludes the arpeggiator
+            lfoBlocks += on (pid::lfoSync) && live (pid::lfoInitialAmt) > 0.0f ? 1 : 0;
+            delayBlocks += on (pid::fxOn) && (syncedDelay (pid::fxAType, pid::fxASync) || syncedDelay (pid::fxBType, pid::fxBSync)) ? 1 : 0;
+        }
+
         const int n = rng.chance (0.5) ? maxBlock : rng.intIn (1, maxBlock); // odd sizes included
         // About every fourth block boundary, before or after this block's host writes.
         const bool deliver = rng.chance (0.25), deliverFirst = rng.chance (0.5);
@@ -222,7 +370,7 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed)
         for (int k = rng.intIn (0, 3); k > 0; --k)
         {
             const auto i = (std::size_t) rng.intIn (0, (int) state::kParamCount - 1);
-            if (state::kParams[i].automatable && ! keepAudible (i))
+            if (state::kParams[i].automatable && ! keepAudible (i) && ! (holdDelay && keepSyncedDelay (i)))
                 setBoth (p, c, i, randomValue (rng, i));
         }
         // A host write to a parameter MIDI moved: usually back to its value
@@ -256,8 +404,26 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed)
                 else
                     for (int k = rng.intIn (0, 6); k > 0; --k)
                         seq.steps[(size_t) s].addNote (rng.intIn (30, 90), rng.intIn (1, 127));
-            p.setSequence (seq);
-            c.loadSequence (seq);
+            if (! forceSeq)
+            {
+                p.setSequence (seq);
+                c.loadSequence (seq);
+            }
+        }
+        if (forceSeq)
+        {
+            if (b == kSeqFrom)
+            {
+                dsp::SeqPattern seq;
+                seq.length = 16;
+                for (int s = 0; s < seq.length; ++s)
+                    seq.steps[(size_t) s].addNote (48 + s, 100);
+                p.setSequence (seq);
+                c.loadSequence (seq);
+            }
+            for (const auto& [id, v] : { std::pair { pid::seqOn, 1.0f }, std::pair { pid::seqRecord, 0.0f } })
+                if (c.values[*state::indexOf (id)] != v)
+                    setBoth (p, c, *state::indexOf (id), v);
         }
         juce::MidiBuffer midi;
         std::vector<soak::Event> ev;
@@ -273,8 +439,9 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed)
         p.processBlock (buf, midi);
         {
             const bench::ScopedFlushToZero ftz; // as juce::ScopedNoDenormals in processBlock
-            c.process (n, ev.data(), (int) ev.size(), dsp::HostClock::Transport {}, tap);
+            c.process (n, ev.data(), (int) ev.size(), transport, tap);
         }
+        head.advance (n, rate);
         for (int ch = 0; ch < channels; ++ch)
         {
             const float* want = buf.getReadPointer (ch);
@@ -295,7 +462,7 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed)
     REQUIRE (energy > 1.0); // something was played, so equality means something
     // Every path ran: values played while pending, deliveries that wrote
     // received values to the host, and host writes after a delivery. The seeds
-    // above give at least 248 / 101 / 163 / 101; these limits keep a margin
+    // above give at least 248 / 101 / 155 / 105; these limits keep a margin
     // and still catch a path that runs several times less often (#243).
     // Re-measure the per-seed counts if the loop's RNG consumption changes.
     CHECK (pendingBlocks >= 100);
@@ -305,6 +472,21 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed)
     // An upper bound that always holds, so an over-count fails too: each resync
     // takes a parameter that a delivery changed (counted in deliveredValues).
     CHECK (resyncs <= deliveredValues);
+    // The play head path ran: tempo-synced blocks at a host tempo, host
+    // changes, and blocks with no head or no position.
+    INFO ("arp " << arpBlocks << ", seq " << seqBlocks << ", LFO sync " << lfoBlocks << ", synced delay " << delayBlocks
+          << ", transport changes " << transportChanges << ", headless " << headlessBlocks);
+    // Per path, with these seeds at least: arpeggiator 20, sequencer 107, LFO
+    // sync 24, synced delay 32 (sections 1 and 2; 0 in section 3, where every
+    // effect setting is random); transport changes 21, headless blocks 111.
+    // The limits keep a margin.
+    CHECK (arpBlocks >= 10);
+    CHECK (seqBlocks >= 50);
+    CHECK (lfoBlocks >= 10);
+    if (holdDelay)
+        CHECK (delayBlocks >= 15);
+    CHECK (transportChanges >= 10);
+    CHECK (headlessBlocks >= 50);
     for (std::size_t i = 0; i < state::kParamCount; ++i)
         REQUIRE (c.liveValue (i) == p.getLiveValue (state::kParams[i].id));
     REQUIRE (deliverBoth()); // what is still pending, then every host value agrees
@@ -316,9 +498,10 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed)
 TEST_CASE ("Soak rig output is bit-identical to NocturneProcessor", "[plugin][soak]")
 {
     JuceSession session;
-    SECTION ("48 kHz, max block 128, stereo") { CHECK (firstMismatch (48000.0, 128, 2, 11) == -1); }
-    SECTION ("96 kHz, max block 333, stereo") { CHECK (firstMismatch (96000.0, 333, 2, 12) == -1); }
-    SECTION ("44.1 kHz, max block 64, mono bus") { CHECK (firstMismatch (44100.0, 64, 1, 13) == -1); }
+    // Effect A is a synced delay in the first two sections; in the third every effect setting is random.
+    SECTION ("48 kHz, max block 128, then 44.1 kHz, 512; stereo") { CHECK (firstMismatch (48000.0, 128, 2, 11, 44100.0, 512, true) == -1); }
+    SECTION ("96 kHz, max block 333, then 192 kHz, 64; stereo") { CHECK (firstMismatch (96000.0, 333, 2, 12, 192000.0, 64, true) == -1); }
+    SECTION ("44.1 kHz, max block 64, then 176.4 kHz, 200; mono bus") { CHECK (firstMismatch (44100.0, 64, 1, 13, 176400.0, 200, false) == -1); }
 }
 
 TEST_CASE ("Soak rig host write equals the APVTS after applyMidiParameterChanges", "[plugin][soak]")

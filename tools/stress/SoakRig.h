@@ -94,6 +94,8 @@ inline constexpr double kSilenceSeconds = 20.0;
 /** Probe patch amp release (panel 0-127; about 0.25 s) and how long the voices may take to drain. */
 inline constexpr float kProbeRelease = 60.0f;
 inline constexpr double kProbeDrainSeconds = 1.5;
+/** How long the hot probe patch's Master Volume peak is measured (after 50 ms). */
+inline constexpr double kHotSeconds = 1.0;
 /** Before the probe patch's release applies, a voice may still be releasing with a
     20 s release (2 x 20 s to -80 dB). */
 inline constexpr double kFirstDrainSeconds = 45.0;
@@ -106,7 +108,7 @@ inline constexpr std::array<double, 6> kRates { 44100.0, 48000.0, 88200.0, 96000
 inline constexpr std::array<int, 12> kMaxBlocks { 1, 7, 32, 64, 128, 128, 256, 333, 512, 1024, 2048, 4096 };
 inline constexpr std::array<int, 10> kOddBlocks { 1, 2, 3, 5, 17, 31, 63, 127, 129, 1001 };
 
-enum class Inject { none, nan, stuck, dc, offset, blowup, subnormal, alloff, dropout };
+enum class Inject { none, nan, stuck, dc, offset, blowup, subnormal, alloff, dropout, cold, warm };
 
 inline const char* injectName (Inject i) noexcept
 {
@@ -121,13 +123,15 @@ inline const char* injectName (Inject i) noexcept
         case Inject::subnormal: return "subnormal";
         case Inject::alloff: return "alloff";
         case Inject::dropout: return "dropout";
+        case Inject::cold: return "cold";
+        case Inject::warm: return "warm";
     }
     return "?";
 }
 
 inline bool parseInject (const char* s, Inject& out) noexcept
 {
-    for (auto i : { Inject::none, Inject::nan, Inject::stuck, Inject::dc, Inject::offset, Inject::blowup, Inject::subnormal, Inject::alloff, Inject::dropout })
+    for (auto i : { Inject::none, Inject::nan, Inject::stuck, Inject::dc, Inject::offset, Inject::blowup, Inject::subnormal, Inject::alloff, Inject::dropout, Inject::cold, Inject::warm })
         if (! std::strcmp (s, injectName (i)))
         {
             out = i;
@@ -846,7 +850,9 @@ private:
             case Inject::none:
             case Inject::stuck:
             case Inject::alloff:
-            case Inject::dropout: break;
+            case Inject::dropout:
+            case Inject::cold:
+            case Inject::warm: break;
         }
     }
 
@@ -1333,20 +1339,46 @@ private:
             return;
 
         // 5. Headroom: a hot patch drives Master Volume's output past full scale, and
-        //    the output stage must still keep it below 1 (the bound check).
-        chain.values[idx (pid::osc1Level)] = 127.0f;
-        chain.values[idx (pid::osc2Level)] = 127.0f;
-        chain.values[idx (pid::subLevel)] = 127.0f;
-        chain.values[idx (pid::noiseLevel)] = 127.0f;
-        chain.values[idx (pid::lpfRes)] = 255.0f;
-        chain.values[idx (pid::unisonOn)] = 1.0f;
-        chain.values[idx (pid::unisonMode)] = 5.0f; // 6 voices
-        chain.values[idx (pid::masterVolume)] = 1.0f;
+        //    the output stage must still keep it below 1 (the bound check). The level
+        //    above 1 is the noise ringing the filters at full resonance (the
+        //    oscillators alone peak near 0.76), so the peak is random and lowest at
+        //    176.4 / 192 kHz. The filter envelope at full positive amount and sustain,
+        //    the HPF's resonance at full and a 1 s window (was 0.2 s) raised the
+        //    lowest peak per 150 s run from 1.15-1.37 to 1.37-1.99 (six seeds); the
+        //    lowest in a 10 minute run (seed 64) stayed 1.38 (#192, docs/perf/SOAK.md).
+        const bool coldFault = opt.inject == Inject::cold && t >= opt.injectAt; // fault: the hot patch is lost
+        if (! coldFault)
+        {
+            chain.values[idx (pid::osc1Level)] = 127.0f;
+            chain.values[idx (pid::osc2Level)] = 127.0f;
+            chain.values[idx (pid::subLevel)] = 127.0f;
+            chain.values[idx (pid::noiseLevel)] = 127.0f;
+            chain.values[idx (pid::lpfRes)] = 255.0f;
+            chain.values[idx (pid::unisonOn)] = 1.0f;
+            chain.values[idx (pid::unisonMode)] = 5.0f; // 6 voices
+            chain.values[idx (pid::masterVolume)] = 1.0f;
+            chain.values[idx (pid::lpfEnvAmt)] = 254.0f;
+            chain.values[idx (pid::fenvS)] = 127.0f;
+            chain.values[idx (pid::hpfRes)] = 255.0f;
+        }
+        if (opt.inject == Inject::warm && t >= opt.injectAt)
+        {
+            // Fault: a patch just below full scale, so a `headroom` limit set below 1
+            // is caught, not only a missing patch. One voice, Osc 1 and its sub (phase
+            // locked, so the peak does not depend on phases), no noise or resonance,
+            // full distortion: Master Volume peaks 0.917-0.956 (107 probes, 13 seeds).
+            chain.values[idx (pid::unisonOn)] = 0.0f;
+            chain.values[idx (pid::osc2Level)] = 0.0f;
+            chain.values[idx (pid::noiseLevel)] = 0.0f;
+            chain.values[idx (pid::lpfRes)] = 0.0f;
+            chain.values[idx (pid::hpfRes)] = 0.0f;
+            chain.values[idx (pid::distortion)] = 127.0f;
+        }
         chain.values[idx (pid::fxOn)] = 0.0f;
         queueEvent (Event::noteOn, 0, 48, 1.0f);
         renderUntil (0.05, [] { return false; }, false);
         hotPeak = 0.0f;
-        renderUntil (0.2, [] { return false; }, false);
+        renderUntil (kHotSeconds, [] { return false; }, false);
         res.minHotPeak = std::min (res.minHotPeak, (double) hotPeak);
         if (! res.failed && ! (hotPeak > 1.0f))
             return fail ("headroom", "hot probe patch: Master Volume output peak %g, expected above 1", (double) hotPeak);
