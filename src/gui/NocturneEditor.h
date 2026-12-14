@@ -76,6 +76,16 @@ public:
     juce::PopupMenu createBackgroundMenu() const;
     void handleBackgroundMenu (int result);
 
+    /** True while the preset browser is shown: Shift+F10 is then ignored (#222). */
+    bool isPresetBrowserOpen() noexcept;
+    /** Screen area the keyboard-opened (Shift+F10) background menu opens at:
+        the focused control's bounds if it is on the panel, else a point at the
+        panel's centre (#222). */
+    juce::Rectangle<int> keyboardMenuArea (const juce::Component* focused) const;
+    /** Tests: when set, takes the keyboard-opened menu's screen area instead of
+        a popup window opening. */
+    std::function<void (juce::Rectangle<int>)> onKeyboardMenu;
+
     /** Polls the processor (learn state, a restored size); the timer calls it. */
     void refresh();
 
@@ -86,6 +96,7 @@ public:
 private:
     void timerCallback() override { refresh(); }
     void showMenu (juce::PopupMenu, juce::Component& target, std::function<void (int)>);
+    void showMenuAt (juce::PopupMenu, juce::Rectangle<int> screenArea, std::function<void (int)>);
 
     NocturneProcessor& processor;
     NocturnePanel panel;

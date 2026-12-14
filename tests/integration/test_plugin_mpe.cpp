@@ -425,6 +425,94 @@ TEST_CASE ("Plug-in MPE: the editor's background menu switches MPE and sets its 
     e.reset();
 }
 
+TEST_CASE ("Plug-in MPE: a session loaded into a running instance starts from the default zone (#222)", "[plugin][mpe][state]")
+{
+    JuceSession session;
+    juce::MemoryBlock withMpe, withoutMpe;
+    {
+        NocturneProcessor a;
+        midi::MpeConfig c;
+        c.on = true;
+        a.setMpeConfig (c);
+        a.getStateInformation (withMpe);
+        NocturneProcessor b;
+        b.getStateInformation (withoutMpe);
+    }
+    // MPE on: a sender narrowed the zone to 2-4 and holds a note on channel 3.
+    NocturneProcessor p;
+    setUp (p, true);
+    render (p, kBlock, { { 0, cc (1, 101, 0) }, { 1, cc (1, 100, 6) }, { 2, cc (1, 6, 3) } });
+    REQUIRE (p.getMpeZoneMembers() == 3);
+    render (p, kBlock, { { 0, on (3, 60) } });
+    REQUIRE (gateOn (p) == 1);
+    p.setStateInformation (withMpe.getData(), (int) withMpe.getSize());
+    render (p, kBlock);
+    CHECK (p.getMpeZoneMembers() == 15); // 2-16 again, as in a new instance
+    CHECK (gateOn (p) == 0);             // the zone changed while on: its notes end
+    render (p, kBlock, { { 0, on (12, 62) } });
+    CHECK (gateOn (p) == 1); // channel 12 plays again
+    render (p, kBlock, { { 0, off (12, 62) } });
+
+    // MPE off: a message sent meanwhile is forgotten by the load too.
+    p.setMpeConfig (midi::MpeConfig {});
+    render (p, kBlock, { { 0, cc (1, 101, 0) }, { 1, cc (1, 100, 6) }, { 2, cc (1, 6, 5) } });
+    REQUIRE (p.getMpeZoneMembers() == 5);
+    p.setStateInformation (withoutMpe.getData(), (int) withoutMpe.getSize());
+    render (p, kBlock);
+    CHECK (p.getMpeZoneMembers() == 15);
+
+    // A half-sent RPN selection does not survive the load either: a lone CC 6
+    // afterwards changes nothing.
+    render (p, kBlock, { { 0, cc (1, 101, 0) }, { 1, cc (1, 100, 6) } });
+    p.setStateInformation (withoutMpe.getData(), (int) withoutMpe.getSize());
+    render (p, kBlock, { { 0, cc (1, 6, 4) } });
+    CHECK (p.getMpeZoneMembers() == 15);
+}
+
+TEST_CASE ("Plug-in editor: Shift+F10 is ignored over the preset browser and opens at the focus or the centre (#222)", "[plugin][mpe][gui]")
+{
+    JuceSession session;
+    const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("nocturne-f10-test", "");
+    {
+        NocturneProcessor p;
+        p.getPresetManager().setRoots (root.getChildFile ("factory"), root.getChildFile ("user"));
+        std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
+        auto* ed = dynamic_cast<NocturneEditor*> (e.get());
+        REQUIRE (ed != nullptr);
+        std::vector<juce::Rectangle<int>> shown;
+        ed->onKeyboardMenu = [&shown] (juce::Rectangle<int> area) { shown.push_back (area); };
+        const juce::KeyPress shiftF10 (juce::KeyPress::F10Key, juce::ModifierKeys::shiftModifier, 0);
+        auto& panel = ed->getPanel();
+        const auto centre = panel.getScreenBounds().getCentre();
+
+        CHECK (ed->keyPressed (shiftF10));
+        REQUIRE (shown.size() == 1);
+        // No control has the focus here: a point at the panel's centre, not the whole panel.
+        CHECK (shown[0].getCentre() == centre);
+        CHECK (shown[0].getWidth() <= 1);
+
+        panel.openPresetBrowser();
+        REQUIRE (panel.getPresetBrowser() != nullptr);
+        CHECK (ed->isPresetBrowserOpen());
+        CHECK (ed->keyPressed (shiftF10)); // consumed, so the host does not act on it
+        CHECK (shown.size() == 1);         // but no menu over the browser
+        panel.getPresetBrowser()->close();
+        CHECK_FALSE (ed->isPresetBrowserOpen());
+        CHECK (ed->keyPressed (shiftF10));
+        CHECK (shown.size() == 2);
+
+        // With a control focused the menu opens at that control.
+        auto* knob = panel.findControl (pid::lpfCutoff);
+        REQUIRE (knob != nullptr);
+        CHECK (ed->keyboardMenuArea (knob) == knob->getScreenBounds());
+        CHECK (ed->keyboardMenuArea (knob) != panel.getScreenBounds());
+        CHECK (ed->keyboardMenuArea (ed).getCentre() == centre); // the editor itself: the centre
+        CHECK (ed->keyboardMenuArea (nullptr).getCentre() == centre);
+        e.reset();
+    }
+    root.deleteRecursively();
+}
+
 TEST_CASE ("Plug-in MPE: malformed and random MIDI never crashes or produces NaN", "[plugin][mpe][fuzz]")
 {
     JuceSession session;

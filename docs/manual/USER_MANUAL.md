@@ -110,8 +110,9 @@ in capitals on the panel.
   choices and Home / End select the first / last.
 - **Right-click** (or Ctrl-click on macOS) a control for its MIDI-learn menu (below); this never
   moves the control. Right-click an empty part of the panel for **Undo**, **Redo**,
-  **Size** and **MPE**; **Shift+F10** opens the same menu from the keyboard (arrow keys
-  and Return choose; some hosts keep the key for themselves).
+  **Size** and **MPE**; **Shift+F10** opens the same menu from the keyboard, next to the
+  focused control or at the panel's centre (arrow keys and Return choose; some hosts
+  keep the key for themselves; it does nothing while the preset browser is open).
 
 **Undo and redo.** Each edit you make on the panel is one step: a whole knob drag, a
 wheel notch, a key press, a switch click, a menu choice. **Cmd+Z** undoes the last
@@ -892,9 +893,9 @@ hardware-only globals are out of scope for a plug-in; the host handles MIDI rout
 | Pitch Bend | bends all oscillators by up to Bend Range semitones |
 | CC 1 (mod wheel) | adds LFO depth on top of Initial Amt [OM p.58] |
 | Channel pressure | aftertouch, through the Aftertouch section and its Curve |
-| CC 64 (sustain) | holds released notes while down (≥ 64); with the arpeggiator on, keeps released keys in the pattern |
-| CC 120 (All Sound Off) | silences every voice at once, clears held pressure and stops the arpeggiator (held and latched keys are cleared); the sequencer's notes end, playback goes on |
-| CC 123 (All Notes Off) | releases every note (release stages play out) and stops the arpeggiator (held and latched keys are cleared); the sequencer's notes end, playback goes on |
+| CC 64 (sustain) | holds released notes while down (≥ 64); with the arpeggiator on, keeps released keys in the pattern. CC 120, CC 121 and reloading the plug-in lift it; CC 123 does not (I) |
+| CC 120 (All Sound Off) | silences every voice at once, clears held pressure, lifts the sustain pedal (Hold stays on) and stops the arpeggiator (held and latched keys are cleared); the sequencer's notes end, playback goes on (what it resets is INFERRED) |
+| CC 123 (All Notes Off) | releases every note, also those the sustain pedal holds (release stages play out), and stops the arpeggiator (held and latched keys are cleared); the sequencer's notes end, playback goes on. The pedal itself stays down, as the MIDI specification asks: a note played while it is still down is held until the pedal comes up (INFERRED) |
 | CC 121 (Reset All Controllers) | mod wheel and pressure to 0 (5 ms glide), pitch bend centred, sustain released, and the channel's NRPN selection cleared (what it resets is INFERRED) |
 | Parameter CCs (37 numbers between CC 5 and CC 109) | move the control listed with that CC in the "HW CC / NRPN" column |
 | Learned CCs | move the control you assigned them to with MIDI learn ([Using the panel](#using-the-panel)); a learned CC replaces the fixed one of the same number |
@@ -1008,7 +1009,8 @@ The menu lists common bend ranges; a project can hold any value 1–96.
   (RPN 6 on channel 1): N = 1–15 note channels, channels 2 to N + 1; channels above
   are then ignored, except All Notes / Sound Off. The message counts whether MPE is on
   or off, and switching MPE on keeps it; it is not saved with the project, so a
-  reloaded project starts from 2–16 until the sender announces its zone again. A
+  reloaded project starts from 2–16 until the sender announces its zone again, also
+  when you open another project in the same running instance. A
   message that would turn the zone off, or one for an upper zone (channel 16), is
   ignored. A zone change while MPE is on ends the notes sounding. The addendum does
   not mention this message (I).

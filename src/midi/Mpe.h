@@ -130,7 +130,8 @@ public:
     bool isMaster (int ch) const noexcept { return ch == kMasterChannel; }
     bool isMember (int ch) const noexcept { return ch > kMasterChannel && ch <= kMasterChannel + members(); }
 
-    /** Back to the default zone, no RPN selected. */
+    /** Back to the default zone, no RPN selected. The plug-in's audio thread
+        calls it at the block after a state restore (#222). */
     void reset() noexcept
     {
         memberCount.store (kDefaultMembers, std::memory_order_relaxed);

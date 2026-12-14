@@ -119,8 +119,9 @@ public:
         next block. Switching MPE on or off releases the notes sounding. */
     midi::MpeConfig getMpeConfig() const noexcept { return mpeStore.load(); }
     void setMpeConfig (const midi::MpeConfig&);
-    /** Member channels of the lower zone the audio thread uses now (2..1+N;
-        tests: written on the audio thread without synchronisation). */
+    /** Member channels of the lower zone the audio thread uses now (2..1+N).
+        Any thread: a lock-free atomic the audio thread writes. A restored
+        state resets it to the default at the next block (#222). */
     int getMpeZoneMembers() const noexcept { return mpeZone.members(); }
 
     /** The preset slot and library (NOC-GUI-006, #55; message thread, see PresetManager.h). */
@@ -192,7 +193,8 @@ private:
     // thread's copy and its lower zone.
     midi::MpeSettingsStore mpeStore;
     midi::MpeConfig mpeActive;
-    midi::MpeZone mpeZone;
+    midi::MpeZone mpeZone;                            // audio thread (members() any thread)
+    std::atomic<bool> mpeZoneResetPending { false }; // set by a state restore on any thread
     float pitchWheel = 0.0f;     // -1..1, last pitch wheel position
     float pitchBendSemis = 0.0f; // pitchWheel x the program's Pitch Wheel Range
     // Chord Learn: keys are collected on the audio thread and published
