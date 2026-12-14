@@ -20,7 +20,8 @@ void notify (juce::Component& component, juce::AccessibilityEvent event);
 
 /** Test-only: while one exists (message thread), every event that notify()
     hands to a live handler is recorded here, with that handler. The event still
-    goes to the handler. */
+    goes to the handler. Recorders nest, but only the innermost one records:
+    an outer recorder sees nothing while an inner one exists. */
 class ScopedEventRecorder
 {
 public:

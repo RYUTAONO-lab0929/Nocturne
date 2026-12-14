@@ -56,6 +56,17 @@ void pumpUntil (Pred done, int timeoutMs = 2000)
     while (! done() && juce::Time::getMillisecondCounter() - start < (juce::uint32) timeoutMs)
         juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
 }
+/** A plain parent for a control, as the panel is in the plug-in: the control is
+    never its own top-level component, so an event sent to a parent (or to the
+    window) instead of the control is seen as wrong. Put this on the desktop. */
+struct Window final : juce::Component
+{
+    explicit Window (juce::Component& control)
+    {
+        setBounds (0, 0, 200, 200);
+        addAndMakeVisible (control);
+    }
+};
 } // namespace
 
 TEST_CASE ("Knobs send valueChanged to their live handler for every change of value, from any source",
@@ -66,7 +77,8 @@ TEST_CASE ("Knobs send valueChanged to their live handler for every change of va
     auto& cutoff = paramOf (p, pid::lpfCutoff);
     gui::GoldKnob knob (cutoff);
     knob.setBounds (0, 0, 58, 58);
-    testing::OnDesktop onDesktop (knob);
+    Window window (knob);
+    testing::OnDesktop onDesktop (window);
     if (! onDesktop.liveOrWarn())
         return;
     REQUIRE (knob.getAccessibilityHandler() != nullptr);
@@ -86,7 +98,7 @@ TEST_CASE ("Knobs send valueChanged to their live handler for every change of va
     pumpUntil ([&] { return events.count (knob, valueChanged) == 4; });
     CHECK (events.count (knob, valueChanged) == 4);
 
-    // Nothing but valueChanged, and only to the knob's own handler.
+    // Nothing but valueChanged, and only to the knob's own handler (not its parent's).
     CHECK (events.events().size() == 4);
 }
 
@@ -98,7 +110,8 @@ TEST_CASE ("LED selectors send valueChanged to their live handler for every chan
     auto& shape = paramOf (p, pid::lfoShape);
     gui::LedSelector sel (shape);
     sel.setBounds (0, 0, 48, 66);
-    testing::OnDesktop onDesktop (sel);
+    Window window (sel);
+    testing::OnDesktop onDesktop (window);
     if (! onDesktop.liveOrWarn())
         return;
     REQUIRE (sel.getAccessibilityHandler() != nullptr);
@@ -132,7 +145,8 @@ TEST_CASE ("LEDs send valueChanged to their live handler when their state change
     gui::Led led;
     led.setBounds (0, 0, 12, 12);
     led.bindToParameter (unison); // whenOn()
-    testing::OnDesktop onDesktop (led);
+    Window window (led);
+    testing::OnDesktop onDesktop (window);
     if (! onDesktop.liveOrWarn())
         return;
     REQUIRE (led.getAccessibilityHandler() != nullptr);
@@ -158,7 +172,8 @@ TEST_CASE ("7-segment displays send valueChanged to their live handler when thei
     JuceSession s;
     gui::SevenSegmentDisplay d (3);
     d.setSize (90, 38);
-    testing::OnDesktop onDesktop (d);
+    Window window (d);
+    testing::OnDesktop onDesktop (window);
     if (! onDesktop.liveOrWarn())
         return;
     REQUIRE (d.getAccessibilityHandler() != nullptr);
@@ -178,7 +193,8 @@ TEST_CASE ("7-segment displays send valueChanged to their live handler when thei
 TEST_CASE ("Without a live handler nothing is sent", "[gui][a11y]")
 {
     // Offscreen (no peer) a control has no live handler, so there is nothing to
-    // notify; and a control that is not accessible never has one.
+    // notify; and a control that is not accessible never has one, even in a window
+    // (where an accessible sibling does).
     JuceSession s;
     NocturneProcessor p;
     auto& cutoff = paramOf (p, pid::lpfCutoff);
@@ -187,9 +203,20 @@ TEST_CASE ("Without a live handler nothing is sent", "[gui][a11y]")
     cutoff.setValueNotifyingHost (0.9f);
     CHECK (events.events().empty());
 
-    gui::Led hidden;
+    gui::Led hidden, shown;
     hidden.setAccessible (false);
-    testing::OnDesktop onDesktop (hidden);
+    hidden.setBounds (0, 0, 12, 12);
+    shown.setBounds (20, 0, 12, 12);
+    Window window (hidden);
+    window.addAndMakeVisible (shown);
+    testing::OnDesktop onDesktop (window);
+    if (! onDesktop.liveOrWarn())
+        return;
+    CHECK (hidden.getAccessibilityHandler() == nullptr);
+    REQUIRE (shown.getAccessibilityHandler() != nullptr);
     hidden.setState (gui::Led::State::on);
     CHECK (events.events().empty());
+    shown.setState (gui::Led::State::on); // the live path does record
+    CHECK (events.count (shown, valueChanged) == 1);
+    CHECK (events.events().size() == 1);
 }

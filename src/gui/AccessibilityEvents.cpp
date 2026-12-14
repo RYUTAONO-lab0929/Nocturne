@@ -9,6 +9,7 @@ ScopedEventRecorder* activeRecorder = nullptr; // message thread only
 
 void notify (juce::Component& component, juce::AccessibilityEvent event)
 {
+    JUCE_ASSERT_MESSAGE_THREAD // activeRecorder is a plain global
     if (auto* handler = component.getAccessibilityHandler())
     {
         if (activeRecorder != nullptr)
