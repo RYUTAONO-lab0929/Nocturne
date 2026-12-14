@@ -8,6 +8,7 @@ Tests: `tests/unit/test_arpeggiator.cpp` (`[arp]`), `tests/integration/test_plug
 - Arpeggiator on/off, five modes (Up, Down, Up+Down, Random, Assign = the order the keys were played), a range of 1, 2 or 3 octaves, and ten clock values from Half to 32nd, including dotted, swing and triplet values [OM p.38-41, p.40]. NRPN 160-163, CC 58, 59, 60, 62 [OM p.76, p.80].
 - Hold latches the notes; with the arpeggiator on it latches the arpeggio, and a new set of keys replaces it ("relatch") [OM p.38-41, p.49].
 - The arpeggiator runs on the clock (internal BPM or MIDI clock) [OM p.40]. In the plug-in the host transport stands in for MIDI clock (docs/specs/CLOCK.md).
+- Arp Beat Sync is a global on/off setting (the lower globals row) described as new in OM 2.1. On, notes played during arpeggiator playback are quantized to the clock value, so they start only on the beat however the keys are timed; without it, a new note or chord retriggered the arpeggio at once, on or off the beat [OM p.39]. The manual gives no CC or NRPN for it and no default.
 
 The manual's text is not reproduced here; the page numbers are the source.
 
@@ -20,8 +21,9 @@ The manual's text is not reproduced here; the page numbers are the source.
 | `arp_octaves` | 1, 2, 3 octaves | 1 | CC 60, NRPN 162 |
 | `clock_value` | Half, Quarter, 8th, 8th Dotted, 8th Swing, 8th Triplet, 16th, 16th Swing, 16th Triplet, 32nd | 16th | CC 62, NRPN 163 |
 | `hold` | Off / On | Off | — (not in the NRPN table) |
+| `arp_beat_sync` | Off / On | Off | — (a global setting; not in the MIDI tables) |
 
-Appended at the end of the schema; off by default, so every older session and preset loads with the arpeggiator and Hold off and plays as before. Index orders follow the manual's listing order (INFERRED, U-MIDI-1). The default clock value is INFERRED. BPM (NRPN 167, CC 3) and tap tempo are not parameters yet: the host tempo rules (follow-up).
+Appended at the end of the schema; off by default, so every older session and preset loads with the arpeggiator and Hold off and plays as before. `arp_beat_sync` was appended later (#202), after the sequencer's IDs; it is global on the hardware, so it sits in the panel's Globals section, factory presets keep it at its default (off), and a session or preset without it loads it off: the timing before #202 (INFERRED default, U-ARP-4). Index orders follow the manual's listing order (INFERRED, U-MIDI-1). The default clock value is INFERRED. BPM (NRPN 167, CC 3) and tap tempo are not parameters yet: the host tempo rules (follow-up).
 
 ## Behaviour
 
@@ -45,7 +47,14 @@ Every rule below is a Nocturne decision (INFERRED) unless marked; the open quest
 - Transport start, stop, seek or loop: the sounding note ends at once (at the block start) and the pattern restarts. After a stop, latched or held keys carry on at once on the free-running clock.
 - A clock value change mid-note: the new rate starts on its own grid; the sounding note ends at that grid's next tick.
 
-**Ending notes.** At most one arpeggiated note sounds at a time and the arpeggiator always ends exactly that note: at its gate end, before the next note, and at once on: switching the arpeggiator off, All Notes Off (CC 123), All Sound Off (CC 120), a transport jump. A mode or octave change lets the sounding note finish its gate. A fuzz test (random keys, pedal, settings, All Notes Off and transport) checks that every note-on is ended, at engine level and in the plug-in.
+**Arp Beat Sync (U-ARP-4, #202).** Off (the default) is Nocturne's behaviour before #202, bit for bit: free-running, the first key after none, a relatch, or the arpeggiator switched on with keys held starts the grid on that key; keys added while one is down join the pattern without restarting anything. This is narrower than the manual's "before", where any note or chord change during playback retriggered at once; treating Off as close enough to the hardware's behaviour without Beat Sync is INFERRED (U-ARP-4), and Nocturne does not add retriggers on every change. With it on, the arpeggio keeps the clock's own grid (`originPpq` 0: PPQ multiples of the step, the grid the host's bar grid continues into when the host stops):
+- Host stopped: a new chord, a relatch or the switch-on waits for the next step of that grid; the pattern still starts from its first note. Keys added while one is down join as before (they never restarted anything).
+- Transport stop: the sounding note still ends at once, but the arpeggio carries on at the next step of the host's grid, which the free clock continues, instead of at the stop.
+- Host playing: no change. The arpeggio already waits for the next step of the bar grid there, with or without Beat Sync (tested with a random workload, loop jump included: identical output).
+- Switching Beat Sync on mid-arpeggio moves the arpeggio onto the clock's grid at once (inside a block too); like a clock value change, the sounding note ends at the new grid's next tick. Switching it off keeps the grid until the next chord starts its own.
+- "The beat" is read as the step of the clock value (the manual: quantized to the clock value), on the clock's running position. Whether the hardware measures it from the running clock, a bar or something else, and what it does under MIDI clock, is UNVERIFIED.
+
+**Ending notes.** At most one arpeggiated note sounds at a time and the arpeggiator always ends exactly that note: at its gate end, before the next note, and at once on: switching the arpeggiator off, All Notes Off (CC 123), All Sound Off (CC 120), a transport jump. A mode or octave change lets the sounding note finish its gate. A fuzz test (random keys, pedal, settings, Beat Sync in 20 of its 60 seeds, All Notes Off and transport) checks that every note-on is ended, at engine level and in the plug-in.
 
 **Switching on and off (U-ARP-3).** On: the keys sounding as played notes are released in the engine and the arpeggio takes them over. Off: the arpeggiated note ends; held keys are not restarted as played notes (a state or preset change switching the arpeggiator off must not start a burst of notes); the next key plays normally.
 
@@ -65,4 +74,4 @@ No allocation, no locks: fixed arrays for 16 keys, 48 pattern entries and 1024 t
 
 ## Not yet
 
-Internal BPM parameter and tap tempo (the host tempo is used), Arp Beat Sync (OM p.39, P2), arpeggiator MIDI note output (OM p.44, P2: the plug-in has no MIDI out), a GUI Clock/Arp section in the concept layout (#54).
+Internal BPM parameter and tap tempo (the host tempo is used), arpeggiator MIDI note output (OM p.44, P2: the plug-in has no MIDI out), a GUI Clock/Arp section in the concept layout (#54).

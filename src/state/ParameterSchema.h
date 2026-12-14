@@ -138,6 +138,8 @@ inline constexpr const char* seqOn = "seq_on";
 inline constexpr const char* seqRecord = "seq_record";
 inline constexpr const char* seqRestTie = "seq_rest_tie";
 inline constexpr const char* seqStepBack = "seq_step_back";
+// #202 item 3: Arp Beat Sync (OM p.39, global), appended
+inline constexpr const char* arpBeatSync = "arp_beat_sync";
 inline constexpr const char* chordNotes[] = { chordNote1, chordNote2, chordNote3, chordNote4, chordNote5, chordNote6 };
 } // namespace pid
 
@@ -316,6 +318,9 @@ inline constexpr ParamSpec kParams[] = {
     { pid::seqRecord, "Sequencer Record", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (seqRecord), false },
     { pid::seqRestTie, "Sequencer Rest/Tie", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (seqRestTie), false },
     { pid::seqStepBack, "Sequencer Step Back", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (seqStepBack), false },
+    // Arp Beat Sync (#202): global on the hardware (OM p.39), like Stereo/Mono; saved with the
+    // state here. Off by default, so older states and presets load with it off.
+    { pid::arpBeatSync, "Arp Beat Sync", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (arpBeatSync) },
 };
 #undef NOCTURNE_FIELD
 

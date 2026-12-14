@@ -63,7 +63,7 @@ Defaults were chosen to keep the previous engine defaults (e.g. attack 17 → 2.
 
 ## ID differences (permanent IDs are kept)
 
-The plug-in IDs were fixed before the parameter matrix names settled. IDs are permanent, so the differences are recorded here rather than renamed: `osc1_level`↔`mix_osc1`, `osc2_level`↔`mix_osc2`, `sub_level`↔`mix_sub`, `noise_level`↔`mix_noise`, `lpf_env_amount`↔`lpf_env_amt`, `lpf_key_track`↔`lpf_key_amt`, `hpf_env_amount`↔`hpf_env_amt`, `hpf_key_track`↔`hpf_key_amt`, `stereo_mono`↔`g_stereo_mono`, `vel_curve`↔`g_vel_response`, `at_curve`↔`g_at_response`. `osc1_fine` (a Nocturne extension) and `master_volume` (the hardware's global knob, not a program parameter) have matrix rows under their plug-in IDs, tagged UNSUPPORTED (Nocturne-only). `tools/analysis/tests/test_parameter_matrix.py` reads this list: every plug-in ID needs a matrix row under its own ID or its alias here.
+The plug-in IDs were fixed before the parameter matrix names settled. IDs are permanent, so the differences are recorded here rather than renamed: `osc1_level`↔`mix_osc1`, `osc2_level`↔`mix_osc2`, `sub_level`↔`mix_sub`, `noise_level`↔`mix_noise`, `lpf_env_amount`↔`lpf_env_amt`, `lpf_key_track`↔`lpf_key_amt`, `hpf_env_amount`↔`hpf_env_amt`, `hpf_key_track`↔`hpf_key_amt`, `stereo_mono`↔`g_stereo_mono`, `vel_curve`↔`g_vel_response`, `at_curve`↔`g_at_response`, `arp_beat_sync`↔`g_arp_beat_sync`. `osc1_fine` (a Nocturne extension) and `master_volume` (the hardware's global knob, not a program parameter) have matrix rows under their plug-in IDs, tagged UNSUPPORTED (Nocturne-only). `tools/analysis/tests/test_parameter_matrix.py` reads this list: every plug-in ID needs a matrix row under its own ID or its alias here.
 
 ## Compatibility
 
@@ -78,6 +78,7 @@ No tagged release exists, so ranges under version hint 1 may still change (CLAUD
 | arp_octaves | arp_octaves | 0–2 | 0 | 1–3 octaves = v + 1 | range DOCUMENTED (OM p.40); index meaning INFERRED |
 | clock_value | clock_value | 0–9 | 6 (16th) | step in quarter notes: 2, 1, 0.5, 0.75, 0.5 swing, 1/3, 0.25, 0.25 swing, 1/6, 0.125 | values DOCUMENTED (OM p.40); order, default, swing 2:1 and gate 50 % INFERRED (U-ARP-1) |
 | hold | hold | 0/1 | 0 | on/off | existence DOCUMENTED (OM p.49); not in the NRPN table; behaviour INFERRED (U-ARP-3) |
+| g_arp_beat_sync | arp_beat_sync | 0/1 | 0 | `ArpSettings::beatSync` off/on | global setting, on/off and its purpose DOCUMENTED (OM p.39); no CC or NRPN in the MIDI tables; default off and the grid rule INFERRED (U-ARP-4, #202) |
 
 `hw::toArpSettings` rounds and clamps (non-finite values fall back to the defaults' meaning). Behaviour: [ARPEGGIATOR.md](ARPEGGIATOR.md).
 

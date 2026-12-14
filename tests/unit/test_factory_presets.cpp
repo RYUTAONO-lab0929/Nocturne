@@ -57,8 +57,8 @@ constexpr int kMinimumTotal = 100;
 
 /** Parameters that are global on the hardware but written to preset files, so a
     preset load sets them: factory presets leave them at their defaults. */
-const char* const kGlobals[] = { pid::masterVolume, pid::stereoMono, pid::vintageMode,
-                                 pid::velCurve,     pid::atCurve,    pid::oscQuality };
+const char* const kGlobals[] = { pid::masterVolume, pid::stereoMono, pid::vintageMode, pid::velCurve,
+                                 pid::atCurve,      pid::oscQuality, pid::arpBeatSync };
 
 // ---------------------------------------------------------------- thresholds
 // Clipping: the output stage (OutputStage.h) is the identity, bit for bit, up to its

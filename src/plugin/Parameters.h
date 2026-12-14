@@ -62,7 +62,7 @@ private:
     std::atomic<float> *glOn, *glRate, *glMode, *pan, *uniOn, *uniMode, *keyMode, *stereoMono, *velCurve, *atCurve;
     std::atomic<float> *chordSize, *learn;
     std::array<std::atomic<float>*, 6> chordNotes;
-    std::atomic<float> *arpOn, *arpMode, *arpOctaves, *clockValue, *hold;
+    std::atomic<float> *arpOn, *arpMode, *arpOctaves, *clockValue, *hold, *arpBeatSync;
     std::atomic<float> *seqOn, *seqRecord, *seqRestTie, *seqStepBack;
 };
 } // namespace nocturne
