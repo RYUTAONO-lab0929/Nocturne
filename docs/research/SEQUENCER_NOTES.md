@@ -19,7 +19,7 @@ Clean-room summary for NOC-SEQ-002 (#49), in our own words. Source: Prophet-6 Op
 | S13 | With Unison on, a key transposes the playing sequence without holding Record | DOCUMENTED [OM p.43] |
 | S14 | MIDI Start / Stop (and the seq jack footswitch) can start and stop playback; one MIDI clock mode ignores Start / Stop | DOCUMENTED [OM p.14, p.15, p.43] |
 | S15 | Sequencer and arpeggiator notes can be sent as MIDI notes | DOCUMENTED [OM p.44-45] (Nocturne: not yet, FEATURE_PARITY row 54) |
-| S16 | NRPN: 168 Seq On/Off 0-1, 169 Seq Length 0-63, 170 Seq Mode 0-1, 171 Seq Play Mode 0-1; 256-1023 six note numbers (12-108) and six velocities (0-127) for each of the 64 steps; 1088 Seq Play/Stop (only in the normal seq-jack mode) | DOCUMENTED [OM p.80-81]; meaning of 168 vs the Play switch, 170 and 171 UNVERIFIED (U-SEQ-5) |
+| S16 | NRPN: 168 Seq On/Off 0-1, 169 Seq Length 0-63, 170 Seq Mode 0-1, 171 Seq Play Mode 0-1; 256-1023 six note numbers (12-108) and six velocities (0-127) for each of the 64 steps; 1088 Seq Play/Stop (only in the normal seq-jack mode) | DOCUMENTED [OM p.80-81]; meaning of 168 vs the Play switch, 170 and 171 UNVERIFIED (U-SEQ-5); how the 169 and step values encode a length, rests, ties and unused slots UNVERIFIED (U-SEQ-6) |
 | S17 | The CC table has no sequencer entries | DOCUMENTED by absence [OM p.76-77] |
 | S18 | Hold keeps played notes sounding until switched off, and latches the arpeggio; the manual says nothing about Hold and the sequencer | DOCUMENTED [OM p.49]; Hold and sequencer notes UNVERIFIED (U-SEQ-4) |
 | S19 | Gate length, swing amount and how a tie is played on the wire are not documented | UNVERIFIED (U-SEQ-1) |

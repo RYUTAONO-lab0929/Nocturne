@@ -90,7 +90,7 @@ No tagged release exists, so ranges under version hint 1 may still change (CLAUD
 | seq_rest_tie | seq_rest_tie | 0/1 | 0 | each change = one press | tens/increment button DOCUMENTED (OM p.42); not automatable, saved as 0 |
 | seq_step_back | seq_step_back | 0/1 | 0 | each change = one press | bank/decrement button DOCUMENTED (OM p.44); not automatable, saved as 0 |
 
-`hw::toSeqSettings` takes Clock Value from `toArpSettings` (shared, OM p.46) and Unison from `unison_on`. The sequence length and steps (NRPN 169, 256-1023) are sequence data saved with the program, not parameters; Seq Mode / Play Mode (170 / 171) are not implemented (U-SEQ-5). Behaviour: [SEQUENCER.md](SEQUENCER.md).
+`hw::toSeqSettings` takes Clock Value from `toArpSettings` (shared, OM p.46) and Unison from `unison_on`. The sequence length and steps (NRPN 169, 256-1023) are sequence data saved with the program, not parameters (received into the sequence, #205); Seq Mode / Play Mode (170 / 171) are not implemented (U-SEQ-5). Behaviour: [SEQUENCER.md](SEQUENCER.md).
 
 ## State data (not parameters)
 
