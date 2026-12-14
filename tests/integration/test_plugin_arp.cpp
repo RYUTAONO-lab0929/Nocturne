@@ -341,6 +341,148 @@ TEST_CASE ("Plug-in sustain pedal: All Notes Off keeps it down; All Sound Off an
     }
 }
 
+namespace
+{
+/** MPE Configuration Message on the master channel: N note channels (2..N+1). */
+juce::MidiBuffer mcm (int members) { return ccs ({ { 101, 0 }, { 100, 6 }, { 6, members } }); }
+
+void setMpe (NocturneProcessor& p, bool on)
+{
+    midi::MpeConfig c;
+    c.on = on;
+    p.setMpeConfig (c);
+}
+
+/** Arpeggiator and Hold on; a chord played and let go stays latched. */
+void latchChord (Host& h)
+{
+    h.set (pid::arpOn, 1.0f);
+    h.set (pid::hold, 1.0f);
+    h.block (512, notes ({ 60, 63, 67 }));
+    h.block (512, notes ({ 60, 63, 67 }, false));
+    for (int i = 0; i < 20; ++i)
+        h.block (512);
+    REQUIRE (h.p.getArpeggiator().keyCount() == 3);
+}
+
+/** Notes gated over n blocks of 512 samples (16th at 120 BPM: a step every 6000). */
+std::set<int> heardOver (Host& h, int n)
+{
+    std::set<int> heard;
+    for (int i = 0; i < n; ++i)
+    {
+        h.block (512);
+        for (int note : h.gatedNotes())
+            heard.insert (note);
+    }
+    return heard;
+}
+
+juce::MemoryBlock sessionWith (bool mpeOn)
+{
+    NocturneProcessor a;
+    setMpe (a, mpeOn);
+    for (auto [id, v] : { std::pair { pid::arpOn, 1.0f }, { pid::hold, 1.0f } })
+    {
+        auto* prm = a.getState().getParameter (id);
+        prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+    }
+    juce::MemoryBlock mb;
+    a.getStateInformation (mb);
+    return mb;
+}
+} // namespace
+
+TEST_CASE ("Plug-in arpeggiator: an MPE zone change forgets the latched keys, as All Notes Off does (#226)", "[plugin][arp][mpe]")
+{
+    // INFERRED (#226): a zone change while MPE is on ends the notes; the
+    // arpeggiator's keys, latched ones too, end with them, so it does not
+    // start again at its next step what the engine has just ended.
+    Host h;
+    setMpe (h.p, true);
+    latchChord (h);
+    CHECK (heardOver (h, 30) == std::set<int> { 60, 63, 67 });
+    h.block (64, mcm (3)); // note channels 2-4 now
+    REQUIRE (h.p.getMpeZoneMembers() == 3);
+    CHECK (h.p.getArpeggiator().keyCount() == 0);
+    CHECK (heardOver (h, 40).empty()); // several steps: nothing starts again
+    // Hold is still on (a panel switch): the next keys latch as before.
+    h.block (512, notes ({ 62 }));
+    h.block (512, notes ({ 62 }, false));
+    CHECK (h.p.getArpeggiator().keyCount() == 1);
+    CHECK (heardOver (h, 30) == std::set<int> { 62 });
+    // An MCM that repeats the zone in use changes nothing: the keys stay.
+    h.block (64, mcm (3));
+    CHECK (h.p.getArpeggiator().keyCount() == 1);
+    CHECK (heardOver (h, 30) == std::set<int> { 62 });
+
+    SECTION ("the pedal stays down, as after CC 123")
+    {
+        h.set (pid::hold, 0.0f);
+        h.block (64, ccs ({ { 64, 127 } }));
+        h.block (64, mcm (5));
+        h.block (512, notes ({ 65 }));
+        h.block (512, notes ({ 65 }, false));
+        CHECK (h.p.getArpeggiator().keyCount() == 1); // the pedal keeps the released key
+        h.block (64, ccs ({ { 64, 0 } }));
+        CHECK (h.p.getArpeggiator().keyCount() == 0);
+    }
+    SECTION ("MPE off: an MCM is taken but ends nothing")
+    {
+        setMpe (h.p, false); // the switch itself ends the notes (#58)
+        h.block (64);
+        h.block (512, notes ({ 64 }));
+        h.block (512, notes ({ 64 }, false));
+        REQUIRE (h.p.getArpeggiator().keyCount() == 1);
+        h.block (64, mcm (6));
+        CHECK (h.p.getMpeZoneMembers() == 6);
+        CHECK (h.p.getArpeggiator().keyCount() == 1);
+        CHECK (heardOver (h, 30) == std::set<int> { 64 });
+    }
+}
+
+TEST_CASE ("Plug-in arpeggiator: the zone reset of a session load forgets the latched keys only when the zone changes (#226)", "[plugin][arp][mpe][state]")
+{
+    SECTION ("MPE on, zone changed: the keys end with the zone")
+    {
+        const auto session = sessionWith (true);
+        Host h;
+        setMpe (h.p, true);
+        h.block (64, mcm (3)); // before any key: ends nothing
+        latchChord (h);
+        h.p.setStateInformation (session.getData(), (int) session.getSize());
+        h.block (64);
+        REQUIRE (h.p.getMpeZoneMembers() == 15);
+        REQUIRE (h.p.getMpeConfig().on);
+        CHECK (h.p.getArpeggiator().keyCount() == 0);
+        CHECK (heardOver (h, 40).empty());
+    }
+    SECTION ("MPE on, zone unchanged: the arpeggio goes on")
+    {
+        const auto session = sessionWith (true);
+        Host h;
+        setMpe (h.p, true);
+        latchChord (h);
+        h.p.setStateInformation (session.getData(), (int) session.getSize());
+        h.block (64);
+        CHECK (h.p.getArpeggiator().keyCount() == 3);
+        CHECK (heardOver (h, 30) == std::set<int> { 60, 63, 67 });
+    }
+    SECTION ("MPE off: a load with the arpeggiator running is unaffected, even with the zone reset")
+    {
+        const auto session = sessionWith (false);
+        Host h;
+        h.block (64, mcm (3)); // taken while MPE is off
+        latchChord (h);
+        h.p.setStateInformation (session.getData(), (int) session.getSize());
+        h.block (64);
+        REQUIRE (h.p.getMpeZoneMembers() == 15);
+        REQUIRE_FALSE (h.p.getMpeConfig().on);
+        CHECK (h.p.getArpeggiator().keyCount() == 3);
+        CHECK (heardOver (h, 30) == std::set<int> { 60, 63, 67 });
+    }
+}
+
 TEST_CASE ("Plug-in arpeggiator state: saved and restored; an older session loads with it off", "[plugin][arp][state]")
 {
     {

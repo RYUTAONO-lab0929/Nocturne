@@ -498,6 +498,69 @@ TEST_CASE ("Plug-in sequencer: All Notes Off and All Sound Off reach the sequenc
     }
 }
 
+TEST_CASE ("Plug-in sequencer: an MPE zone change ends its notes, as All Notes Off does (#226)", "[plugin][seq][mpe]")
+{
+    // INFERRED (#226): the engine ends every note at a zone change while MPE
+    // is on; the sequencer's notes end with it (playback goes on), so the
+    // sequencer and the engine agree on what sounds.
+    auto mcm = [] (int members) {
+        juce::MidiBuffer m;
+        int pos = 0;
+        for (auto [c, v] : { std::pair { 101, 0 }, { 100, 6 }, { 6, members } })
+            m.addEvent (juce::MidiMessage::controllerEvent (1, c, v), pos++);
+        return m;
+    };
+    auto mpe = [] (bool on) {
+        midi::MpeConfig c;
+        c.on = on;
+        return c;
+    };
+    Host h;
+    h.head.playing = false;
+    h.p.setMpeConfig (mpe (true));
+    h.p.setSequence (demo());
+    h.set (pid::seqOn, 1.0f);
+    h.block (64);
+    REQUIRE (h.p.getSequencer().soundingNoteCount() == 3);
+    h.block (64, mcm (3));
+    CHECK (h.p.getSequencer().soundingNoteCount() == 0);
+    CHECK (h.p.getSequencer().isPlaying());
+    CHECK (h.gatedNotes().empty());
+    // Playback goes on: the next step with notes plays (step 3, note 62).
+    std::set<int> heard;
+    for (int i = 0; i < 40; ++i)
+    {
+        h.block (512);
+        for (int n : h.gatedNotes())
+            heard.insert (n);
+    }
+    CHECK (heard.count (62) == 1);
+
+    // The zone reset of a session load (MPE on, zone changed) does the same.
+    juce::MemoryBlock session;
+    {
+        NocturneProcessor a;
+        a.setMpeConfig (mpe (true));
+        a.setSequence (demo());
+        auto* prm = a.getState().getParameter (pid::seqOn);
+        prm->setValueNotifyingHost (prm->convertTo0to1 (1.0f));
+        a.getStateInformation (session);
+    }
+    Host g;
+    g.head.playing = false;
+    g.p.setMpeConfig (mpe (true));
+    g.block (64, mcm (3));
+    g.p.setSequence (demo());
+    g.set (pid::seqOn, 1.0f);
+    g.block (64);
+    REQUIRE (g.p.getSequencer().soundingNoteCount() == 3);
+    g.p.setStateInformation (session.getData(), (int) session.getSize());
+    g.block (64);
+    REQUIRE (g.p.getMpeZoneMembers() == 15);
+    CHECK (g.p.getSequencer().soundingNoteCount() == 0);
+    CHECK (g.p.getSequencer().isPlaying());
+}
+
 TEST_CASE ("Plug-in sequencer: actions are written as 0 in the session", "[plugin][seq][state]")
 {
     Host h;

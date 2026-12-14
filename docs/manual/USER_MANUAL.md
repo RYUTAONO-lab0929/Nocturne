@@ -1012,7 +1012,10 @@ The menu lists common bend ranges; a project can hold any value 1–96.
   reloaded project starts from 2–16 until the sender announces its zone again, also
   when you open another project in the same running instance. A
   message that would turn the zone off, or one for an upper zone (channel 16), is
-  ignored. A zone change while MPE is on ends the notes sounding. The addendum does
+  ignored. A zone change while MPE is on ends the notes sounding, as All Notes Off
+  does: the sequencer's notes end (it keeps playing) and the arpeggiator forgets its
+  keys, latched ones too, so they do not start again at its next step; the sustain
+  pedal and Hold stay as they are (I). The addendum does
   not mention this message (I).
 
 **Voices, glide, unison, arpeggiator.** Six voices are shared by the note channels;
