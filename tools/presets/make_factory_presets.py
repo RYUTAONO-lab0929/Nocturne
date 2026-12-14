@@ -70,11 +70,11 @@ DEFAULTS = [
     ("at_curve", 3), ("unison_chord_size", 0), ("unison_chord_note1", 60), ("unison_chord_note2", 60),
     ("unison_chord_note3", 60), ("unison_chord_note4", 60), ("unison_chord_note5", 60), ("unison_chord_note6", 60),
     ("chord_learn", 0), ("arp_on", 0), ("arp_mode", 0), ("arp_octaves", 0), ("clock_value", 6), ("hold", 0),
-    ("seq_on", 0), ("seq_record", 0), ("seq_rest_tie", 0), ("seq_step_back", 0),
+    ("seq_on", 0), ("seq_record", 0), ("seq_rest_tie", 0), ("seq_step_back", 0), ("arp_beat_sync", 0),
 ]
 IDS = {k for k, _ in DEFAULTS}
 # Loading a preset sets these too; a factory sound must not change the user's setup.
-GLOBALS = ("master_volume", "stereo_mono", "vintage_mode", "vel_curve", "at_curve", "osc_quality")
+GLOBALS = ("master_volume", "stereo_mono", "vintage_mode", "vel_curve", "at_curve", "osc_quality", "arp_beat_sync")
 
 # Bank folder -> MASTER_PLAN §10 category and count.
 BANKS = {

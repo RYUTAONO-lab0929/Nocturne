@@ -102,7 +102,7 @@ ParameterSnapshot::ParameterSnapshot (const Source& src)
       velCurve (src (pid::velCurve)), atCurve (src (pid::atCurve)),
       chordSize (src (pid::chordSize)), learn (src (pid::chordLearn)),
       arpOn (src (pid::arpOn)), arpMode (src (pid::arpMode)), arpOctaves (src (pid::arpOctaves)),
-      clockValue (src (pid::clockValue)), hold (src (pid::hold)),
+      clockValue (src (pid::clockValue)), hold (src (pid::hold)), arpBeatSync (src (pid::arpBeatSync)),
       seqOn (src (pid::seqOn)), seqRecord (src (pid::seqRecord)), seqRestTie (src (pid::seqRestTie)),
       seqStepBack (src (pid::seqStepBack))
 {
@@ -201,6 +201,7 @@ dsp::ArpSettings ParameterSnapshot::arpSettings() const noexcept
     h.arpOctaves = arpOctaves->load();
     h.clockValue = clockValue->load();
     h.hold = hold->load() >= 0.5f;
+    h.arpBeatSync = arpBeatSync->load() >= 0.5f;
     return hw::toArpSettings (h);
 }
 

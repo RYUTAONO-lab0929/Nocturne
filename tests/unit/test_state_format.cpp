@@ -47,7 +47,7 @@ TEST_CASE ("Schema: unique well-formed IDs, sane ranges, defaults from HardwareV
             for (int c = 0; c <= (int) p.max; ++c)
                 CHECK (p.choices[c] != nullptr);
     }
-    CHECK (kParamCount == 103); // 48 original, + lfo_sync, + 11 effects IDs, + 3 VCA-001 IDs, + osc_quality, + 3 HPF IDs, + distortion, + 8 MOD-EXP IDs, + 3 glide IDs, + pan_spread, + 2 unison IDs, + key_mode, + stereo_mono, + vel_curve, at_curve, + 7 chord memory IDs, + chord_learn, + 5 arpeggiator IDs, + 4 sequencer IDs (all appended)
+    CHECK (kParamCount == 104); // 48 original, + lfo_sync, + 11 effects IDs, + 3 VCA-001 IDs, + osc_quality, + 3 HPF IDs, + distortion, + 8 MOD-EXP IDs, + 3 glide IDs, + pan_spread, + 2 unison IDs, + key_mode, + stereo_mono, + vel_curve, at_curve, + 7 chord memory IDs, + chord_learn, + 5 arpeggiator IDs, + 4 sequencer IDs, + arp_beat_sync (all appended)
     CHECK (std::string (kParams[48].id) == "lfo_sync"); // earlier IDs keep their positions
     CHECK (std::string (kParams[49].id) == "fx_on");
     CHECK (std::string (kParams[59].id) == "fx_b_sync");
@@ -92,7 +92,11 @@ TEST_CASE ("Schema: unique well-formed IDs, sane ranges, defaults from HardwareV
         for (int i = 0; i < 4; ++i)
             CHECK (std::string (kParams[99 + i].id) == seq[i]);
     }
-    CHECK (std::string (kParams[kParamCount - 1].id) == "seq_step_back"); // new IDs only at the end
+    CHECK (std::string (kParams[103].id) == "arp_beat_sync"); // #202 item 3
+    CHECK (std::string (kParams[kParamCount - 1].id) == "arp_beat_sync"); // new IDs only at the end
+    CHECK (defaultValue (*indexOf (pid::arpBeatSync)) == 0.0f); // off: old states keep their timing
+    CHECK (kParams[*indexOf (pid::arpBeatSync)].automatable);
+    CHECK_FALSE (isActionParam (*indexOf (pid::arpBeatSync)));
     CHECK (defaultValue (*indexOf (pid::seqOn)) == 0.0f); // off: old states keep their sound
     CHECK (kParams[*indexOf (pid::seqOn)].automatable);
     for (const char* id : { pid::seqRecord, pid::seqRestTie, pid::seqStepBack, pid::chordLearn })

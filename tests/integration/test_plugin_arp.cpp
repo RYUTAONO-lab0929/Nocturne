@@ -189,6 +189,42 @@ TEST_CASE ("Plug-in arpeggiator: a CC switching it on inside a block takes the h
     CHECK (h.gatedNotes() == std::set<int> { 60 }); // the arpeggio's first note, at once
 }
 
+TEST_CASE ("Plug-in Arp Beat Sync: free-running, a key waits for the clock's beat (#202)", "[plugin][arp][beatsync]")
+{
+    // 16th notes at 120 BPM, 48 kHz: a step every 6000 samples on the free clock,
+    // which starts at 0. The key comes at sample 1000.
+    for (bool beatSync : { false, true })
+    {
+        INFO ("beat sync " << beatSync);
+        Host h;
+        h.head.playing = false;
+        h.set (pid::arpOn, 1.0f);
+        h.set (pid::clockValue, 6.0f);
+        h.set (pid::arpBeatSync, beatSync ? 1.0f : 0.0f);
+        h.block (1000);
+        CHECK (h.p.getArpeggiator().getSettings().beatSync == beatSync);
+        h.block (64, notes ({ 60 }));
+        if (! beatSync)
+        {
+            CHECK (h.gatedNotes() == std::set<int> { 60 }); // the grid starts on the key
+            continue;
+        }
+        CHECK_FALSE (h.anyGate()); // waits for the beat
+        auto run = [&h] (int n) {
+            for (; n > 0; n -= 1000)
+                h.block (std::min (n, 1000));
+        };
+        run (6000 - 1064); // samples 1064 to 5999
+        CHECK_FALSE (h.anyGate());
+        h.block (1); // sample 6000
+        CHECK (h.gatedNotes() == std::set<int> { 60 });
+        run (2999); // to sample 8999: its gate is half a step, to 9000
+        CHECK (h.gatedNotes() == std::set<int> { 60 });
+        h.block (1);
+        CHECK_FALSE (h.anyGate());
+    }
+}
+
 TEST_CASE ("Plug-in arpeggiator: stop, All Notes Off, All Sound Off and disable leave nothing sounding", "[plugin][arp]")
 {
     Host h;
@@ -500,12 +536,13 @@ TEST_CASE ("Plug-in arpeggiator state: saved and restored; an older session load
         a.set (pid::arpOctaves, 2.0f);
         a.set (pid::clockValue, 9.0f);
         a.set (pid::hold, 1.0f);
+        a.set (pid::arpBeatSync, 1.0f);
         juce::MemoryBlock mb;
         a.p.getStateInformation (mb);
         NocturneProcessor b;
         b.setStateInformation (mb.getData(), (int) mb.getSize());
         for (auto [id, v] : { std::pair { pid::arpOn, 1.0f }, { pid::arpMode, 3.0f }, { pid::arpOctaves, 2.0f },
-                              { pid::clockValue, 9.0f }, { pid::hold, 1.0f } })
+                              { pid::clockValue, 9.0f }, { pid::hold, 1.0f }, { pid::arpBeatSync, 1.0f } })
         {
             INFO (id);
             CHECK (b.getState().getRawParameterValue (id)->load() == v);
@@ -515,6 +552,7 @@ TEST_CASE ("Plug-in arpeggiator state: saved and restored; an older session load
     Host h;
     h.set (pid::arpOn, 1.0f); // must be reset by the load
     h.set (pid::hold, 1.0f);
+    h.set (pid::arpBeatSync, 1.0f);
     const auto tag = h.p.getState().state.getType().toString();
     juce::MemoryBlock mb;
     const auto xml = juce::parseXML ("<" + tag + " stateVersion=\"2\"><PARAM id=\"lpf_cutoff\" value=\"120\"/></" + tag + ">");
@@ -524,6 +562,7 @@ TEST_CASE ("Plug-in arpeggiator state: saved and restored; an older session load
     CHECK (h.p.getState().getRawParameterValue (pid::arpOn)->load() == 0.0f);
     CHECK (h.p.getState().getRawParameterValue (pid::hold)->load() == 0.0f);
     CHECK (h.p.getState().getRawParameterValue (pid::clockValue)->load() == 6.0f);
+    CHECK (h.p.getState().getRawParameterValue (pid::arpBeatSync)->load() == 0.0f); // #202: older sessions too
     // It plays as before: a chord sounds as a chord, at once.
     h.block (64, notes ({ 60, 64, 67 }));
     CHECK (h.gatedNotes() == std::set<int> { 60, 64, 67 });

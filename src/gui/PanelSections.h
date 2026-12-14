@@ -183,7 +183,8 @@ inline const std::vector<PanelSection> kPanelSections = {
     { "Globals",
       { { pid::pbendRange, "Bend Range" },
         { pid::stereoMono, "Output" },
-        { pid::oscQuality, "Osc Quality" } } },
+        { pid::oscQuality, "Osc Quality" },
+        { pid::arpBeatSync, "Arp Beat Sync" } } },
     { "Master", { { pid::masterVolume, "Volume" } } },
     // Footer strip, under the gold rule, as in the concept (GLIDE, UNISON).
     { "Glide", { { pid::glideOn, "Glide" }, { pid::glideRate, "Rate" }, { pid::glideMode, "Mode" } }, Place::footer },
