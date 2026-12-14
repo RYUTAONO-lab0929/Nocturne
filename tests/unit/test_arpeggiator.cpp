@@ -854,7 +854,8 @@ TEST_CASE ("Arp switching: mode change, disable, enable and All Notes Off end no
 
 TEST_CASE ("Arp fuzz: random MIDI, settings and transport never leave a note stuck", "[arp][fuzz]")
 {
-    for (std::uint32_t seed = 1; seed <= 40; ++seed)
+    // Seeds 41-60 also switch Arp Beat Sync (#202); 1-40 keep their streams.
+    for (std::uint32_t seed = 1; seed <= 60; ++seed)
     {
         INFO ("seed " << seed);
         std::mt19937 rng (seed);
@@ -910,6 +911,8 @@ TEST_CASE ("Arp fuzz: random MIDI, settings and transport never leave a note stu
                 s.octaves = uni (1, 3);
                 s.clockValue = uni (0, 9);
                 s.hold = uni (0, 2) == 0;
+                if (seed > 40)
+                    s.beatSync = uni (0, 1) != 0;
                 r.set (t, s);
             }
             else
@@ -1101,4 +1104,234 @@ TEST_CASE ("Arp tick list never overruns, even with an enormous block", "[arp][l
     n.key (0, 60);
     n.run (44100);
     CHECK (n.only (Kind::on).size() == 34); // a step every 1323 samples: 0 … 33 x 1323
+}
+
+// ---- Arp Beat Sync (OM p.39, #202 item 3) ----------------------------------
+// The manual: with Beat Sync on, notes played during the arpeggio start only on
+// the beat of the clock value, where before (off) they retriggered wherever the
+// key fell. In Nocturne "off" is the behaviour before #202: free-running, the
+// first key after none (or a relatch) starts the grid on the key. "On": the
+// grid stays the clock's own (PPQ multiples of the step), so the key waits for
+// its next step. Following the host the arpeggio has always waited for the
+// next step of the bar grid, so Beat Sync changes nothing there.
+
+namespace
+{
+HostClock::Transport stoppedAt90 (std::int64_t)
+{
+    HostClock::Transport t;
+    t.hasTempo = true;
+    t.bpm = 90.0;
+    t.hasPosition = true;
+    t.ppq = 123.456; // ignored while stopped
+    t.playing = false;
+    return t;
+}
+
+ArpSettings synced (ArpSettings s, bool on = true)
+{
+    s.beatSync = on;
+    return s;
+}
+
+std::vector<std::int64_t> onTimes (const Rig& r)
+{
+    std::vector<std::int64_t> v;
+    for (const auto& o : r.only (Kind::on))
+        v.push_back (o.sample);
+    return v;
+}
+} // namespace
+
+TEST_CASE ("Arp beat sync: free-running, a key waits for the clock's beat instead of starting the grid", "[arp][beatsync][free]")
+{
+    // 8th notes at 90 BPM, 48 kHz: a step every 16000 samples on the free clock,
+    // which starts at position 0 (nothing played before). Keys at 1001, released
+    // at 40000; a new chord at 50000, held.
+    for (int bs : { 1, 64, 333, 1024 })
+        for (bool beatSync : { false, true })
+        {
+            INFO ("block " << bs << ", beat sync " << beatSync);
+            Rig r (48000.0, 90.0);
+            r.transport = stoppedAt90;
+            r.blockSize = [bs] { return bs; };
+            r.settings = synced (arp (ArpMode::up, 1, 2), beatSync);
+            r.key (1001, 62, 40000);
+            r.key (1001, 65, 40000);
+            r.key (50000, 67);
+            r.key (50000, 70);
+            r.run (100000);
+            const auto on = r.only (Kind::on);
+            if (! beatSync)
+            {
+                // Before #202 (and with Beat Sync off): each chord starts the grid on its key.
+                CHECK (onTimes (r) == std::vector<std::int64_t> { 1001, 17001, 33001, 50000, 66000, 82000, 98000 });
+            }
+            else
+            {
+                // On: every note on the 16000-sample beat, the first ones waiting for it.
+                CHECK (onTimes (r) == std::vector<std::int64_t> { 16000, 32000, 64000, 80000, 96000 });
+                // Gates are still half a step.
+                const auto off = r.only (Kind::off);
+                REQUIRE (off.size() >= 4);
+                CHECK (off[0].sample == 24000);
+                CHECK (off[2].sample == 72000);
+            }
+            // Each chord starts its pattern from its first note either way.
+            REQUIRE (on.size() >= 4);
+            CHECK (on[0].note == 62);
+            CHECK (on[1].note == 65);
+            CHECK (on[beatSync ? 2 : 3].note == 67);
+            CHECK (on[beatSync ? 3 : 4].note == 70);
+        }
+}
+
+TEST_CASE ("Arp beat sync: a relatch with Hold stays on the beat", "[arp][beatsync][hold]")
+{
+    Rig r (48000.0, 90.0);
+    r.transport = stoppedAt90;
+    r.blockSize = [] { return 512; };
+    r.settings = synced (arp (ArpMode::up, 1, 2, true)); // 8th, Hold on
+    r.key (0, 60, 100);
+    r.key (40000, 72, 40100); // relatch between steps 32000 and 48000
+    r.run (70000);
+    const auto on = r.only (Kind::on);
+    REQUIRE (on.size() == 5);
+    CHECK (onTimes (r) == std::vector<std::int64_t> { 0, 16000, 32000, 48000, 64000 });
+    CHECK (on[2].note == 60);
+    CHECK (on[3].note == 72); // the new latch from the next beat, not at its key
+    CHECK (on[4].note == 72);
+}
+
+TEST_CASE ("Arp beat sync: switching the arp on with keys held waits for the beat", "[arp][beatsync][switch]")
+{
+    Rig r (48000.0, 90.0);
+    r.transport = stoppedAt90;
+    r.blockSize = [] { return 700; };
+    ArpSettings off = synced (arp (ArpMode::up, 1, 2));
+    off.on = false;
+    r.settings = off;
+    r.key (100, 60);
+    r.set (20000, synced (arp (ArpMode::up, 1, 2))); // on mid-block, between 16000 and 32000
+    r.run (50000);
+    // The key sounded as a played note at 100, is released at the switch, and the
+    // arpeggio starts on the next beat (without Beat Sync it would start at 20000).
+    const std::vector<Out> want {
+        { 100, Kind::on, 60, 1.0f },    { 20000, Kind::off, 60, 0.0f }, { 32000, Kind::on, 60, 1.0f },
+        { 40000, Kind::off, 60, 0.0f }, { 48000, Kind::on, 60, 1.0f },
+    };
+    CHECK (r.out == want);
+}
+
+TEST_CASE ("Arp beat sync: turned on mid-arpeggio, the arpeggio moves onto the beat; off, it stays until the next key", "[arp][beatsync][switch]")
+{
+    for (int bs : { 1000, 1 << 17 }) // the switch mid-block, also inside one block for the whole run
+    {
+        INFO ("block " << bs);
+        Rig r (48000.0, 90.0);
+        r.transport = stoppedAt90;
+        r.blockSize = [bs] { return bs; };
+        r.settings = arp (ArpMode::up, 1, 2);            // off: the grid starts on the key at 1001
+        r.key (1001, 60);                                // held throughout
+        r.set (20500, synced (arp (ArpMode::up, 1, 2))); // mid-block: back on the clock's beat
+        r.set (52500, arp (ArpMode::up, 1, 2));          // off again: the grid stays where it is
+        r.run (100000);
+        // 1001, 17001 (anchored on the key); from 20500 the beat grid: 32000, 48000,
+        // and after Beat Sync goes off the grid is kept: 64000, 80000, 96000.
+        CHECK (onTimes (r) == std::vector<std::int64_t> { 1001, 17001, 32000, 48000, 64000, 80000, 96000 });
+        // As for a clock value change, the sounding note ends at the new grid's next
+        // tick: the note from 17001 at 24000 (its own gate end would be 25001).
+        const auto off = r.only (Kind::off);
+        REQUIRE (off.size() >= 3);
+        CHECK (off[1].sample == 24000);
+        CHECK (off[2].sample == 40000);
+    }
+}
+
+TEST_CASE ("Arp beat sync: after a transport stop the arpeggio carries on on the host's grid", "[arp][beatsync][transport]")
+{
+    for (bool beatSync : { false, true })
+    {
+        INFO ("beat sync " << beatSync);
+        Rig r;
+        r.transport = [&] (std::int64_t start) {
+            HostClock::Transport t;
+            t.hasTempo = t.hasPosition = true;
+            t.bpm = 120.0;
+            t.ppq = (double) start / 24000.0;
+            t.playing = start < 4000;
+            return t;
+        };
+        r.blockSize = [] { return 1000; };
+        r.settings = synced (arp (ArpMode::up, 1, 2), beatSync); // 8th = 12000, gate 6000
+        r.key (0, 60);
+        r.run (40000);
+        if (! beatSync)
+        {
+            // The behaviour before #202: the free clock's grid starts at the stop.
+            const std::vector<Out> want {
+                { 0, Kind::on, 60, 1.0f },     { 4000, Kind::off, 60, 0.0f },  { 4000, Kind::on, 60, 1.0f },
+                { 10000, Kind::off, 60, 0.0f }, { 16000, Kind::on, 60, 1.0f }, { 22000, Kind::off, 60, 0.0f },
+                { 28000, Kind::on, 60, 1.0f },  { 34000, Kind::off, 60, 0.0f },
+            };
+            CHECK (r.out == want);
+        }
+        else
+        {
+            // On: the stop still ends the note, but the next one waits for the beat
+            // of the free clock, which runs on from the host position (12000, 24000 …).
+            const std::vector<Out> want {
+                { 0, Kind::on, 60, 1.0f },      { 4000, Kind::off, 60, 0.0f },  { 12000, Kind::on, 60, 1.0f },
+                { 18000, Kind::off, 60, 0.0f }, { 24000, Kind::on, 60, 1.0f },  { 30000, Kind::off, 60, 0.0f },
+                { 36000, Kind::on, 60, 1.0f },
+            };
+            CHECK (r.out == want);
+        }
+    }
+}
+
+TEST_CASE ("Arp beat sync: following the host it changes nothing", "[arp][beatsync][timing]")
+{
+    // A random workload on the host's grid (keys, releases, Hold, mode, rate,
+    // a loop jump), played with Beat Sync off and on: identical output.
+    for (std::uint32_t seed = 1; seed <= 12; ++seed)
+    {
+        INFO ("seed " << seed);
+        std::vector<Out> outs[2];
+        for (int b = 0; b < 2; ++b)
+        {
+            std::mt19937 rng (seed);
+            auto uni = [&rng] (int lo, int hi) { return std::uniform_int_distribution<int> (lo, hi) (rng); };
+            Rig r (48000.0, 60.0 + uni (0, 190));
+            const std::int64_t jump = uni (50000, 150000);
+            r.transport = [&r, jump] (std::int64_t start) {
+                HostClock::Transport t;
+                t.hasTempo = t.hasPosition = t.playing = true;
+                t.bpm = r.bpm;
+                const auto pos = start < jump ? start : start - jump / 2; // a loop back
+                t.ppq = (double) pos * r.bpm / (60.0 * r.sr);
+                return t;
+            };
+            r.blockSize = [&uni] { return uni (1, 1500); };
+            ArpSettings s = synced (arp (ArpMode::up), b == 1);
+            r.settings = s;
+            for (std::int64_t t = 0; t < 200000; t += uni (100, 6000))
+            {
+                const int what = uni (0, 9);
+                if (what < 6)
+                    r.key (t, uni (48, 72), t + uni (100, 20000));
+                else
+                {
+                    s.mode = static_cast<ArpMode> (uni (0, 4));
+                    s.clockValue = uni (0, 9);
+                    s.hold = uni (0, 3) == 0;
+                    r.set (t, s);
+                }
+            }
+            r.run (240000);
+            outs[b] = r.out;
+        }
+        REQUIRE (outs[0].size() > 10);
+        CHECK (outs[0] == outs[1]);
+    }
 }

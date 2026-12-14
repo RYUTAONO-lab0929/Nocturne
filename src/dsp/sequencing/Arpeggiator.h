@@ -5,10 +5,12 @@
 // octaves, ten clock values (Half … 32nd, including dotted, swing and triplet
 // values), Hold latches the arpeggio, and the arpeggiator follows the clock
 // (internal BPM or external clock; in a plug-in the host transport,
-// docs/specs/CLOCK.md).
+// docs/specs/CLOCK.md). Arp Beat Sync (OM p.39, a global on/off setting)
+// makes notes played during the arpeggio start only on the clock value's
+// beat instead of retriggering wherever the key falls.
 //
 // Everything below about *how* the pattern is built and played is INFERRED
-// (U-ARP-1 … U-ARP-3 in docs/research/UNKNOWN_PARAMETERS.md); the details and
+// (U-ARP-1 … U-ARP-4 in docs/research/UNKNOWN_PARAMETERS.md); the details and
 // the reasons are in docs/specs/ARPEGGIATOR.md.
 //
 // The arpeggiator sits in front of the engine: every key event goes through
@@ -76,6 +78,10 @@ struct ArpSettings
     int octaves = 1;   // 1-3
     int clockValue = 6; // index into kArpClockValues (16th)
     bool hold = false;
+    /** Arp Beat Sync (OM p.39, a global setting): new keys wait for the
+        clock's own grid instead of starting the free-running grid on the key
+        (docs/specs/ARPEGGIATOR.md). Off = the behaviour before it existed. */
+    bool beatSync = false;
 
     bool operator== (const ArpSettings&) const = default;
 };
@@ -134,8 +140,9 @@ public:
             patternPos = 0;
             rng = kRandomSeed;
             // Following: the host's bar grid. Stopped: the internal clock runs
-            // on from here (CLOCK.md), the grid anchored at the stop.
-            origin = following ? 0.0 : c.ppqAt (0);
+            // on from here (CLOCK.md), the grid anchored at the stop, or with
+            // Beat Sync on the clock's own grid, which runs on unbroken.
+            origin = following || s.beatSync ? 0.0 : c.ppqAt (0);
         }
         tickCount = tickIndex = 0;
         applySettings (s, 0, sink, false);
@@ -313,6 +320,9 @@ private:
             return;
         }
         settings = s;
+        const double oldOrigin = origin;
+        if (s.beatSync && ! old.beatSync)
+            origin = 0.0; // Beat Sync: back on the clock's own grid
         if (old.hold && ! s.hold)
             removeIf ([] (const Key& k) { return ! k.down && ! k.pedal; });
         if (! old.on && s.on)
@@ -339,7 +349,7 @@ private:
             patternPos = 0; // a new pattern starts from its first note
         }
         updateSustain (sink);
-        if (midBlock && s.on && (! old.on || s.clockValue != old.clockValue))
+        if (midBlock && s.on && (! old.on || s.clockValue != old.clockValue || origin != oldOrigin))
             regenerateTicks (offset);
         if (midBlock && ! s.on)
             tickCount = tickIndex = 0;
@@ -347,11 +357,13 @@ private:
 
     /** The first key of an arpeggio (or the arp switched on with keys held).
         Following the host, the pattern waits for the next step of the bar grid;
-        free-running, the grid starts on this key, so its note sounds at once. */
+        free-running, the grid starts on this key, so its note sounds at once,
+        unless Beat Sync is on: then it waits for the next step of the clock's
+        own grid, as when following the host. */
     void startPattern (int offset, bool regenerate = true) noexcept
     {
         patternPos = 0;
-        if (! following && clock != nullptr)
+        if (! following && ! settings.beatSync && clock != nullptr)
         {
             origin = clock->ppqAt (offset);
             if (regenerate)

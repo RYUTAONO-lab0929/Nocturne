@@ -177,6 +177,9 @@ struct HardwareValues
     bool seqRecord = false;
     bool seqRestTie = false;
     bool seqStepBack = false;
+    // #202 item 3: Arp Beat Sync (OM p.39), a global setting, off by default
+    // so states saved before it existed play as before. Read by toArpSettings.
+    bool arpBeatSync = false;
 };
 
 /** Glide Rate 0-127 -> seconds (INFERRED, U-GLD-1): 0 = instant, otherwise
@@ -222,6 +225,7 @@ inline ArpSettings toArpSettings (const HardwareValues& h) noexcept
     a.octaves = index (h.arpOctaves, 2, 0) + 1;
     a.clockValue = index (h.clockValue, kArpClockValueCount - 1, 6);
     a.hold = h.hold;
+    a.beatSync = h.arpBeatSync;
     return a;
 }
 
