@@ -5,7 +5,7 @@
 // per change of value, whatever the source: the control itself (mouse, keys,
 // typed text), automation on the message thread, or host automation from
 // another thread. A write of the same value sends nothing (knob, LED selector,
-// LED).
+// LED, 7-segment display: the preset strip re-sets its displays at 15 Hz, #232).
 //
 // The controls sit on the desktop (a native peer, never shown) so that they
 // have live handlers, and a11y::ScopedEventRecorder sees every event that
@@ -20,8 +20,13 @@
 #include "gui/GoldKnob.h"
 #include "gui/Led.h"
 #include "gui/LedSelector.h"
+#include "gui/NocturneLookAndFeel.h"
+#include "gui/PresetBar.h"
 #include "gui/SevenSegmentDisplay.h"
 #include "plugin/PluginProcessor.h"
+#include "state/ParameterSchema.h"
+#include "state/PresetLibrary.h"
+#include "state/StateFormat.h"
 
 using namespace nocturne;
 
@@ -188,6 +193,141 @@ TEST_CASE ("7-segment displays send valueChanged to their live handler when thei
     d.clear();
     CHECK (events.count (d, valueChanged) == 4);
     CHECK (events.events().size() == 4);
+}
+
+TEST_CASE ("7-segment displays send nothing for a write of the same text, and one event per change (#232)",
+           "[gui][a11y][display]")
+{
+    JuceSession s;
+    gui::SevenSegmentDisplay d (3);
+    d.setSize (90, 38);
+    Window window (d);
+    testing::OnDesktop onDesktop (window);
+    if (! onDesktop.liveOrWarn())
+        return;
+    REQUIRE (d.getAccessibilityHandler() != nullptr);
+
+    gui::a11y::ScopedEventRecorder events;
+    // The first write after construction: the display starts blank (no text), so
+    // a blank write tells nothing and the first real text is announced.
+    d.setText ("");
+    d.clear();
+    CHECK (events.count (d, valueChanged) == 0);
+    d.setText ("42");
+    CHECK (events.count (d, valueChanged) == 1);
+    d.setText ("42"); // the same text
+    d.setValue (42.0); // the same text, by number
+    CHECK (events.count (d, valueChanged) == 1);
+    d.setText ("43"); // a change
+    CHECK (events.count (d, valueChanged) == 2);
+    d.setText ("43.");
+    CHECK (events.count (d, valueChanged) == 3);
+
+    // Text that does not fit: dashes either way, but the text (the spoken value) differs.
+    d.setText ("xyz");
+    CHECK (events.count (d, valueChanged) == 4);
+    d.setText ("xyz");
+    CHECK (events.count (d, valueChanged) == 4);
+    d.setText ("xyw");
+    CHECK (events.count (d, valueChanged) == 5);
+    d.setValue (12345.0); // too long to show
+    CHECK (events.count (d, valueChanged) == 6);
+    d.setValue (12345.0);
+    CHECK (events.count (d, valueChanged) == 6);
+
+    // The accessible text on its own.
+    d.setAccessibleText ("");
+    CHECK (events.count (d, valueChanged) == 6); // it starts empty
+    d.setAccessibleText ("Program 7");
+    CHECK (events.count (d, valueChanged) == 7);
+    d.setAccessibleText ("Program 7"); // the same
+    CHECK (events.count (d, valueChanged) == 7);
+    d.setAccessibleText ("Program 8");
+    CHECK (events.count (d, valueChanged) == 8);
+    d.setAccessibleText ({}); // back to the text itself
+    CHECK (events.count (d, valueChanged) == 9);
+
+    // Many refreshes with nothing new: nothing.
+    for (int i = 0; i < 30; ++i)
+    {
+        d.setValue (12345.0);
+        d.setAccessibleText ({});
+    }
+    CHECK (events.count (d, valueChanged) == 9);
+    CHECK (events.events().size() == 9);
+}
+
+TEST_CASE ("The preset strip's displays stay quiet on editor refreshes until the preset or its edit state changes (#232)",
+           "[gui][a11y][display][preset]")
+{
+    JuceSession s;
+    // A preset library of its own, deleted at the end (never the user's folder).
+    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                         .getNonexistentChildFile ("nocturne-a11y-test", "", false);
+    struct Cleanup
+    {
+        juce::File d;
+        ~Cleanup() { d.deleteRecursively(); }
+    } cleanup { dir };
+    const auto factory = dir.getChildFile ("factory"), user = dir.getChildFile ("user");
+    for (auto [stem, cutoff] : { std::pair { "amber", 40.0f }, std::pair { "breeze", 60.0f } })
+    {
+        auto v = state::defaults();
+        v[*state::indexOf (pid::lpfCutoff)] = cutoff;
+        factory.createDirectory();
+        const auto file = factory.getChildFile (juce::String (stem) + juce::String (std::string (state::kPresetExtension)));
+        REQUIRE (file.replaceWithText (juce::String (state::writePresetText (v, stem))));
+    }
+    user.createDirectory();
+
+    NocturneProcessor p;
+    auto& manager = p.getPresetManager();
+    manager.setRoots (factory, user);
+    gui::NocturneLookAndFeel lnf;
+    gui::PresetBar bar (&manager, lnf);
+    bar.setBounds (0, 0, gui::PresetBar::preferredWidth(), 120);
+    Window window (bar);
+    window.setSize (bar.getWidth(), 200);
+    testing::OnDesktop onDesktop (window);
+    if (! onDesktop.liveOrWarn())
+        return;
+    auto& bank = bar.getBankDisplay();
+    auto& program = bar.getProgramDisplay();
+    REQUIRE (bank.getAccessibilityHandler() != nullptr);
+    REQUIRE (program.getAccessibilityHandler() != nullptr);
+
+    gui::a11y::ScopedEventRecorder events;
+    const auto ticks = [&] (int n) {
+        for (int i = 0; i < n; ++i)
+            bar.timerTick(); // the editor's 15 Hz timer
+    };
+    ticks (30); // two seconds, no preset: nothing new
+    CHECK (events.events().empty());
+
+    REQUIRE (manager.next().ok); // the first preset: bank and program change
+    ticks (1);
+    const auto bankAfterLoad = events.count (bank, valueChanged);
+    const auto programAfterLoad = events.count (program, valueChanged);
+    CHECK (bankAfterLoad >= 1);
+    CHECK (programAfterLoad >= 1);
+    ticks (30);
+    CHECK (events.count (bank, valueChanged) == bankAfterLoad);
+    CHECK (events.count (program, valueChanged) == programAfterLoad);
+
+    paramOf (p, pid::lpfCutoff).setValueNotifyingHost (0.3f); // an edit: the program shows it
+    ticks (1);
+    CHECK (bar.getProgramDisplay().getAccessibleText() == "1, edited");
+    CHECK (events.count (bank, valueChanged) == bankAfterLoad);
+    const auto programAfterEdit = events.count (program, valueChanged);
+    CHECK (programAfterEdit > programAfterLoad);
+    ticks (30);
+    CHECK (events.count (program, valueChanged) == programAfterEdit);
+
+    REQUIRE (manager.next().ok); // the next program in the same bank
+    ticks (30);
+    CHECK (bar.getProgramDisplay().getAccessibleText() == "2");
+    CHECK (events.count (bank, valueChanged) == bankAfterLoad);
+    CHECK (events.count (program, valueChanged) > programAfterEdit);
 }
 
 TEST_CASE ("Without a live handler nothing is sent", "[gui][a11y]")
