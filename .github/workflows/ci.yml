@@ -77,10 +77,18 @@ jobs:
           for b in VST3/Nocturne.vst3 AU/Nocturne.component Standalone/Nocturne.app; do
             codesign --verify --deep --strict --verbose=2 "build/release/Nocturne_artefacts/Release/$b"
           done
-      - name: pluginval (strictness 10, headless)
+      - name: Window server probe (diagnostic)
+        # pluginval's editor tests need a window server. Informational only: the
+        # pluginval step below fails by itself if the editor was not opened (#181).
+        run: |
+          pgrep -lx WindowServer || echo "no WindowServer process"
+          echo "launchd session: $(launchctl managername)"
+      - name: pluginval (strictness 10, editor opened)
+        # No --skip-gui: pluginval opens and closes the editor (Editor, Open editor whilst
+        # processing, Editor Automation), and validate.sh fails unless the log shows it (#181).
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./scripts/validate.sh --skip-gui build/release/Nocturne_artefacts/Release/VST3/Nocturne.vst3
+        run: ./scripts/validate.sh build/release/Nocturne_artefacts/Release/VST3/Nocturne.vst3
       - name: Plug-in integration tests (state save/load/migration)
         run: |
           cmake --build --preset release --target nocturne_plugin_tests

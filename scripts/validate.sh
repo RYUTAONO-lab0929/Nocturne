@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Validate the release VST3 with pluginval (strictness 10).
 # usage: scripts/validate.sh [--skip-gui] [path/to/Nocturne.vst3]
+# Without --skip-gui, pluginval opens the editor (needs a window server, which the
+# macos-15 CI runner has) and this script fails unless pluginval's log shows that the
+# editor really was opened: an environment that silently skips the GUI tests
+# (for example SKIP_GUI_TESTS=1) must not pass as a GUI run (#181).
 source "$(dirname "$0")/lib.sh"
 cd "$NOCTURNE_ROOT"
 PV_VERSION=v1.0.4
@@ -27,8 +31,17 @@ if [ ! -x "$pv" ]; then
   (cd "$pv_dir" && unzip -oq pluginval_macOS.zip)
 fi
 args=(--strictness-level 10 --timeout-ms 300000 --validate-in-process)
-[ "$skip_gui" = 1 ] && args+=(--skip-gui-tests)
+# --verbose makes pluginval log "Time taken to open editor (cold|warm)", the proof below.
+if [ "$skip_gui" = 1 ]; then args+=(--skip-gui-tests); else args+=(--verbose); fi
 log=build/pluginval.log
 info "pluginval ${args[*]} $plugin (full log: $log)"
 "$pv" "${args[@]}" "$plugin" > "$log" 2>&1 || { cat "$log"; die "pluginval failed"; }
+if [ "$skip_gui" = 0 ]; then
+  for t in cold warm; do
+    grep -q "Time taken to open editor ($t)" "$log" \
+      || { cat "$log"; die "pluginval passed but never opened the editor ($t): GUI tests did not run"; }
+  done
+  info "Editor opened by pluginval:"
+  grep -E "Starting tests in: pluginval / (Editor|Open editor)|Time taken to open editor" "$log"
+fi
 tail -3 "$log"
