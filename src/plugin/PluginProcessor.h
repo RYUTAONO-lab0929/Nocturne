@@ -144,8 +144,12 @@ private:
         Returns false for a message the normal path handles (All Notes Off,
         All Sound Off). */
     bool handleMpeMember (const juce::MidiMessage& m, int channel) noexcept;
+    /** All Notes Off (CC 123): ends the sequencer's and the engine's notes
+        and forgets the arpeggiator's keys (latched too); the pedal stays. */
+    void endNotesAsAllNotesOff (EngineSink& sink) noexcept;
     /** A changed MPE zone while MPE is on (MCM or the reset after a load):
-        ends the notes of the engine, the sequencer and the arpeggiator. */
+        as All Notes Off (forgets the arpeggiator's keys, latched too), then
+        resets every channel's bend, CC 74 and pressure. */
     void endNotesForZoneChange (EngineSink& sink) noexcept;
     /** Takes the MPE settings the message thread stored (block start). */
     void applyMpeSettings (EngineSink& sink) noexcept;

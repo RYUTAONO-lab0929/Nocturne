@@ -402,6 +402,11 @@ TEST_CASE ("Plug-in arpeggiator: an MPE zone change forgets the latched keys, as
     setMpe (h.p, true);
     latchChord (h);
     CHECK (heardOver (h, 30) == std::set<int> { 60, 63, 67 });
+    // CC 6 after an NRPN selection is not a Configuration Message: nothing ends.
+    h.block (64, ccs ({ { 99, 0 }, { 98, 6 }, { 6, 3 } }));
+    REQUIRE (h.p.getMpeZoneMembers() == 15);
+    CHECK (h.p.getArpeggiator().keyCount() == 3);
+    CHECK (heardOver (h, 30) == std::set<int> { 60, 63, 67 });
     h.block (64, mcm (3)); // note channels 2-4 now
     REQUIRE (h.p.getMpeZoneMembers() == 3);
     CHECK (h.p.getArpeggiator().keyCount() == 0);
@@ -450,6 +455,7 @@ TEST_CASE ("Plug-in arpeggiator: the zone reset of a session load forgets the la
         setMpe (h.p, true);
         h.block (64, mcm (3)); // before any key: ends nothing
         latchChord (h);
+        CHECK (heardOver (h, 30) == std::set<int> { 60, 63, 67 });
         h.p.setStateInformation (session.getData(), (int) session.getSize());
         h.block (64);
         REQUIRE (h.p.getMpeZoneMembers() == 15);
@@ -463,6 +469,7 @@ TEST_CASE ("Plug-in arpeggiator: the zone reset of a session load forgets the la
         Host h;
         setMpe (h.p, true);
         latchChord (h);
+        CHECK (heardOver (h, 30) == std::set<int> { 60, 63, 67 });
         h.p.setStateInformation (session.getData(), (int) session.getSize());
         h.block (64);
         CHECK (h.p.getArpeggiator().keyCount() == 3);
@@ -474,6 +481,7 @@ TEST_CASE ("Plug-in arpeggiator: the zone reset of a session load forgets the la
         Host h;
         h.block (64, mcm (3)); // taken while MPE is off
         latchChord (h);
+        CHECK (heardOver (h, 30) == std::set<int> { 60, 63, 67 });
         h.p.setStateInformation (session.getData(), (int) session.getSize());
         h.block (64);
         REQUIRE (h.p.getMpeZoneMembers() == 15);

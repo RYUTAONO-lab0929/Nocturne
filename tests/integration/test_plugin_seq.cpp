@@ -559,6 +559,15 @@ TEST_CASE ("Plug-in sequencer: an MPE zone change ends its notes, as All Notes O
     REQUIRE (g.p.getMpeZoneMembers() == 15);
     CHECK (g.p.getSequencer().soundingNoteCount() == 0);
     CHECK (g.p.getSequencer().isPlaying());
+    CHECK (g.gatedNotes().empty());
+    std::set<int> heardAfterLoad;
+    for (int i = 0; i < 40; ++i)
+    {
+        g.block (512);
+        for (int n : g.gatedNotes())
+            heardAfterLoad.insert (n);
+    }
+    CHECK (heardAfterLoad.count (62) == 1); // a later step plays
 }
 
 TEST_CASE ("Plug-in sequencer: actions are written as 0 in the session", "[plugin][seq][state]")

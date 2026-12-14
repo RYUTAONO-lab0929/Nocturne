@@ -990,8 +990,8 @@ The menu lists common bend ranges; a project can hold any value 1–96.
 - **After a note ends (I, as the MPE specification and JUCE's MPE classes do):** a
   channel's last bend and CC 74 stay and apply to its next note until new values
   arrive (MPE senders send them before each note-on). All Notes Off clears every
-  channel's pressure but keeps bend and CC 74; All Sound Off, CC 121 on channel 1 and
-  switching MPE on or off clear all three.
+  channel's pressure but keeps bend and CC 74; All Sound Off, CC 121 on channel 1,
+  switching MPE on or off and a zone change while MPE is on clear all three.
 - **Pressure (Z):** the addendum does not say where per-note pressure goes (U).
   Nocturne sends it through the Aftertouch section — the Aftertouch Curve, Amount
   and the Freq 1, Freq 2, LPF, HPF and Amp destinations — to that note's voice only (I).
@@ -1015,7 +1015,8 @@ The menu lists common bend ranges; a project can hold any value 1–96.
   ignored. A zone change while MPE is on ends the notes sounding, as All Notes Off
   does: the sequencer's notes end (it keeps playing) and the arpeggiator forgets its
   keys, latched ones too, so they do not start again at its next step; the sustain
-  pedal and Hold stay as they are (I). The addendum does
+  pedal and Hold stay as they are. Unlike All Notes Off, it also resets every
+  channel's bend, CC 74 and pressure (I). The addendum does
   not mention this message (I).
 
 **Voices, glide, unison, arpeggiator.** Six voices are shared by the note channels;

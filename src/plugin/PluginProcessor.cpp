@@ -120,6 +120,13 @@ void NocturneProcessor::applyMpeSettings (EngineSink& sink) noexcept
     pitchBendSemis = pitchWheel * wheelRange();
 }
 
+void NocturneProcessor::endNotesAsAllNotesOff (EngineSink& sink) noexcept
+{
+    seq.allNotesOff (sink); // its notes end; playback goes on
+    arp.clearKeys (sink); // latched keys too, and the arpeggiated note
+    engine.allNotesOff();
+}
+
 void NocturneProcessor::endNotesForZoneChange (EngineSink& sink) noexcept
 {
     // #226, INFERRED: a zone change means "the notes end", everywhere they
@@ -127,9 +134,9 @@ void NocturneProcessor::endNotesForZoneChange (EngineSink& sink) noexcept
     // (playback goes on) and the arpeggiator forgets its keys, latched ones
     // too, so it does not start again at its next step the notes the engine
     // has just ended. The pedal and Hold stay as they are, as after CC 123.
-    seq.allNotesOff (sink);
-    arp.clearKeys (sink);
-    engine.allNotesOff();
+    endNotesAsAllNotesOff (sink);
+    // Beyond CC 123 (which keeps bend and CC 74): every channel's bend,
+    // CC 74 and pressure are reset, as the channels now belong to a new zone.
     engine.resetAllChannels();
 }
 
@@ -219,9 +226,7 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m, int sampleOffset
         // the pedal state follows the MIDI 1.0 rule that All Notes Off does not
         // override the hold pedal: it stays down, so notes played while it is
         // still down are held until a pedal-up, CC 121 or CC 120.
-        seq.allNotesOff (sink); // its notes end; playback goes on
-        arp.clearKeys (sink); // latched keys too, and the arpeggiated note
-        engine.allNotesOff();
+        endNotesAsAllNotesOff (sink);
     }
     else if (m.isAllSoundOff())
     {

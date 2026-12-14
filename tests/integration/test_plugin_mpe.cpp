@@ -512,6 +512,33 @@ TEST_CASE ("Plug-in MPE: a session loaded into a running instance starts from th
     CHECK (p.getMpeZoneMembers() == 15);
 }
 
+TEST_CASE ("Plug-in MPE: a zone change resets every channel's bend and CC 74, unlike All Notes Off (#226)", "[plugin][mpe]")
+{
+    JuceSession session;
+    NocturneProcessor p;
+    setUp (p, true);
+    auto setExpression = [&p] {
+        render (p, kBlock, { { 0, wheel (3, 12288) }, { 1, cc (3, 74, 100) } });
+        const auto e = p.getEngine().expressionFor (3);
+        REQUIRE (e.bendSemis != 0.0);
+        REQUIRE (e.cutoffOctaves != 0.0f);
+    };
+    // All Notes Off keeps bend and CC 74 (sticky, as the MPE spec has it).
+    setExpression();
+    render (p, kBlock, { { 0, juce::MidiMessage::allNotesOff (1) } });
+    CHECK (p.getEngine().expressionFor (3).bendSemis != 0.0);
+    CHECK (p.getEngine().expressionFor (3).cutoffOctaves != 0.0f);
+    // A zone change that keeps channel 3 in the zone (2-16 to 2-6) resets them.
+    render (p, kBlock, { { 0, cc (1, 101, 0) }, { 1, cc (1, 100, 6) }, { 2, cc (1, 6, 5) } });
+    REQUIRE (p.getMpeZoneMembers() == 5);
+    CHECK (p.getEngine().expressionFor (3).bendSemis == 0.0);
+    CHECK (p.getEngine().expressionFor (3).cutoffOctaves == 0.0f);
+    // A new note on channel 3 plays unbent.
+    const auto out = render (p, 9600, { { 0, on (3, 69) } });
+    CHECK (std::abs (centsFrom (estimateFrequency (out.l, kSettle), 69.0)) < 5.0);
+    render (p, kBlock, { { 0, off (3, 69) } });
+}
+
 TEST_CASE ("Plug-in editor: Shift+F10 is ignored over the preset browser and opens at the focus or the centre (#222)", "[plugin][mpe][gui]")
 {
     JuceSession session;
