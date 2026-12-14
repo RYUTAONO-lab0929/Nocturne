@@ -22,11 +22,12 @@
 //    All Controllers) clears it too (resetChannel; MIDI RP-015, INFERRED).
 //  - Data entry with nothing selected, or for an unmapped number (including
 //    1027 / 1033, REFERENCES #6), changes nothing.
-//  - Sequence data (169 Seq Length, 256-1023 steps, isSequenceDataNrpn) is
-//    no parameter change. Only CC 38 completes it: the 14-bit value
-//    (MSB * 128 + LSB) then goes to the caller's sequence callback (#205). A
-//    lone CC 6 does nothing, as for parameters, and CC 96 / 97 do not step
-//    sequence data (INFERRED: it has no single present value to step from).
+//  - Sequence data (169 Seq Length, 256-1023 steps, #205) and BPM (167,
+//    #193), isDataNrpn, are no parameter change. Only CC 38 completes them:
+//    the 14-bit value (MSB * 128 + LSB) then goes to the caller's data
+//    callback. A lone CC 6 does nothing, as for parameters, and CC 96 / 97 do
+//    not step them (INFERRED: sequence data has no single present value to
+//    step from, and the tempo in use may be the host's, not a received one).
 //
 // Param Rcv (OM p.13-14): Off / CC / NRPN. A plug-in has no global settings
 // page yet, so the processor receives both (Mode::all, INFERRED: the CC and
@@ -136,18 +137,19 @@ public:
 
     /** One controller message. Returns true and fills `out` when it changes a
         parameter. `current (index)` returns a parameter's present value; it is
-        called only for CC 96 / 97. Sequence data is dropped. */
+        called only for CC 96 / 97. Sequence data and BPM are dropped. */
     template <typename CurrentFn>
     bool controller (int channel, int cc, int value, CurrentFn&& current, ParamChange& out) noexcept
     {
         return controller (channel, cc, value, current, out, [] (int, int) noexcept {});
     }
 
-    /** As above; a completed sequence-data NRPN calls `sequenceData (number,
-        value)` (value 0-16383, unclamped) and returns false. */
-    template <typename CurrentFn, typename SequenceFn>
+    /** As above; a completed data NRPN (sequence data or BPM, isDataNrpn)
+        calls `dataNrpn (number, value)` (value 0-16383, unclamped) and
+        returns false. */
+    template <typename CurrentFn, typename DataFn>
     bool controller (int channel, int cc, int value, CurrentFn&& current, ParamChange& out,
-                     SequenceFn&& sequenceData) noexcept
+                     DataFn&& dataNrpn) noexcept
     {
         if (mode == Mode::off || channel < 1 || channel > 16 || cc < 0 || cc > 127)
             return false;
@@ -193,9 +195,9 @@ public:
             case 38: // data entry LSB: completes the value
                 if (! nrpnOn || s.select != Select::nrpn)
                     return false;
-                if (isSequenceDataNrpn (s.number))
+                if (isDataNrpn (s.number))
                 {
-                    sequenceData (s.number, s.dataMsb * 128 + value);
+                    dataNrpn (s.number, s.dataMsb * 128 + value);
                     return false;
                 }
                 return apply (nrpnParam (s.number), s.dataMsb * 128 + value, out);

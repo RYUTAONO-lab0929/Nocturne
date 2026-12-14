@@ -909,6 +909,9 @@ hardware-only globals are out of scope for a plug-in; the host handles MIDI rout
 | Learned CCs | move the control you assigned them to with MIDI learn ([Using the panel](#using-the-panel)); a learned CC replaces the fixed one of the same number |
 | NRPN (CC 99 / 98 number, CC 6 / 38 value) | move the control listed with that NRPN number |
 | CC 96 / 97 (data increment / decrement) | step the selected NRPN's control by one |
+| CC 7 (volume) | multiplies Master Volume: 127 = as the knob, 64 about half, 0 silent (linear, INFERRED); not a control, so nothing on the panel moves ([#193](https://github.com/RYUTAONO-lab0929/Nocturne/issues/193)) |
+| CC 74 (brightness) | added to the low-pass cutoff of every voice, one semitone per step (0 = no change, 127 = more than ten octaves; INFERRED scale); not a control, nothing on the panel moves |
+| NRPN 167 (BPM) | the tempo, 30–250, while the host reports none (Standalone, or a host without tempo); a host tempo always wins (INFERRED) |
 
 Tempo and bar position come from the host transport (the hardware uses MIDI clock); the arpeggiator and the sequencer follow them.
 
@@ -929,8 +932,9 @@ the full table is in `src/midi/MidiParamMap.h`):
   control, clamped to its range: Bend Range takes 0–24 but stops at 12, the effect
   types take the full lists (0–9 and 0–13), the velocity and aftertouch curves take 0–7, Unison Mode 0–6
   (6 = Chord). NRPN 127/127, an RPN, or CC 121 clears the selection. NRPNs for
-  features Nocturne does not have (BPM, Seq Mode / Play Mode, MIDI clock and port
-  settings, tunings) are ignored. Some value orders are not documented by the
+  features Nocturne does not have (Seq Mode / Play Mode, MIDI clock and port
+  settings, tunings) are ignored. BPM (NRPN 167) is no control either: see the table
+  above. Some value orders are not documented by the
   hardware (LFO shape, effect type, Stereo/Mono: UNVERIFIED).
 - **Timing.** The sound follows a received value at once, at the MIDI event's sample
   position, also in offline renders. Distortion and effects are set once per audio
@@ -947,10 +951,29 @@ the full table is in `src/midi/MidiParamMap.h`):
   NRPN messages sent at the very same instant can arrive out of order (INFERRED).
   Space the four messages out, or use the AU or Standalone version.
 
+**CC 7, CC 74 and BPM** ([#193](https://github.com/RYUTAONO-lab0929/Nocturne/issues/193)):
+the manual lists CC 7 (combined with the master volume) and CC 74 (added to the low-pass
+cutoff) as received [OM p.74] (D); how much they do is a Nocturne choice (I). They work
+on every channel (with MPE on: the master channel; CC 74 on a member channel stays that
+note's Y axis), are not saved, and stay through CC 121, All Notes / Sound Off and an
+audio restart, like the mod wheel (CC 121 leaves them, as MIDI RP-015 has it). A new
+instance starts at full volume and no brightness. Volume moves at the audio block
+with a 20 ms glide, as the Master Volume knob; brightness glides like the cutoff knob.
+A CC 7 or 74 you assign with MIDI learn moves that control instead. CC 74 counts up
+from 0 (no change): gear or files that send 64 as the neutral value (GM2-style files,
+an MPE controller such as a Seaboard or LinnStrument with MPE off) add 64 semitones
+here, so the filter opens far (I). NRPN 167 sets the clock from the next audio block
+on; CC 96 / 97 do not step it. The received tempo stays for the life of the plug-in
+instance (it is not saved): whenever the host stops reporting a tempo later, the clock
+runs at the last BPM received (I).
+
+Not received, by design: CC 39 (volume LSB; CC 7 alone sets the volume, I) and CC 3
+(BPM in the hardware's CC list: a 0–127 value cannot hold 30–250 and the scaling is
+not documented; use NRPN 167).
+
 **Not received yet (planned):**
 
-- CC 7 volume and CC 74 brightness (performance controllers, follow-up of #57); MIDI
-  output of parameter changes (Param Xmit) is planned too.
+- MIDI output of parameter changes (Param Xmit).
 - Program Change and bank select (MIDI): not yet; presets are chosen in the editor
   (see Presets). CC 0 / 32 stay reserved for it.
 - MIDI output (arpeggiator / sequencer notes): [#48](https://github.com/RYUTAONO-lab0929/Nocturne/issues/48),

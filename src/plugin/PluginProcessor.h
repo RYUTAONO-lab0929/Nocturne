@@ -204,6 +204,7 @@ private:
     std::atomic<bool> mpeZoneResetPending { false }; // set by a state restore on any thread
     float pitchWheel = 0.0f;     // -1..1, last pitch wheel position
     float pitchBendSemis = 0.0f; // pitchWheel x the program's Pitch Wheel Range
+    double receivedBpm = 0.0;    // NRPN 167 (#193), 30-250; 0 = none received. The tempo while the host reports none
     // Chord Learn: keys are collected on the audio thread and published
     // lock-free; the timer writes them to the parameters on the message thread.
     dsp::ChordCapture chordCapture;

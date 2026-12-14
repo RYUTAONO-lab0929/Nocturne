@@ -4,6 +4,7 @@
 // writes the host parameter without a change gesture.
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <utility>
@@ -348,4 +349,175 @@ TEST_CASE ("Plug-in: effects and pitch-bend range take a mid-block value in the 
     buf.clear();
     p.processBlock (buf, wheel);
     CHECK (p.getEngine().getParams().pitchBendSemis > 11.9f);
+}
+
+// ------------------------------------------------- performance controllers (#193)
+
+namespace
+{
+/** Peak of the left output over the last 10 of `blocks` blocks of 256 (after the 20 ms volume glide). */
+float peakAfter (NocturneProcessor& p, int blocks)
+{
+    float pk = 0.0f;
+    for (int b = 0; b < blocks; ++b)
+    {
+        juce::AudioBuffer<float> buf (2, 256);
+        buf.clear();
+        juce::MidiBuffer none;
+        p.processBlock (buf, none);
+        if (b >= blocks - 10)
+            pk = std::max (pk, buf.getMagnitude (0, 0, 256));
+    }
+    return pk;
+}
+
+void noteOn (NocturneProcessor& p, int note)
+{
+    juce::AudioBuffer<float> buf (2, 256);
+    juce::MidiBuffer midi;
+    midi.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) 100), 0);
+    p.processBlock (buf, midi);
+}
+
+/** Every parameter's live and host value. */
+std::vector<float> allValues (NocturneProcessor& p)
+{
+    std::vector<float> v;
+    for (const auto& s : state::kParams)
+    {
+        v.push_back (p.getLiveValue (s.id));
+        v.push_back (value (p, s.id));
+    }
+    return v;
+}
+} // namespace
+
+TEST_CASE ("Plug-in: CC 7 scales the output with Master Volume, on any channel, and is no parameter (#193)", "[plugin][midi][perf]")
+{
+    JuceSession session;
+    NocturneProcessor p;
+    prepare (p);
+    p.getState().getParameter (pid::fxOn)->setValueNotifyingHost (0.0f); // level only, no effect tails
+    noteOn (p, 48);
+    const float full = peakAfter (p, 40);
+    REQUIRE (full > 0.01f);
+    const auto before = allValues (p);
+    block (p, { { 5, 7, 0 } }); // channel 5: received on every channel, as the hardware's All
+    tick (p);
+    CHECK (allValues (p) == before); // no parameter moved, live or host
+    CHECK (p.getEngine().getMidiVolume() == 0.0f);
+    CHECK (p.getEngine().outputVolume() == 0.0f);
+    CHECK (peakAfter (p, 40) < 1e-3f * full); // the glide is exponential: e^-8 left at 160 ms
+    block (p, { { 1, 7, 127 } });
+    CHECK (p.getEngine().getMidiVolume() == 1.0f);
+    CHECK (std::abs (peakAfter (p, 60) - full) < 0.05f * full);
+    // CC 121 leaves it (RP-015, INFERRED); Param Rcv does not gate it.
+    block (p, { { 1, 7, 64 }, { 1, 121, 0 }, { 1, 120, 0 } });
+    CHECK (p.getEngine().getMidiVolume() == 64.0f / 127.0f);
+}
+
+TEST_CASE ("Plug-in: CC 74 brightens, no parameter moves, a learned CC 74 is a parameter instead (#193)", "[plugin][midi][perf]")
+{
+    JuceSession session;
+    NocturneProcessor p;
+    prepare (p);
+    const auto before = allValues (p);
+    block (p, { { 3, 74, 100 } });
+    tick (p);
+    CHECK (p.getEngine().getBrightness() == 100.0f);
+    CHECK (allValues (p) == before);
+    // The sound: a dark patch opens up.
+    auto play = [] (int cc74) {
+        NocturneProcessor q;
+        prepare (q);
+        auto set = [&q] (const char* id, float v) {
+            auto* prm = q.getState().getParameter (id);
+            prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+        };
+        set (pid::lpfCutoff, 20.0f);
+        set (pid::fxOn, 0.0f);
+        if (cc74 >= 0)
+            block (q, { { 1, 74, cc74 } });
+        noteOn (q, 48);
+        return peakAfter (q, 20);
+    };
+    const float dark = play (-1), zero = play (0), bright = play (127);
+    CHECK (zero == dark);
+    CHECK (bright > 2.0f * dark);
+    // A learned CC 74 overrides: it moves the learned parameter, not the brightness.
+    REQUIRE (p.getMidiLearn().assign (74, midi::paramIndex (pid::osc1Level)));
+    block (p, { { 1, 74, 42 } });
+    CHECK (p.getLiveValue (pid::osc1Level) == 42.0f);
+    CHECK (p.getEngine().getBrightness() == 100.0f);
+    // CC 7 likewise.
+    REQUIRE (p.getMidiLearn().assign (7, midi::paramIndex (pid::osc2Level)));
+    block (p, { { 1, 7, 11 } });
+    CHECK (p.getLiveValue (pid::osc2Level) == 11.0f);
+    CHECK (p.getEngine().getMidiVolume() == 1.0f);
+}
+
+TEST_CASE ("Plug-in: with MPE on, CC 74 on the master channel is brightness, on a member channel the Y axis (#193)", "[plugin][midi][perf][mpe]")
+{
+    JuceSession session;
+    NocturneProcessor p;
+    prepare (p);
+    midi::MpeConfig c;
+    c.on = true;
+    p.setMpeConfig (c);
+    block (p, {}); // the audio thread takes the settings
+    block (p, { { 2, 74, 90 } });
+    CHECK (p.getEngine().getBrightness() == 0.0f);
+    block (p, { { 2, 7, 10 } }); // other member-channel CCs stay ignored
+    CHECK (p.getEngine().getMidiVolume() == 1.0f);
+    block (p, { { 1, 74, 90 }, { 1, 7, 10 } });
+    CHECK (p.getEngine().getBrightness() == 90.0f);
+    CHECK (p.getEngine().getMidiVolume() == 10.0f / 127.0f);
+}
+
+TEST_CASE ("Plug-in: NRPN 167 sets the tempo while the host reports none; a host tempo wins (#193)", "[plugin][midi][bpm]")
+{
+    JuceSession session;
+    struct Head final : juce::AudioPlayHead
+    {
+        juce::Optional<PositionInfo> getPosition() const override
+        {
+            PositionInfo pos;
+            if (hasBpm)
+                pos.setBpm (100.0);
+            pos.setIsPlaying (false);
+            return pos;
+        }
+        bool hasBpm = true;
+    } head;
+    NocturneProcessor p;
+    prepare (p);
+    const auto before = allValues (p);
+    // No play head (Standalone): the default 120, then the received tempo from the next block.
+    block (p, nrpn (167, 90));
+    CHECK (p.getClock().getBpm() == 120.0); // this block began before it arrived
+    block (p, {});
+    CHECK (p.getClock().getBpm() == 90.0);
+    tick (p);
+    CHECK (allValues (p) == before); // no parameter
+    // The printed range clamps; CC 96 / 97 do not step it.
+    block (p, nrpn (167, 5));
+    block (p, { { 1, 96, 0 } });
+    CHECK (p.getClock().getBpm() == 30.0);
+    block (p, nrpn (167, 1000));
+    block (p, {});
+    CHECK (p.getClock().getBpm() == 250.0);
+    // A host tempo wins whenever it is reported, playing or stopped.
+    p.setPlayHead (&head);
+    block (p, nrpn (167, 140));
+    block (p, {});
+    CHECK (p.getClock().getBpm() == 100.0);
+    // A head without tempo: the received one again.
+    head.hasBpm = false;
+    block (p, {});
+    CHECK (p.getClock().getBpm() == 140.0);
+    // CC 3 (BPM in the CC table) is not received: 7 bits cannot carry 30-250.
+    block (p, { { 1, 3, 100 } });
+    block (p, {});
+    CHECK (p.getClock().getBpm() == 140.0);
+    p.setPlayHead (nullptr);
 }

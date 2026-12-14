@@ -53,7 +53,7 @@ void NocturneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
                                                    mpeActive.yBipolar });
     live.sync ([this] (std::size_t i) { return midiMailbox.isPending (i); });
     engine.setParams (snapshot.read (pitchBendSemis));
-    masterVolume.prepare (sampleRate, engine.getParams().masterVolume);
+    masterVolume.prepare (sampleRate, engine.outputVolume()); // Master Volume x CC 7 (#193)
     // Below 176.4 kHz every voice's LPF runs at 2x with a linear-phase
     // half-band, so all audio is 47 samples late; from 176.4 kHz up it runs at
     // 1x with no latency (NOC-DSP-OSC-006). Report it so hosts compensate.
@@ -270,10 +270,22 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m, int sampleOffset
         // assignment and work on every channel (both are fixed at All today).
         const int cc = m.getControllerNumber(), ccValue = m.getControllerValue();
         // Sequence data (169 length, 256-1023 steps, #205) goes to the
-        // sequencer, which publishes a change as a recording does.
-        auto sequenceData = [this] (int number, int value) noexcept { midi::applySequenceNrpn (seq, number, value); };
-        if (midiLearn.controller (cc, ccValue, change)
-            || midiParams.controller (m.getChannel(), cc, ccValue, current, change, sequenceData))
+        // sequencer, which publishes a change as a recording does; BPM (167,
+        // #193) to the clock's received tempo.
+        auto dataNrpn = [this] (int number, int value) noexcept { midi::applyDataNrpn (seq, receivedBpm, number, value); };
+        const bool learned = midiLearn.controller (cc, ccValue, change);
+        if (! learned && (cc == midi::kVolumeCc || cc == midi::kBrightnessCc))
+        {
+            // Performance controllers (OM p.74, #193), on any channel (the MPE
+            // master channel too), not parameters, so Param Rcv does not gate
+            // them. A learned CC 7 / 74 (above) is a parameter instead.
+            if (cc == midi::kVolumeCc)
+                engine.setMidiVolume (static_cast<float> (ccValue) / 127.0f);
+            else
+                engine.setBrightness (static_cast<float> (ccValue));
+            return;
+        }
+        if (learned || midiParams.controller (m.getChannel(), cc, ccValue, current, change, dataNrpn))
         {
             // The sound takes the value now, at this event (the caller re-reads
             // the snapshot after every event); the host parameter follows on
@@ -311,6 +323,14 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             }
             transport.playing = pos->getIsPlaying();
         }
+    // A BPM received over NRPN 167 (#193, INFERRED) is the tempo while the
+    // host reports none (no play head, or a head without tempo: Standalone);
+    // a host tempo always wins. It takes effect from the next block.
+    if (! transport.hasTempo && receivedBpm > 0.0)
+    {
+        transport.hasTempo = true;
+        transport.bpm = receivedBpm;
+    }
     clock.beginBlock (transport, numSamples);
 
     // Host, editor and automation changes since the last block reach the
@@ -422,7 +442,8 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     // Master Volume at the outputs (OM p.15, NOC-DSP-VOL-001): after the
     // distortion and effects, so it sets the level only, not their drive.
     // Before the output stage, so lowering it keeps a patch under the knee.
-    masterVolume.setTarget (engine.getParams().masterVolume);
+    // CC 7 volume is combined with it (OM p.74, #193): engine.outputVolume().
+    masterVolume.setTarget (engine.outputVolume());
     masterVolume.process (left, right, numSamples);
 
     // Output stage last (NOC-DSP-VCA-001, docs/architecture/HEADROOM.md):
