@@ -369,6 +369,28 @@ TEST_CASE ("NRPN parser: sequence data goes to the sequencer, whole 14-bit value
     CHECK (r.sequenceData.empty());
 }
 
+TEST_CASE ("Sequence NRPN dispatch: only 169 and 256-1023 reach the sequencer, at both ends (#205)", "[midi][nrpn][seq]")
+{
+    struct FakeSeq
+    {
+        std::vector<int> lengths;
+        std::vector<std::array<int, 4>> steps; // step, slot, velocity, value
+        void receiveLength (int v) { lengths.push_back (v); }
+        void receiveStepData (int step, int slot, bool velocity, int v) { steps.push_back ({ step, slot, velocity ? 1 : 0, v }); }
+    } seq;
+    for (int n : { 168, 170, 255, 1024, 1088, 0, 16383 })
+        midi::applySequenceNrpn (seq, n, 7);
+    CHECK (seq.lengths.empty());
+    CHECK (seq.steps.empty());
+    midi::applySequenceNrpn (seq, 169, 5);
+    midi::applySequenceNrpn (seq, 256, 60);  // step 1, note 1
+    midi::applySequenceNrpn (seq, 1023, 99); // step 64, velocity 6
+    REQUIRE (seq.lengths == std::vector<int> { 5 });
+    REQUIRE (seq.steps.size() == 2);
+    CHECK (seq.steps[0] == std::array<int, 4> { 0, 0, 0, 60 });
+    CHECK (seq.steps[1] == std::array<int, 4> { 63, 5, 1, 99 });
+}
+
 TEST_CASE ("Sequence NRPN numbers decode as the printed table (#205)", "[midi][nrpn][seq]")
 {
     // OM p.80: note 1 of steps 1-64 at 256-319, velocity 1 at 320-383, ...,

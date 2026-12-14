@@ -22,10 +22,11 @@
 //    All Controllers) clears it too (resetChannel; MIDI RP-015, INFERRED).
 //  - Data entry with nothing selected, or for an unmapped number (including
 //    1027 / 1033, REFERENCES #6), changes nothing.
-//  - Data entry (CC 38) for sequence data (169 Seq Length, 256-1023 steps,
-//    isSequenceDataNrpn) is no parameter change: the 14-bit value goes to the
-//    caller's sequence callback (#205). CC 96 / 97 do not step sequence data
-//    (INFERRED: it has no single present value to step from).
+//  - Sequence data (169 Seq Length, 256-1023 steps, isSequenceDataNrpn) is
+//    no parameter change. Only CC 38 completes it: the 14-bit value
+//    (MSB * 128 + LSB) then goes to the caller's sequence callback (#205). A
+//    lone CC 6 does nothing, as for parameters, and CC 96 / 97 do not step
+//    sequence data (INFERRED: it has no single present value to step from).
 //
 // Param Rcv (OM p.13-14): Off / CC / NRPN. A plug-in has no global settings
 // page yet, so the processor receives both (Mode::all, INFERRED: the CC and

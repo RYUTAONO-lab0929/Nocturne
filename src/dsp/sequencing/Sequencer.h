@@ -231,9 +231,12 @@ public:
 
     /** NRPN 256-1023: note (12-108, clamped) or velocity (0-127, clamped) of
         one of a step's six slots. The step plays the slots with velocity 1-127,
-        in slot order; velocity 0 leaves a slot out. A step with no slot left is
-        a rest (a tie stays a tie: ties have no NRPN encoding). A step past the
-        length is kept and enters with a longer length. */
+        in slot order; velocity 0 leaves a slot out. A step with no slot playing
+        is a rest, except that a tie no slot write has made sound stays a tie
+        (ties have no NRPN encoding). Ties are not kept otherwise (INFERRED): a
+        tie that got a velocity and then lost it is a rest, and a tie past a
+        shortened length comes back as a rest. A step past the length is kept
+        and enters with a longer length. */
     void receiveStepData (int step, int slot, bool velocity, int value) noexcept
     {
         if (recordingActive || step < 0 || step >= kSeqMaxSteps || slot < 0 || slot >= kSeqMaxNotes)
@@ -588,9 +591,12 @@ private:
         std::array<std::uint8_t, kSeqMaxNotes> velocities {};
     };
 
-    /** After a load or a recording the slots start again from the sequence:
-        a note step's notes in slots 1..count, the other slots empty (middle C,
-        velocity 0, INFERRED). Steps past the length keep what was received. */
+    /** After a load or a recording the slots of every step start again from
+        the sequence: a note step's notes in slots 1..count, the other slots
+        empty (middle C, velocity 0, INFERRED); steps past the length (rests in
+        the canonical form) get empty slots, so what was received for them
+        before is gone. Between loads and recordings, steps past the length
+        keep what was received. */
     void syncStaging() noexcept
     {
         if (! stagingStale)

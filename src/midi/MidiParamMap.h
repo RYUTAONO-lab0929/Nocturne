@@ -240,9 +240,11 @@ constexpr SeqStepField seqStepField (int number) noexcept
 template <typename Seq>
 void applySequenceNrpn (Seq& seq, int number, int value) noexcept
 {
+    if (! isSequenceDataNrpn (number))
+        return;
     if (number == kSeqLengthNrpn)
         seq.receiveLength (value);
-    else if (number >= kSeqStepFirstNrpn && number <= kSeqStepLastNrpn)
+    else
     {
         const auto f = seqStepField (number);
         seq.receiveStepData (f.step, f.slot, f.velocity, value);

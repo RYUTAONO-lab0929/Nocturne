@@ -1286,6 +1286,26 @@ TEST_CASE ("Seq NRPN: steps past the length wait; a shorter length clears, a lon
     CHECK (s.pattern().steps[9] == kRest);
 }
 
+TEST_CASE ("Seq NRPN: ties are not kept once a slot sounded, nor past a shortened length (#205)", "[seq][nrpn][tie]")
+{
+    Sequencer s;
+    NullSink sink;
+    s.setPattern (pattern ({ note (40), kTie, kTie }), sink);
+    // A write that leaves no slot playing keeps a tie a tie.
+    nrpnNote (s, 2, 1, 50);
+    nrpnVel (s, 2, 3, 0);
+    CHECK (s.pattern().steps[1] == kTie);
+    // A tie that got a velocity and lost it is a rest, not a tie again.
+    nrpnVel (s, 2, 1, 70);
+    CHECK (s.pattern().steps[1] == note (50, 70));
+    nrpnVel (s, 2, 1, 0);
+    CHECK (s.pattern().steps[1] == kRest);
+    // A tie past a shortened length comes back as a rest.
+    s.receiveLength (1); // 2 steps
+    s.receiveLength (2); // 3 steps
+    CHECK (s.pattern() == pattern ({ note (40), kRest, kRest }));
+}
+
 TEST_CASE ("Seq NRPN: ignored while recording; slots follow what recording entered (#205)", "[seq][nrpn][record]")
 {
     Rig r;

@@ -325,6 +325,10 @@ TEST_CASE ("Plug-in sequencer: sequences loaded from another thread while audio 
             p.steps[(size_t) i] = step ({ { 30 + k % 60, 1 + k % 127 }, { 31 + k % 60, 1 + k % 127 } });
         return p;
     };
+    // Built here: step() asserts (REQUIRE), which must not run on the loader thread.
+    std::vector<dsp::SeqPattern> patterns;
+    for (int k = 0; k < 1024; ++k)
+        patterns.push_back (make (k));
     std::atomic<bool> stop { false };
     std::atomic<int> loads { 0 };
     std::thread loader ([&] {
@@ -332,12 +336,12 @@ TEST_CASE ("Plug-in sequencer: sequences loaded from another thread while audio 
         for (int k = 0; ! stop.load(); ++k)
         {
             if (k % 2 == 0)
-                h.p.setSequence (make (k));
+                h.p.setSequence (patterns[(size_t) k % patterns.size()]);
             else
             {
                 // A full session restore, as a host may do off the message thread.
                 const auto text = "<" + h.p.getState().state.getType().toString() + " stateVersion=\"3\"><PARAM id=\"seq_on\" value=\"1\"/>"
-                                  "<SEQUENCE data=\"" + juce::String (state::writeSequenceLines (make (k))).replace ("\n", "&#10;") + "\"/></"
+                                  "<SEQUENCE data=\"" + juce::String (state::writeSequenceLines (patterns[(size_t) k % patterns.size()])).replace ("\n", "&#10;") + "\"/></"
                                   + h.p.getState().state.getType().toString() + ">";
                 if (auto xml = juce::parseXML (text))
                 {
