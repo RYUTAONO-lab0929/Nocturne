@@ -240,7 +240,8 @@ it in step: "Soak rig follows the processor through CC 120 / 121 / 123 with the 
 `stress.soak_equivalence_sweep` (seeds 1-24, each in one of the three section setups, plain, with
 LFO sync held off and with Clock Value at 32nd notes in the sequencer window: 72 runs, about 15 s
 in Release). The sweep checks output, live and host values and sequences; the per-path floors are
-measured for the committed seeds only.
+measured for the committed seeds only. (Rows below were measured before #256's second sequencer
+window; see the #256 section for the `seq.reset()` row now.)
 
 | mutant (rig) | committed sections | CC 120 / 121 / 123 test | sweep (runs failing of 72) |
 |---|---|---|---|
@@ -265,15 +266,16 @@ measured for the committed seeds only.
   hash of every sample's bits) to differ from the plain run's for the same seed, compared only when
   both runs matched the processor throughout. The Clock Value variant still pins 32nd notes; only
   when that output equals the plain run's is it run again with 16th notes, and that run counts. Of
-  the 24 seeds only seed 10 falls back today, so 23 seeds keep 32nd-note coverage (#252's mutant A,
+  the 24 seeds only seed 10 fell back (none since #260 shifted the stream; the rerun stays as a
+  guard), so 23 seeds kept 32nd-note coverage (#252's mutant A,
   CC 120 keeping the pedal in the rig, still fails 26 of the 72 runs); the sweep fails if more than
   3 seeds fall back. Holding the value draws no random numbers. Seed 7 was not affected: its output
   changes, with little change in energy. (A first version pinned 16th notes wherever Clock Value
   was already 32nd at the window's start: seeds 3, 9, 10, 13, 15 and 21, which lost one of mutant
   A's 26 kills. The #255 review replaced it.)
-- **Known limit.** 4 of the 72 runs have no audible block after the re-prepare at block 200, so a
-  mutant that silences blocks 200 and later on both sides fails only 1 of the 72 runs. The floor
-  counts blocks over the whole run. Found in the #255 review; #256 tracks it.
+- **Known limit (fixed by #256, below).** 4 of the 72 runs had no audible block after the
+  re-prepare at block 200, so a mutant that silences blocks 200 and later on both sides failed only
+  1 of the 72 runs. The floor counted blocks over the whole run. Found in the #255 review.
 - **CI.** The sweep step has `timeout-minutes: 5` (about 26 s in CI), as the pluginval step has a
   timeout of its own.
 
@@ -283,10 +285,67 @@ measured for the committed seeds only.
 | output kept in one block of 25 only, both sides | 72 of 72 runs fail the audible-block floor (2-14 blocks) |
 | `resyncs <= deliveredValues` flipped | 72 of 72 runs fail |
 | resyncs over-counted (4 per resync) | 72 of 72 runs fail the invariant |
-| 16th-note rerun removed (32nd always) | seed 10's Clock Value variant fails (output equals the plain run) |
+| 16th-note rerun removed (32nd always) | seed 10's Clock Value variant fails (output equals the plain run). Since #260 no seed falls back, so this mutant is no longer caught |
 | #252 mutant A (rig keeps the pedal at CC 120) | 26 of 72 runs fail, the same as before #253; no hash-comparison failures on top |
 
 The step timeout cannot be tested locally; `actionlint` accepts the workflow.
+
+#256 (from the #255 review) makes the half after the re-prepare audible on purpose, in the sweep
+only (`Variant::postWindow`; the committed sections do not use it, and their per-seed counts were
+checked unchanged against main with temporary logging). Numbers below are on main after #260
+(`arp_beat_sync`), which shifted the random stream.
+
+- **Second forced window, blocks 200-279.** As in blocks 120-199, the head is attached and playing
+  at 250 BPM. At block 200 it is located to the next whole beat (`ceil` of its PPQ), so the first
+  step sounds at once: in the 192 kHz / 64 setup the whole second half lasts about 50 ms, less than
+  two 32nd notes at 250 BPM. The window also holds the patch audible, because MIDI and host writes
+  often leave it silent (a received sustain of 0, an HPF at 164, a slow amp attack): OSC 1 level,
+  LPF cutoff, amp sustain and amount and master volume as at the start, amp attack 0 and HPF cutoff
+  0. A value MIDI moved and that is still pending wins until the next delivery. None of it draws
+  random numbers. What plays depends on the variant:
+  - **plain and Clock Value variants: the sequencer.** Sequencer on, Record off, random sequence
+    loads skipped. The pattern is **not** loaded again, since a load resets the step position and
+    would hide a prepare that skips `seq.reset()`; the sequencer plays on from whatever state the
+    prepare left. Clock Value is not held here: holding it in every variant made seed 9's 32nd-note
+    run equal to its plain run (measured before #260).
+  - **LFO-sync-off variant: the arpeggiator.** Arp on, Sequencer off, and key 60 (velocity 100)
+    pressed at the first sample of block 200, before the block's random events, so the arpeggiator
+    has a note at once and runs on from the state the prepare left.
+- **Why the split (review of the first version).** A sequencer window in every variant leaves the
+  arpeggiator off after the re-prepare, as the sequencer excludes it. Since #260, a rig whose
+  prepare skips `arp.reset()` fails none of the committed sections and only 1 of the 72 sweep runs
+  with no second window or with the sequencer in every variant; with the arpeggiator in the LFO-off
+  variant it fails 7. The cost is in `seq.reset()` kills: 29 runs, against 43 with the sequencer in
+  every variant and 10 with no second window (the committed sections fail at block 205). A split
+  suggested in the review (the LFO-off variant holding the patch with no forced window) caught
+  `arp.reset()` in 1 run and `seq.reset()` in 33 on this base.
+- **Per-half floor.** Each sweep run must be audible (block peak above 1e-4) in at least 4 blocks
+  before block 200 and at least 4 from it on, on top of the unchanged whole-run floor of 20. Fewest
+  over the 72 runs: 9 before (seed 24, LFO sync held off; the first half is untouched by #256) and
+  9 after (seed 19, plain; 0 in 3 runs with no second window), so a margin of 2.25x each. A first
+  version used 5, with fewest 16 / 31 before #260; #260's stream shift brought both to 9, so 5 kept
+  only 1.8x. A floor of 4 still fails a silent half by a wide distance (0 against 4). The whole-run
+  fewest is now 79 (seed 20, Clock Value pinned; 71 with no second window) and the quietest energy
+  1.64 (seed 11, Clock Value pinned; 0.14). No seed falls back to 16th notes since #260 (seed 10 did
+  before); `clockFallbacks <= 3` remains an upper bound. Re-measure the minima whenever the random
+  stream shifts (for example, a parameter appended to the schema). Local engineering numbers,
+  Release, not MEASURED data.
+- **Known limit.** Blocks 280-399 are random again, so a mutant that silences only blocks 280 and
+  later on both sides fails 3 of the 72 runs.
+- **Run time.** About 15 s locally in Release, under the step's `timeout-minutes: 5`.
+
+| mutant (#256), on main after #260 | sweep (runs failing of 72) |
+|---|---|
+| output zeroed from block 200 on, both sides (equal, silent) | 72 (all fail the after floor; 5 with no second window) |
+| the same from block 201 on | 72 |
+| output zeroed before block 200, both sides | 72 (the before floor) |
+| silent from block 200, and the after count starting at block 199 (floor boundary off by one) | 72 |
+| prepare skips `seq.reset()` in the rig | 29 (17 seeds), all mismatches at blocks 200-209; 10 with no second window. Committed sections: fail at block 205 |
+| prepare skips `arp.reset()` in the rig | 7 (7 seeds, all the LFO-off variant, at block 200); 1 with no second window or the sequencer in every variant. Committed sections: pass |
+| second window without the held patch | 4 (the after floor) |
+| second window without the locate at block 200 | 1 |
+| arpeggiator window without the key at block 200 | 0: not caught. The key is a margin device (fewest after without it: 6, seed 4, LFO off) |
+| silent from block 280 on, both sides | 3 (the known limit above) |
 
 Reverting the hot patch to the first version is not caught by a test: it still passes `headroom`,
 with less margin (see "Hot probe patch").
