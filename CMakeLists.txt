@@ -184,7 +184,7 @@ if(NOCTURNE_BUILD_TESTS)
     target_link_libraries(nocturne_preset_tests PRIVATE nocturne_dsp Catch2::Catch2WithMain)
     target_compile_definitions(nocturne_preset_tests PRIVATE NOCTURNE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     if(NOCTURNE_SANITIZERS)
-        target_compile_options(nocturne_preset_tests PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -O1)  # -O1: 100 renders of 3 s run minutes unoptimised
+        target_compile_options(nocturne_preset_tests PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -O1)  # -O1: 100 presets x 8.2 s of audio (phrase 4 s + groups 1.4/1.8/1.0 s) run minutes unoptimised
         target_link_options(nocturne_preset_tests PRIVATE -fsanitize=address,undefined)
     endif()
     catch_discover_tests(nocturne_preset_tests TEST_PREFIX "presets: "
@@ -192,8 +192,14 @@ if(NOCTURNE_BUILD_TESTS)
 
     # The committed preset files must be exactly what tools/presets/make_factory_presets.py
     # writes (byte for byte), so a hand edit cannot drift from the generator. Needs Python 3
-    # (standard library only); without it the check is not registered.
+    # (standard library only). On CI ($CI set, as GitHub Actions does) a missing Python 3 is
+    # a configure error, so a runner image change cannot turn the check off; elsewhere both
+    # tests are still registered and report "Skipped" (exit 77), so the gap stays visible.
     find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(NOT Python3_Interpreter_FOUND AND "$ENV{CI}")
+        message(FATAL_ERROR "Python 3 not found: presets.generator_check and "
+            "presets.generator_check_detects_drift cannot run, and CI ($CI is set) requires them")
+    endif()
     if(Python3_Interpreter_FOUND)
         add_test(NAME presets.generator_check
             COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/presets/make_factory_presets.py --check)
@@ -201,7 +207,13 @@ if(NOCTURNE_BUILD_TESTS)
         add_test(NAME presets.generator_check_detects_drift
             COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/presets/make_factory_presets.py --self-test)
     else()
-        message(STATUS "Python 3 not found: presets.generator_check is skipped")
+        message(WARNING "Python 3 not found: presets.generator_check and "
+            "presets.generator_check_detects_drift are registered as skipped")
+        foreach(name presets.generator_check presets.generator_check_detects_drift)
+            add_test(NAME ${name} COMMAND sh -c
+                "echo 'Python 3 not found at configure time' >&2; exit 77")
+            set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
+        endforeach()
     endif()
 
     # CPU guard (NOC-PERF-001): enforced only in optimised builds without
