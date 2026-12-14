@@ -7,6 +7,11 @@
 // another thread. A write of the same value sends nothing (knob, LED selector,
 // LED, 7-segment display: the preset strip re-sets its displays at 15 Hz, #232).
 //
+// Each event also carries the value the handler reported when it was sent, and
+// that must already be the new value: a control updates its state, then
+// notifies (#235). A screen reader that reads the value on the event must not
+// hear the old one.
+//
 // The controls sit on the desktop (a native peer, never shown) so that they
 // have live handlers, and a11y::ScopedEventRecorder sees every event that
 // reaches one. JUCE itself gives no headless way to observe
@@ -61,6 +66,16 @@ void pumpUntil (Pred done, int timeoutMs = 2000)
     while (! done() && juce::Time::getMillisecondCounter() - start < (juce::uint32) timeoutMs)
         juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
 }
+/** What `c`'s live handler reports as its value right now. */
+juce::String liveValue (juce::Component& c)
+{
+    auto* handler = c.getAccessibilityHandler();
+    REQUIRE (handler != nullptr);
+    auto* value = handler->getValueInterface();
+    REQUIRE (value != nullptr);
+    return value->getCurrentValueAsString();
+}
+
 /** A plain parent for a control, as the panel is in the plug-in: the control is
     never its own top-level component, so an event sent to a parent (or to the
     window) instead of the control is seen as wrong. Put this on the desktop. */
@@ -91,17 +106,23 @@ TEST_CASE ("Knobs send valueChanged to their live handler for every change of va
     gui::a11y::ScopedEventRecorder events;
     knob.keyPressed (juce::KeyPress (juce::KeyPress::homeKey)); // the user, by key
     CHECK (events.count (knob, valueChanged) == 1);
+    const auto atHome = liveValue (knob);
+    CHECK (events.lastValue (knob) == atHome); // told after the change, not before (#235)
     REQUIRE (knob.setFromText ("1000")); // the user, by typed text
     CHECK (events.count (knob, valueChanged) == 2);
+    CHECK (liveValue (knob) != atHome);
+    CHECK (events.lastValue (knob) == liveValue (knob));
 
     cutoff.setValueNotifyingHost (0.5f); // automation on the message thread
     CHECK (events.count (knob, valueChanged) == 3);
+    CHECK (events.lastValue (knob) == liveValue (knob));
     cutoff.setValueNotifyingHost (0.5f); // the same value: nothing to tell
     CHECK (events.count (knob, valueChanged) == 3);
 
     automateFromOtherThread (cutoff, 0.25f); // host automation: told on the message thread
     pumpUntil ([&] { return events.count (knob, valueChanged) == 4; });
     CHECK (events.count (knob, valueChanged) == 4);
+    CHECK (events.lastValue (knob) == liveValue (knob));
 
     // Nothing but valueChanged, and only to the knob's own handler (not its parent's).
     CHECK (events.events().size() == 4);
@@ -122,13 +143,17 @@ TEST_CASE ("LED selectors send valueChanged to their live handler for every chan
     REQUIRE (sel.getAccessibilityHandler() != nullptr);
 
     gui::a11y::ScopedEventRecorder events;
+    const auto before = liveValue (sel);
     sel.selectIndex (2); // the user
     CHECK (events.count (sel, valueChanged) == 1);
+    CHECK (liveValue (sel) != before);
+    CHECK (events.lastValue (sel) == liveValue (sel)); // told after the change (#235)
     sel.selectIndex (2); // the same choice
     CHECK (events.count (sel, valueChanged) == 1);
 
     shape.setValueNotifyingHost (shape.convertTo0to1 (4.0f)); // automation on the message thread
     CHECK (events.count (sel, valueChanged) == 2);
+    CHECK (events.lastValue (sel) == liveValue (sel));
     shape.setValueNotifyingHost (shape.convertTo0to1 (4.0f)); // unchanged
     CHECK (events.count (sel, valueChanged) == 2);
 
@@ -157,14 +182,18 @@ TEST_CASE ("LEDs send valueChanged to their live handler when their state change
     REQUIRE (led.getAccessibilityHandler() != nullptr);
 
     gui::a11y::ScopedEventRecorder events;
+    const auto before = liveValue (led);
     led.setState (gui::Led::State::dim); // set directly
     CHECK (events.count (led, valueChanged) == 1);
+    CHECK (liveValue (led) != before);
+    CHECK (events.lastValue (led) == liveValue (led)); // told after the change (#235)
     led.setState (gui::Led::State::dim); // the same state
     CHECK (events.count (led, valueChanged) == 1);
 
     unison.setValueNotifyingHost (1.0f); // its parameter, on the message thread
     CHECK (led.getState() == gui::Led::State::on);
     CHECK (events.count (led, valueChanged) == 2);
+    CHECK (events.lastValue (led) == liveValue (led));
 
     automateFromOtherThread (unison, 0.0f); // host automation
     pumpUntil ([&] { return led.getState() == gui::Led::State::off; });
@@ -186,10 +215,13 @@ TEST_CASE ("7-segment displays send valueChanged to their live handler when thei
     gui::a11y::ScopedEventRecorder events;
     d.setText ("42");
     CHECK (events.count (d, valueChanged) == 1);
+    CHECK (events.lastValue (d) == "42"); // told after the text changed, not before (#235)
     d.setValue (7.0);
     CHECK (events.count (d, valueChanged) == 2);
+    CHECK (events.lastValue (d) == "7");
     d.setAccessibleText ("Program 7"); // the spoken value
     CHECK (events.count (d, valueChanged) == 3);
+    CHECK (events.lastValue (d) == "Program 7");
     d.clear();
     CHECK (events.count (d, valueChanged) == 4);
     CHECK (events.events().size() == 4);
@@ -220,6 +252,7 @@ TEST_CASE ("7-segment displays send nothing for a write of the same text, and on
     CHECK (events.count (d, valueChanged) == 1);
     d.setText ("43"); // a change
     CHECK (events.count (d, valueChanged) == 2);
+    CHECK (events.lastValue (d) == "43");
     d.setText ("43.");
     CHECK (events.count (d, valueChanged) == 3);
 
@@ -232,6 +265,7 @@ TEST_CASE ("7-segment displays send nothing for a write of the same text, and on
     CHECK (events.count (d, valueChanged) == 5);
     d.setValue (12345.0); // too long to show
     CHECK (events.count (d, valueChanged) == 6);
+    CHECK (events.lastValue (d) == "12345");
     d.setValue (12345.0);
     CHECK (events.count (d, valueChanged) == 6);
 
@@ -244,8 +278,10 @@ TEST_CASE ("7-segment displays send nothing for a write of the same text, and on
     CHECK (events.count (d, valueChanged) == 7);
     d.setAccessibleText ("Program 8");
     CHECK (events.count (d, valueChanged) == 8);
+    CHECK (events.lastValue (d) == "Program 8");
     d.setAccessibleText ({}); // back to the text itself
     CHECK (events.count (d, valueChanged) == 9);
+    CHECK (events.lastValue (d) == "12345");
 
     // Many refreshes with nothing new: nothing.
     for (int i = 0; i < 30; ++i)
@@ -255,6 +291,35 @@ TEST_CASE ("7-segment displays send nothing for a write of the same text, and on
     }
     CHECK (events.count (d, valueChanged) == 9);
     CHECK (events.events().size() == 9);
+}
+
+TEST_CASE ("7-segment clear() after text sends one event and leaves nothing to read (#235)", "[gui][a11y][display]")
+{
+    JuceSession s;
+    gui::SevenSegmentDisplay d (3);
+    d.setSize (90, 38);
+    Window window (d);
+    testing::OnDesktop onDesktop (window);
+    if (! onDesktop.liveOrWarn())
+        return;
+    REQUIRE (d.getAccessibilityHandler() != nullptr);
+
+    gui::a11y::ScopedEventRecorder events;
+    d.setText ("42");
+    REQUIRE (events.count (d, valueChanged) == 1);
+    REQUIRE (d.getAccessibleText() == "42");
+
+    d.clear();
+    CHECK (events.count (d, valueChanged) == 2); // exactly one more
+    CHECK (d.getText().isEmpty());
+    CHECK (d.getAccessibleText().isEmpty());
+    CHECK (events.events().size() == 2);
+    CHECK (events.events().back().value.isEmpty()); // told after the text went
+    for (const auto& cell : d.getCells())
+        CHECK (cell == gui::sevenseg::Cell {});
+
+    d.clear(); // already blank: nothing more
+    CHECK (events.count (d, valueChanged) == 2);
 }
 
 TEST_CASE ("The preset strip's displays stay quiet on editor refreshes until the preset or its edit state changes (#232)",
