@@ -74,7 +74,8 @@ struct NrpnSelection
 using Selections = std::array<NrpnSelection, 16>;
 
 /** One random MIDI event, as a JUCE message and as the rig's event. */
-void randomEvent (soak::Rng& rng, int pos, juce::MidiBuffer& midi, std::vector<soak::Event>& ev, Selections& selection)
+void randomEvent (soak::Rng& rng, int pos, juce::MidiBuffer& midi, std::vector<soak::Event>& ev, Selections& selection,
+                  const soak::StreamRows& rows)
 {
     using E = soak::Event;
     const int note = rng.intIn (30, 90), v7 = rng.intIn (0, 127);
@@ -123,10 +124,10 @@ void randomEvent (soak::Rng& rng, int pos, juce::MidiBuffer& midi, std::vector<s
             };
             const double u = rng.uniform();
             if (u < 0.35)
-                cc (midi::kCcMap[(size_t) rng.intIn (0, (int) std::size (midi::kCcMap) - 1)].cc, v7);
+                cc (midi::kCcMap[rows.cc.draw (rng)].cc, v7); // the main stream's rows (#261)
             else if (u < 0.8)
             {
-                const auto& m = midi::kNrpnMap[(size_t) rng.intIn (0, (int) std::size (midi::kNrpnMap) - 1)];
+                const auto& m = midi::kNrpnMap[rows.nrpn.draw (rng)];
                 const int v = rng.chance (0.2) ? rng.intIn (0, 16383) : rng.intIn (0, 300);
                 cc (99, m.number >> 7);
                 cc (98, m.number & 127);
@@ -155,21 +156,16 @@ void randomEvent (soak::Rng& rng, int pos, juce::MidiBuffer& midi, std::vector<s
     }
 }
 
-/** Sequence data (169 length, 256-1023 steps, #205) from its own random
-    stream, at the block's last sample after the other events. The channel's
-    NRPN selection is put back afterwards (or cleared with the null number), so
-    the main stream's later data steps and stray data bytes act as before. */
-void sequenceNrpn (soak::Rng& seqRng, int pos, juce::MidiBuffer& midi, std::vector<soak::Event>& ev, const Selections& selection)
+/** An NRPN (99, 98, 6, 38) on channel ch at pos, then the channel's selection
+    as the main stream left it (or the null number), so the main stream's
+    later data steps and stray data bytes act as before. */
+void nrpnThenRestore (int ch, int number, int v, int pos, juce::MidiBuffer& midi, std::vector<soak::Event>& ev,
+                      const Selections& selection)
 {
-    const int ch = seqRng.chance (0.5) ? 1 : seqRng.intIn (2, 16);
-    auto cc = [&] (int number, int value) {
-        midi.addEvent (juce::MidiMessage::controllerEvent (ch, number, value), pos);
-        ev.push_back ({ pos, soak::Event::controller, number, (float) value, ch });
+    auto cc = [&] (int cn, int value) {
+        midi.addEvent (juce::MidiMessage::controllerEvent (ch, cn, value), pos);
+        ev.push_back ({ pos, soak::Event::controller, cn, (float) value, ch });
     };
-    const int pick = seqRng.intIn (0, 800);
-    const int number = pick >= 768 ? midi::kSeqLengthNrpn : midi::kSeqStepFirstNrpn + pick;
-    // Mostly in range (lengths 0-63, notes, velocities), sometimes far beyond (the clamps).
-    const int v = seqRng.chance (0.1) ? seqRng.intIn (0, 16383) : seqRng.intIn (0, number == midi::kSeqLengthNrpn ? 70 : 130);
     cc (99, number >> 7);
     cc (98, number & 127);
     cc (6, v >> 7);
@@ -179,6 +175,37 @@ void sequenceNrpn (soak::Rng& seqRng, int pos, juce::MidiBuffer& midi, std::vect
     cc (98, was.selected ? was.number & 127 : 127);
     if (was.selected)
         cc (6, was.dataMsb);
+}
+
+/** Sequence data (169 length, 256-1023 steps, #205) from its own random
+    stream, at the block's last sample after the other events. */
+void sequenceNrpn (soak::Rng& seqRng, int pos, juce::MidiBuffer& midi, std::vector<soak::Event>& ev, const Selections& selection)
+{
+    const int ch = seqRng.chance (0.5) ? 1 : seqRng.intIn (2, 16);
+    const int pick = seqRng.intIn (0, 800);
+    const int number = pick >= 768 ? midi::kSeqLengthNrpn : midi::kSeqStepFirstNrpn + pick;
+    // Mostly in range (lengths 0-63, notes, velocities), sometimes far beyond (the clamps).
+    const int v = seqRng.chance (0.1) ? seqRng.intIn (0, 16383) : seqRng.intIn (0, number == midi::kSeqLengthNrpn ? 70 : 130);
+    nrpnThenRestore (ch, number, v, pos, midi, ev, selection);
+}
+
+/** A parameter CC or NRPN for a parameter appended after the stream domain
+    (#261), from the side stream, at the block's last sample (an NRPN puts the
+    channel's selection back, as sequenceNrpn). `rows` is not empty. */
+void appendedMidi (soak::Rng& sideRng, int pos, juce::MidiBuffer& midi, std::vector<soak::Event>& ev,
+                   const Selections& selection, const soak::StreamRows& rows)
+{
+    const int ch = sideRng.chance (0.5) ? 1 : sideRng.intIn (2, 16);
+    if (rows.nrpn.empty() || (! rows.cc.empty() && sideRng.chance (0.4)))
+    {
+        const int number = midi::kCcMap[rows.cc.draw (sideRng)].cc, v7 = sideRng.intIn (0, 127);
+        midi.addEvent (juce::MidiMessage::controllerEvent (ch, number, v7), pos);
+        ev.push_back ({ pos, soak::Event::controller, number, (float) v7, ch });
+        return;
+    }
+    const auto& m = midi::kNrpnMap[rows.nrpn.draw (sideRng)];
+    const int v = sideRng.chance (0.2) ? sideRng.intIn (0, 16383) : sideRng.intIn (0, 300);
+    nrpnThenRestore (ch, m.number, v, pos, midi, ev, selection);
 }
 
 /** Variations of the run that change only the random stream or pin a setting
@@ -198,6 +225,13 @@ struct Variant
     // sequencer off. Draws no random numbers.
     enum class Window { none, sequencer, arpeggiator };
     Window postWindow = Window::none;
+    // #261: this parameter is treated as appended after the stream domain (as
+    // if its index were soak::kStreamParamCount or later): the main stream
+    // never draws it, the side stream does. With sideOff the side stream
+    // writes nothing, as if the parameter did not exist yet. The appended-
+    // parameter test compares the two.
+    int appended = -1;
+    bool sideOff = false;
 };
 
 /** What a run played, for the sweep's liveness and variant checks (#253). */
@@ -209,6 +243,10 @@ struct RunStats
     int audibleBlocks = 0;
     int audibleAfter = 0; // of them, from the re-prepare at block 200 on (#256)
     std::uint64_t outputHash = 14695981039346656037ull; // FNV-1a over the output's bits
+    // The per-path counts (the floors' inputs), and the side stream's writes (#261).
+    int pendingBlocks = 0, deliveries = 0, deliveredValues = 0, resyncs = 0;
+    int arpBlocks = 0, seqBlocks = 0, lfoBlocks = 0, delayBlocks = 0, transportChanges = 0, headlessBlocks = 0, seqNrpns = 0;
+    int sideWrites = 0, sideMidi = 0;
 };
 
 bool keepAudible (std::size_t i, const Variant& v)
@@ -314,10 +352,21 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
     NocturneProcessor p;
     soak::Chain c;
     soak::Rng rng (seed);
+    // #261: the main stream draws parameters (values, host writes, CC and NRPN
+    // rows) from the stream domain only, so appending a parameter does not
+    // shift it or any count below. Appended parameters get theirs from the
+    // side stream, to both sides as well. With none appended (kParamCount ==
+    // kStreamParamCount) the side stream writes nothing and the run is as
+    // before #261.
+    soak::Rng sideRng (seed ^ 0x261a99e4d3ull);
+    auto inMain = [&] (std::size_t i) { return i < soak::kStreamParamCount && (int) i != variant.appended; };
+    auto inSide = [&] (std::size_t i) { return ! inMain (i) && ! variant.sideOff; };
+    const auto mainRows = soak::streamRows (inMain), sideRows = soak::streamRows (inSide);
+    RunStats run;
     const auto learn = *state::indexOf (pid::chordLearn);
     for (std::size_t i = 0; i < state::kParamCount; ++i)
-        if (i != learn)
-            setBoth (p, c, i, randomValue (rng, i));
+        if (i != learn && (inMain (i) || inSide (i)))
+            setBoth (p, c, i, randomValue (inMain (i) ? rng : sideRng, i));
     // Keep the patch audible (random values often close the filter or the VCA), so
     // equality is checked on real signal; every other parameter stays random.
     setBoth (p, c, *state::indexOf (pid::osc1Level), 110.0f);
@@ -388,7 +437,6 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
 
     NoTap tap;
     juce::AudioBuffer<float> buf (channels, std::max (maxBlock, maxBlock2));
-    RunStats run;
     auto& energy = run.energy;
 
     std::array<std::atomic<float>*, state::kParamCount> raw {};
@@ -408,14 +456,17 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
     // The message timer on both sides; false when the counts or host values differ.
     auto deliverBoth = [&] {
         const auto before = c.values;
+        int sidePending = 0; // appended parameters' values are not counted (#261)
+        for (std::size_t i = 0; i < state::kParamCount; ++i)
+            sidePending += ! inMain (i) && c.pending (i) ? 1 : 0;
         const int fromProcessor = p.applyMidiParameterChanges();
         const int fromRig = c.deliverMidi();
         if (fromProcessor != fromRig || ! hostsAgree())
             return false;
         ++deliveries;
-        deliveredValues += fromRig;
+        deliveredValues += fromRig - sidePending;
         for (std::size_t i = 0; i < state::kParamCount; ++i)
-            if (c.values[i] != before[i]
+            if (inMain (i) && c.values[i] != before[i]
                 && std::find (delivered.begin(), delivered.end(), i) == delivered.end())
             {
                 delivered.push_back (i);
@@ -476,9 +527,19 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
             return b;
         for (int k = rng.intIn (0, 3); k > 0; --k)
         {
-            const auto i = (std::size_t) rng.intIn (0, (int) state::kParamCount - 1);
+            const auto i = mainRows.params.draw (rng);
             if (state::kParams[i].automatable && ! keepAudible (i, variant) && ! (holdDelay && keepSyncedDelay (i)))
                 setBoth (p, c, i, randomValue (rng, i));
+        }
+        // Appended parameters (#261): host writes from the side stream.
+        if (! sideRows.params.empty() && sideRng.chance (0.25))
+        {
+            const auto i = sideRows.params.draw (sideRng);
+            if (state::kParams[i].automatable && ! keepAudible (i, variant) && ! (holdDelay && keepSyncedDelay (i)))
+            {
+                setBoth (p, c, i, randomValue (sideRng, i));
+                ++run.sideWrites;
+            }
         }
         // A host write to a parameter MIDI moved: usually back to its value
         // before the delivery (the processor's live value must follow it, as a
@@ -557,11 +618,16 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
             pos.push_back (rng.intIn (0, n - 1));
         std::sort (pos.begin(), pos.end());
         for (int at : pos)
-            randomEvent (rng, at, midi, ev, selection);
+            randomEvent (rng, at, midi, ev, selection, mainRows);
         if (seqRng.chance (0.3))
         {
             sequenceNrpn (seqRng, n - 1, midi, ev, selection);
             ++seqNrpns;
+        }
+        if ((! sideRows.cc.empty() || ! sideRows.nrpn.empty()) && sideRng.chance (0.1))
+        {
+            appendedMidi (sideRng, n - 1, midi, ev, selection, sideRows);
+            ++run.sideMidi;
         }
 
         buf.setSize (channels, n, false, false, true);
@@ -590,12 +656,29 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
         run.audibleAfter += b >= 200 && peak > RunStats::kAudiblePeak ? 1 : 0;
         // Received values the host side (APVTS / rig values) does not have yet.
         for (std::size_t i = 0; i < state::kParamCount; ++i)
-            if (p.getLiveValue (state::kParams[i].id) != raw[i]->load())
+            if (inMain (i) && p.getLiveValue (state::kParams[i].id) != raw[i]->load())
             {
                 ++pendingBlocks;
                 break;
             }
     }
+    if (variant.appended >= 0 && variant.sideOff) // not appended yet: no stream wrote it (#261)
+    {
+        const auto i = (std::size_t) variant.appended;
+        REQUIRE (c.values[i] == state::defaults()[i]);
+        REQUIRE (p.getLiveValue (state::kParams[i].id) == state::defaults()[i]);
+    }
+    run.pendingBlocks = pendingBlocks;
+    run.deliveries = deliveries;
+    run.deliveredValues = deliveredValues;
+    run.resyncs = resyncs;
+    run.arpBlocks = arpBlocks;
+    run.seqBlocks = seqBlocks;
+    run.lfoBlocks = lfoBlocks;
+    run.delayBlocks = delayBlocks;
+    run.transportChanges = transportChanges;
+    run.headlessBlocks = headlessBlocks;
+    run.seqNrpns = seqNrpns;
     if (stats != nullptr)
         *stats = run;
     if (! variant.floors)
@@ -678,6 +761,64 @@ TEST_CASE ("Soak rig output is bit-identical to NocturneProcessor", "[plugin][so
     SECTION ("48 kHz, max block 128, then 44.1 kHz, 512; stereo") { CHECK (firstMismatch (48000.0, 128, 2, 11, 44100.0, 512, true) == -1); }
     SECTION ("96 kHz, max block 333, then 192 kHz, 64; stereo") { CHECK (firstMismatch (96000.0, 333, 2, 12, 192000.0, 64, true) == -1); }
     SECTION ("44.1 kHz, max block 64, then 176.4 kHz, 200; mono bus") { CHECK (firstMismatch (44100.0, 64, 1, 13, 176400.0, 200, false) == -1); }
+}
+
+TEST_CASE ("Soak main stream does not move when a parameter is appended (#261)", "[plugin][soak]")
+{
+    // The floors above were measured with kStreamParamCount parameters in the
+    // main stream; raising it re-measures them (an owner decision), so it does
+    // not follow kParamCount.
+    STATIC_REQUIRE (soak::kStreamParamCount == 104);
+    STATIC_REQUIRE (state::kParamCount >= soak::kStreamParamCount);
+    // An appended parameter, simulated: Velocity Curve (NRPN 1041; no path
+    // count reads it) is taken out of the main stream in both runs. Before it
+    // is "appended" nothing writes it; after, the side stream does (initial
+    // value, host writes and NRPNs, to both sides). Every count the floors
+    // read must be the same, the output must differ (the side stream did
+    // something), and the equivalence must hold in both.
+    JuceSession session;
+    struct Setup
+    {
+        double rate;
+        int block, channels;
+        uint64_t seed;
+        double rate2;
+        int block2;
+        bool holdDelay;
+    };
+    constexpr Setup setups[] = { { 48000.0, 128, 2, 11, 44100.0, 512, true },
+                                 { 96000.0, 333, 2, 12, 192000.0, 64, true },
+                                 { 44100.0, 64, 1, 13, 176400.0, 200, false } };
+    const auto velCurve = *state::indexOf (pid::velCurve);
+    for (const auto& s : setups)
+    {
+        INFO ("seed " << s.seed);
+        auto run = [&] (bool sideOff, RunStats& stats) {
+            Variant v;
+            v.floors = false;
+            v.appended = (int) velCurve;
+            v.sideOff = sideOff;
+            return firstMismatch (s.rate, s.block, s.channels, s.seed, s.rate2, s.block2, s.holdDelay, v, &stats);
+        };
+        RunStats before, after;
+        REQUIRE (run (true, before) == -1);
+        REQUIRE (run (false, after) == -1);
+        CHECK (before.sideWrites + before.sideMidi == 0);
+        CHECK (after.sideWrites >= 20);
+        CHECK (after.sideMidi >= 10);
+        CHECK (after.outputHash != before.outputHash);
+        CHECK (after.pendingBlocks == before.pendingBlocks);
+        CHECK (after.deliveries == before.deliveries);
+        CHECK (after.deliveredValues == before.deliveredValues);
+        CHECK (after.resyncs == before.resyncs);
+        CHECK (after.arpBlocks == before.arpBlocks);
+        CHECK (after.seqBlocks == before.seqBlocks);
+        CHECK (after.lfoBlocks == before.lfoBlocks);
+        CHECK (after.delayBlocks == before.delayBlocks);
+        CHECK (after.transportChanges == before.transportChanges);
+        CHECK (after.headlessBlocks == before.headlessBlocks);
+        CHECK (after.seqNrpns == before.seqNrpns);
+    }
 }
 
 TEST_CASE ("Soak rig host write equals the APVTS after applyMidiParameterChanges", "[plugin][soak]")
