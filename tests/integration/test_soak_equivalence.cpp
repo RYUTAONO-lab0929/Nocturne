@@ -75,7 +75,7 @@ using Selections = std::array<NrpnSelection, 16>;
 
 /** One random MIDI event, as a JUCE message and as the rig's event. */
 void randomEvent (soak::Rng& rng, int pos, juce::MidiBuffer& midi, std::vector<soak::Event>& ev, Selections& selection,
-                  const soak::StreamRows& rows)
+                  const soak::StreamDomain& rows)
 {
     using E = soak::Event;
     const int note = rng.intIn (30, 90), v7 = rng.intIn (0, 127);
@@ -193,7 +193,7 @@ void sequenceNrpn (soak::Rng& seqRng, int pos, juce::MidiBuffer& midi, std::vect
     (#261), from the side stream, at the block's last sample (an NRPN puts the
     channel's selection back, as sequenceNrpn). `rows` is not empty. */
 void appendedMidi (soak::Rng& sideRng, int pos, juce::MidiBuffer& midi, std::vector<soak::Event>& ev,
-                   const Selections& selection, const soak::StreamRows& rows)
+                   const Selections& selection, const soak::StreamDomain& rows)
 {
     const int ch = sideRng.chance (0.5) ? 1 : sideRng.intIn (2, 16);
     if (rows.nrpn.empty() || (! rows.cc.empty() && sideRng.chance (0.4)))
@@ -246,7 +246,7 @@ struct RunStats
     // The per-path counts (the floors' inputs), and the side stream's writes (#261).
     int pendingBlocks = 0, deliveries = 0, deliveredValues = 0, resyncs = 0;
     int arpBlocks = 0, seqBlocks = 0, lfoBlocks = 0, delayBlocks = 0, transportChanges = 0, headlessBlocks = 0, seqNrpns = 0;
-    int sideWrites = 0, sideMidi = 0;
+    int sideWrites = 0, sideMidi = 0, sideResyncs = 0;
 };
 
 bool keepAudible (std::size_t i, const Variant& v)
@@ -361,7 +361,7 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
     soak::Rng sideRng (seed ^ 0x261a99e4d3ull);
     auto inMain = [&] (std::size_t i) { return i < soak::kStreamParamCount && (int) i != variant.appended; };
     auto inSide = [&] (std::size_t i) { return ! inMain (i) && ! variant.sideOff; };
-    const auto mainRows = soak::streamRows (inMain), sideRows = soak::streamRows (inSide);
+    const auto mainDomain = soak::streamDomain (inMain), sideDomain = soak::streamDomain (inSide);
     RunStats run;
     const auto learn = *state::indexOf (pid::chordLearn);
     for (std::size_t i = 0; i < state::kParamCount; ++i)
@@ -450,7 +450,7 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
     };
     // Parameters a delivery changed, with their host value before it: a later
     // host write puts that value back (the resync after delivery).
-    std::vector<std::size_t> delivered;
+    std::vector<std::size_t> delivered, sideDelivered;
     std::array<float, state::kParamCount> beforeDelivery {};
     int deliveries = 0, deliveredValues = 0, resyncs = 0, pendingBlocks = 0;
     // The message timer on both sides; false when the counts or host values differ.
@@ -466,12 +466,14 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
         ++deliveries;
         deliveredValues += fromRig - sidePending;
         for (std::size_t i = 0; i < state::kParamCount; ++i)
-            if (inMain (i) && c.values[i] != before[i]
-                && std::find (delivered.begin(), delivered.end(), i) == delivered.end())
+        {
+            auto& list = inMain (i) ? delivered : sideDelivered; // appended ones resync from the side stream (#261)
+            if (c.values[i] != before[i] && std::find (list.begin(), list.end(), i) == list.end())
             {
-                delivered.push_back (i);
+                list.push_back (i);
                 beforeDelivery[i] = before[i];
             }
+        }
         return true;
     };
 
@@ -527,14 +529,14 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
             return b;
         for (int k = rng.intIn (0, 3); k > 0; --k)
         {
-            const auto i = mainRows.params.draw (rng);
+            const auto i = mainDomain.params.draw (rng);
             if (state::kParams[i].automatable && ! keepAudible (i, variant) && ! (holdDelay && keepSyncedDelay (i)))
                 setBoth (p, c, i, randomValue (rng, i));
         }
         // Appended parameters (#261): host writes from the side stream.
-        if (! sideRows.params.empty() && sideRng.chance (0.25))
+        if (! sideDomain.params.empty() && sideRng.chance (0.25))
         {
-            const auto i = sideRows.params.draw (sideRng);
+            const auto i = sideDomain.params.draw (sideRng);
             if (state::kParams[i].automatable && ! keepAudible (i, variant) && ! (holdDelay && keepSyncedDelay (i)))
             {
                 setBoth (p, c, i, randomValue (sideRng, i));
@@ -551,6 +553,14 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
             delivered.erase (delivered.begin() + (std::ptrdiff_t) at);
             setBoth (p, c, i, rng.chance (0.7) ? beforeDelivery[i] : randomValue (rng, i));
             ++resyncs;
+        }
+        if (! sideDelivered.empty() && sideRng.chance (0.3)) // the same for appended parameters (#261)
+        {
+            const auto at = (std::size_t) sideRng.intIn (0, (int) sideDelivered.size() - 1);
+            const auto i = sideDelivered[at];
+            sideDelivered.erase (sideDelivered.begin() + (std::ptrdiff_t) at);
+            setBoth (p, c, i, sideRng.chance (0.7) ? beforeDelivery[i] : randomValue (sideRng, i));
+            ++run.sideResyncs;
         }
         if (deliver && ! deliverFirst && ! deliverBoth())
             return b;
@@ -618,15 +628,15 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
             pos.push_back (rng.intIn (0, n - 1));
         std::sort (pos.begin(), pos.end());
         for (int at : pos)
-            randomEvent (rng, at, midi, ev, selection, mainRows);
+            randomEvent (rng, at, midi, ev, selection, mainDomain);
         if (seqRng.chance (0.3))
         {
             sequenceNrpn (seqRng, n - 1, midi, ev, selection);
             ++seqNrpns;
         }
-        if ((! sideRows.cc.empty() || ! sideRows.nrpn.empty()) && sideRng.chance (0.1))
+        if ((! sideDomain.cc.empty() || ! sideDomain.nrpn.empty()) && sideRng.chance (0.1))
         {
-            appendedMidi (sideRng, n - 1, midi, ev, selection, sideRows);
+            appendedMidi (sideRng, n - 1, midi, ev, selection, sideDomain);
             ++run.sideMidi;
         }
 
@@ -698,8 +708,9 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
             // or up to it, fails. Fewest over the sweep's 72 runs: 9 before
             // block 200 (seed 24, LFO sync held off) and 9 from it (seed 19,
             // plain; 0 in 3 runs without the second window), so a floor of 4
-            // keeps a margin of 2.25x. Re-measure if the random stream shifts
-            // (a parameter appended to the schema shifts it).
+            // keeps a margin of 2.25x. An appended parameter no longer shifts
+            // the stream (#261), but it can still move the output: re-measure
+            // the audible floors if the output changes.
             INFO ("audible blocks before block 200 " << run.audibleBlocks - run.audibleAfter << ", from it " << run.audibleAfter);
             REQUIRE (run.audibleBlocks - run.audibleAfter >= 4);
             REQUIRE (run.audibleAfter >= 4);
@@ -806,6 +817,7 @@ TEST_CASE ("Soak main stream does not move when a parameter is appended (#261)",
         CHECK (before.sideWrites + before.sideMidi == 0);
         CHECK (after.sideWrites >= 20);
         CHECK (after.sideMidi >= 10);
+        CHECK (after.sideResyncs >= 5);
         CHECK (after.outputHash != before.outputHash);
         CHECK (after.pendingBlocks == before.pendingBlocks);
         CHECK (after.deliveries == before.deliveries);
