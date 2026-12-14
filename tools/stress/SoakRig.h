@@ -223,10 +223,60 @@ public:
     }
 
     /** The message timer's job (NocturneProcessor::applyMidiParameterChanges):
-        received values become host values. Returns how many. */
+        received values become host values, as the APVTS stores them
+        (hostValueAfterWrite). Returns how many. */
     int deliverMidi() noexcept
     {
-        return mailbox.take ([this] (std::size_t i, float v) { values[i] = v; });
+        return mailbox.take ([this] (std::size_t i, float v) { values[i] = hostValueAfterWrite (i, v, values[i]); });
+    }
+
+    /** The APVTS raw value of parameter i after applyMidiParameterChanges writes
+        v over `old`: prm->setValueNotifyingHost (prm->convertTo0to1 (v)), step by
+        step as JUCE 9 does it, in float (RangedAudioParameter::convertTo0to1 /
+        convertFrom0to1 on the parameter's NormalisableRange, see Parameters.cpp):
+        - AudioParameterFloat / Choice: setValue denormalises, then the APVTS
+          ParameterAdapter re-reads getValue() (normalised again) and denormalises
+          that, so the value takes the round trip twice. For a continuous range
+          this can move it an ulp or so from v (an exact copy would not be
+          bit-identical); stepped and choice values snap back to the integer.
+          (With today's ranges, all starting at 0, the second trip changes
+          nothing: checked over every float in each range. It is kept so the
+          copy stays literal if a range ever changes.)
+        - AudioParameterBool: setValue keeps the normalised value; one round trip.
+        - The adapter keeps `old` when the new value is approximatelyEqual to it.
+        test_soak_equivalence compares the result with the processor's APVTS bit
+        for bit after every delivery. */
+    static float hostValueAfterWrite (std::size_t i, float v, float old) noexcept
+    {
+        const auto& p = state::kParams[i];
+        const auto kind = p.kind;
+        const bool choice = kind == state::Kind::choice, toggle = kind == state::Kind::toggle;
+        const float s = choice || toggle ? 0.0f : p.min, e = toggle ? 1.0f : p.max;
+        const float interval = kind == state::Kind::continuous ? 0.0f : 1.0f; // Bool: { 0, 1, 1 }
+        auto limit = [] (float lo, float hi, float x) { return x < lo ? lo : (hi < x ? hi : x); }; // jlimit
+        auto snap = [&] (float x) {                                                                // snapToLegalValue
+            if (choice)
+                return std::nearbyint (limit (s, e, x)); // roundToInt (round half to even)
+            if (interval > 0.0f)
+                x = s + interval * std::floor ((x - s) / interval + 0.5f);
+            return (x <= s || e <= s) ? s : (x >= e ? e : x);
+        };
+        auto to01 = [&] (float x) {
+            x = snap (x);
+            return choice ? limit (0.0f, 1.0f, limit (0.0f, 1.0f, x / e)) : limit (0.0f, 1.0f, (x - s) / (e - s));
+        };
+        auto from01 = [&] (float x) {
+            x = limit (0.0f, 1.0f, limit (0.0f, 1.0f, x));
+            return snap (choice ? limit (0.0f, e, x * e) : s + (e - s) * x);
+        };
+        const float h = toggle ? from01 (to01 (v)) : from01 (to01 (from01 (to01 (v))));
+        // approximatelyEqual (old, h): absolute FLT_MIN, relative FLT_EPSILON.
+        if (! (std::isfinite (old) && std::isfinite (h)))
+            return old == h ? old : h;
+        const float diff = std::abs (old - h);
+        const bool same = diff <= std::numeric_limits<float>::min()
+                          || diff <= std::numeric_limits<float>::epsilon() * std::max (std::abs (old), std::abs (h));
+        return same ? old : h;
     }
 
     /** NocturneProcessor::setStateInformation: new host values that win over

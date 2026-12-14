@@ -25,10 +25,18 @@ stands in for the plug-in's message timer (the soak calls it every 1/30 s of sim
 received value cannot override it). The copy is held to the processor by
 `tests/integration/test_soak_equivalence.cpp` (in `nocturne_plugin_tests`): the same seeded
 parameters, automation and MIDI (notes, wheels, aftertouch, sustain, CC 120 / 121 / 123, and
-parameter CCs, 14-bit NRPNs, CC 96 / 97 steps and stray data bytes on channels 1 and 2) fed to
+parameter CCs, 14-bit NRPNs, CC 96 / 97 steps and stray data bytes on random channels 1-16) fed to
 both for 400 blocks of random sizes, at 48 kHz and 96 kHz in stereo and at 44.1 kHz on a mono bus,
-must give **bit-identical** output. No message loop runs there, so neither side hands received values to the host (they stay pending on both). A change to the processor fails that test until the rig is
-updated. Chord Learn's capture is message-thread bookkeeping with no effect on a block's audio
+must give **bit-identical** output. No message loop runs there, so the test does the message
+timer's job itself at random block boundaries (`applyMidiParameterChanges()` and `deliverMidi()`,
+before or after that block's host writes) and requires the host values (APVTS raw values / rig
+values) to match bit for bit after each delivery; between deliveries received values stay pending
+on both sides, and later host writes to delivered parameters (often back to the value before the
+delivery) must reach the sound again (#194). `Chain::hostValueAfterWrite()` mirrors what the APVTS
+stores for such a write (JUCE's normalise / denormalise round trip, which can move a continuous
+value an ulp, and its "approximately equal: keep the old value" rule); a second test case compares
+it with the real parameters, near-equal old values included. A change to the processor fails
+these tests until the rig is updated. Chord Learn's capture is message-thread bookkeeping with no effect on a block's audio
 and is not copied.
 
 The workload is seeded (splitmix64, the same on every platform: a seed reproduces a run) and is
@@ -44,7 +52,7 @@ a random sequence of 1-6 s scenes:
 | preset | every parameter set at once (a preset change) |
 | reprepare | new sample rate (44.1 / 48 / 88.2 / 96 / 176.4 / 192 kHz), new maximum block (1, 7, 32 ... 4096), 10 % on a mono bus |
 | tiny | 1-3 sample blocks |
-| controllers | All Sound Off (CC 120), Reset All Controllers (CC 121), All Notes Off (CC 123), host transport changes; parameter CCs, full NRPN messages (values past the range included), CC 96 / 97 steps and stray CC 38 data bytes (NOC-MIDI-001), all on channel 1 (channel 2 is covered by the equivalence test's stream) |
+| controllers | All Sound Off (CC 120), Reset All Controllers (CC 121), All Notes Off (CC 123), host transport changes; parameter CCs, full NRPN messages (values past the range included), CC 96 / 97 steps and stray CC 38 data bytes (NOC-MIDI-001), all on channel 1 (channels 2-16 are covered by the equivalence test's stream) |
 
 In every scene 25 % of blocks also move 1-3 random automatable parameters (hosts automate while
 notes play; the non-automatable chord memory is only set by preset changes). Random parameter values hit the minimum or the maximum 15 % of the time each. Block
