@@ -108,10 +108,11 @@ inline constexpr CcMapping kCcMap[] = {
 // NRPNs with no row are not parameters: 62 program volume (no parameter
 // yet), 167 BPM (no parameter: ParamReceiver hands it to the processor's
 // clock, kBpmNrpn below, #193), 170-171 Seq Mode
-// and Seq Play Mode (meanings unknown, U-SEQ-5), 236-255 name characters,
-// 1024-1040 and 1044 globals that select hardware ports, pot behaviour, jacks
-// or tuning Nocturne does not have, 1088 sequencer play/stop: all ignored on
-// receive. 169 Seq Length and 256-1023 step data are sequence data, not
+// and Seq Play Mode (meanings unknown, U-SEQ-5, kUnimplementedSeqNrpns below),
+// 236-255 name characters, 1024-1040 and 1044 globals that select hardware
+// ports, pot behaviour, jacks or tuning Nocturne does not have: all ignored on
+// receive. 1088 Seq Play/Stop, a control NRPN, has no row either but is
+// received: it sets seq_on (kSeqPlayStopNrpn below, #205). 169 Seq Length and 256-1023 step data are sequence data, not
 // parameters: ParamReceiver hands them to the sequencer (kSeqLengthNrpn below,
 // #205). 1027 (MIDI Clock) and 1033 (MIDI Out) are listed in kIgnoredNrpns:
 // REFERENCES #6 requires them to be ignored, never acted on.

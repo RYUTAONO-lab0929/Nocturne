@@ -967,7 +967,9 @@ TEST_CASE ("Soak rig follows the processor through MIDI Start / Continue / Stop 
     // with a play head that comes, goes, stops and locates, so Start meets
     // both a free-running and a host-following clock, with Play on and off.
     // Kept apart from the main soak stream, so its seeds and floors stay as
-    // measured.
+    // measured. It checks the rig's wiring only: a bug in the code both sides
+    // share (midi::applyRealtime, Sequencer::restart) would match on both, so
+    // the [seq][midi-transport] unit and [plugin][seq][midi] tests cover those.
     JuceSession session;
     const std::uint64_t seed = GENERATE (41u, 42u, 43u);
     const int channels = seed == 43u ? 1 : 2;

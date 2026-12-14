@@ -572,6 +572,9 @@ and listed in [SEQUENCER.md](../specs/SEQUENCER.md).
   the DAW plays, the steps stay on its grid; while it is stopped, Play starts with step 1
   at the message, and a Start while the sequence plays starts it again from step 1.
   How Nocturne handles them is INFERRED (see [SEQUENCER.md](../specs/SEQUENCER.md)).
+  The VST3 version never receives MIDI Start / Continue / Stop (VST3 has no way to
+  pass them to a plug-in); use the AU or Standalone version, or NRPN 1088, which
+  reaches the VST3 as controllers (see the VST3 note under [MIDI](#midi)).
 - **Record** (`seq_record`) — "Sequencer Record". With Play off, step entry: hold one
   or more keys (up to six) and let go of all of them to enter them as the next step.
   The first entry replaces the old sequence; the sequence ends at the last step

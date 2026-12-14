@@ -887,6 +887,49 @@ TEST_CASE ("Plug-in sequencer: MIDI Start / Stop press Play at the message's sam
     }
 }
 
+namespace
+{
+/** Step 1 of demo() played as MIDI notes at `at` (or ended, on = false). */
+juce::MidiBuffer demoStep1 (int at, bool on)
+{
+    juce::MidiBuffer m;
+    for (auto [n, v] : { std::pair { 60, 100 }, { 64, 90 }, { 67, 80 } })
+        m.addEvent (on ? juce::MidiMessage::noteOn (1, n, (juce::uint8) v) : juce::MidiMessage::noteOff (1, n), at);
+    return m;
+}
+} // namespace
+
+TEST_CASE ("Plug-in sequencer: Start, Stop and 1088 act at the event's sample, sample for sample (#205)", "[plugin][seq][midi]")
+{
+    // The sequencer's step 1 sounds exactly like its notes played as MIDI at
+    // the same sample (the sequencer plays through the engine's note path),
+    // so a twin that plays those notes must match sample for sample: a Start
+    // or 1088 one sample early or late would differ.
+    for (bool viaNrpn : { false, true })
+    {
+        INFO ("1088 " << viaNrpn);
+        Host a, b;
+        for (Host* h : { &a, &b })
+        {
+            h->head.playing = false;
+            h->block (64);
+        }
+        a.p.setSequence (demo());
+        a.block (64); // the sequence reaches the audio thread
+        b.block (64);
+        // NRPN 1088's data LSB (CC 38) lands at sample 13; Start at 40.
+        const int at = viaNrpn ? 13 : 40;
+        const auto x = a.block (100, viaNrpn ? nrpn (1088, 1, 10) : one (juce::MidiMessage::midiStart(), at));
+        const auto y = b.block (100, demoStep1 (at, true));
+        CHECK (x == y);
+        // Stop (or 1088 = 0) at sample 17 ends the notes as their note-offs would.
+        const auto x2 = a.block (100, viaNrpn ? nrpn (1088, 0, 14) : one (juce::MidiMessage::midiStop(), 17));
+        const auto y2 = b.block (100, demoStep1 (17, false));
+        CHECK (x2 == y2);
+        CHECK (a.p.getLiveValue (pid::seqOn) == 0.0f);
+    }
+}
+
 TEST_CASE ("Plug-in sequencer: Start while playing restarts free-running, not while the host plays (#205)", "[plugin][seq][midi]")
 {
     // Free-running: steps every 6000 samples; after 20000 the sequence is at
