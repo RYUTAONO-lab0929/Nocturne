@@ -134,8 +134,8 @@ check asked for in #65. No row claims a result from Live.
 | Undo of parameter changes | — | MANUAL | — | M18 |
 | Mono and stereo output | — | PARTIAL | `tests/integration/test_plugin_output.cpp` "Plug-in Stereo/Mono: Mono centres the voices whatever Pan Spread is"; `tests/integration/test_plugin_fx.cpp` "Mono: a host block longer than prepared is processed in every chunk" | M20 |
 | Reverb tail after stop and in renders (8 s reported) | — | PARTIAL | `tests/integration/test_plugin_fx.cpp` "Hall, room, plate and spring reverbs in slot B: audible when On, bit-exact dry when Off, tail reported" | M21 |
-| No hanging notes on stop (All Notes Off) | — | PARTIAL | `tests/unit/test_unison.cpp` "All Notes Off and All Sound Off clear the unison key stack"; `tests/unit/test_dsp_core.cpp` "All Sound Off silences immediately"; `CMakeLists.txt` "stress.soak_detects_" (stuck-voice check after All Notes Off) | M22 |
-| MPE from a clip or controller: lower zone 2-16 (hardware 2-7), per-note bend, CC 74, pressure (#58) | — | PARTIAL | `tests/integration/test_plugin_mpe.cpp` "Plug-in MPE: notes on member channels 2 and 3 bend independently", "Plug-in MPE: CC 74 and pressure on a member channel reach only its voice" and "Plug-in MPE: the settings round-trip through the session state, not presets"; `tests/unit/test_mpe.cpp` "MPE: two notes on different member channels bend independently (rendered pitch)" | M23 |
+| No hanging notes on stop (All Notes Off) | — | PARTIAL | `tests/unit/test_unison.cpp` "All Notes Off and All Sound Off clear the unison key stack"; `tests/unit/test_dsp_core.cpp` "All Sound Off silences immediately"; `CMakeLists.txt` "stress.soak_detects_" (stuck-voice check after All Notes Off); `tests/integration/test_plugin_arp.cpp` "Plug-in sustain pedal: All Notes Off keeps it down; All Sound Off and Reset All Controllers lift it (#200)" | M22 |
+| MPE from a clip or controller: lower zone 2-16 (hardware 2-7), per-note bend, CC 74, pressure (#58) | — | PARTIAL | `tests/integration/test_plugin_mpe.cpp` "Plug-in MPE: notes on member channels 2 and 3 bend independently", "Plug-in MPE: CC 74 and pressure on a member channel reach only its voice" and "Plug-in MPE: the settings round-trip through the session state, not presets"; `tests/unit/test_mpe.cpp` "MPE: two notes on different member channels bend independently (rendered pitch)"; `tests/integration/test_plugin_mpe.cpp` "Plug-in editor: Shift+F10 is ignored over the preset browser and opens at the focus or the centre (#222)" | M23 |
 <!-- checklist:end -->
 
 Summary: 12 of 12 §17 items are PARTIAL (Nocturne's side tested, Live side manual); no
@@ -451,8 +451,8 @@ Live does.
 Expected: all notes release (release stages play out, no drone), and in step 3 the
 short notes end when their keys are released. If they keep ringing, Live sent All
 Notes Off without a pedal-up (CC 64 = 0): Nocturne's All Notes Off releases the notes
-but leaves the pedal state down (INFERRED from the code), so it would hold new notes
-until a pedal-up arrives. Report that. Nocturne itself does
+but leaves the pedal down, as the MIDI specification asks (#200, INFERRED), so it holds
+new notes until a pedal-up, CC 121 or CC 120 arrives. Report that in #200. Nocturne itself does
 not watch the transport for this: it relies on the note-offs, CC 123 (All Notes Off)
 or CC 120 (All Sound Off) that Live sends on stop (UNVERIFIED which ones Live sends).
 A note that keeps sounding is a failure.
@@ -463,7 +463,9 @@ A note that keeps sounding is a failure.
 1. On a new MIDI track load Nocturne (VST3, then AU). Right-click the panel background
    → MPE → MPE On (the item reads "note channels 2-16"). Leave the ranges at their
    defaults (master 2, per-note 48). Close the menu, click the panel background and
-   press Shift+F10: the same menu opens (note whether Live keeps the key).
+   press Shift+F10: the same menu opens, near the middle of the panel, not at its edge
+   (note whether Live keeps the key). Click a knob, press Shift+F10 again: the menu opens
+   next to that knob. Open the preset browser and press Shift+F10: nothing opens.
 2. Right-click Nocturne's device title bar in Live: switch the plug-in's MPE mode on, open
    MPE Settings and choose Lower Zone (keep Live's number of note channels; then try 6,
    and reopen Nocturne's MPE menu to see whether the item now reads "2-7", i.e. whether
@@ -481,8 +483,8 @@ step 5 MPE stays on (presets do not carry it). In step 6 the notes no longer ben
 their own: the clip's per-note data is then heard as channel-wide messages (both notes
 bend together), as on the hardware with MIDI Channel not set to mpe (INFERRED). If
 notes are missing, compare the channels Live uses with the zone the MPE menu item shows.
-Record the Live version, the format, whether Shift+F10 worked and the zone shown after
-step 2 in Results. This check also confirms the host steps in the user manual's "Using
+Record the Live version, the format, whether Shift+F10 worked and where the menu opened,
+and the zone shown after step 2 in Results. This check also confirms the host steps in the user manual's "Using
 MPE in a DAW", which are UNVERIFIED until then.
 
 ## Results

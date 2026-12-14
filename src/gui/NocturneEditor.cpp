@@ -87,10 +87,13 @@ bool NocturneEditor::keyPressed (const juce::KeyPress& key)
     const auto code = key.getKeyCode();
     // Shift+F10, the usual context-menu key: opens the background menu (MPE,
     // window size, ...) without a mouse; the arrow keys and Return move
-    // through it.
+    // through it. While the preset browser is open the key is consumed and
+    // ignored: the menu would open over the browser (#222).
     if (code == juce::KeyPress::F10Key && mods.isShiftDown() && ! mods.isCommandDown() && ! mods.isAltDown())
     {
-        showMenu (createBackgroundMenu(), panel, [this] (int r) { handleBackgroundMenu (r); });
+        if (! isPresetBrowserOpen())
+            showMenuAt (createBackgroundMenu(), keyboardMenuArea (juce::Component::getCurrentlyFocusedComponent()),
+                        [this] (int r) { handleBackgroundMenu (r); });
         return true;
     }
     if ((code == 'Z' || code == 'z') && mods.isCommandDown() && ! mods.isAltDown())
@@ -227,9 +230,40 @@ void NocturneEditor::refresh()
         setScale (wanted);
 }
 
+bool NocturneEditor::isPresetBrowserOpen() noexcept
+{
+    const auto* browser = panel.getPresetBrowser();
+    return browser != nullptr && browser->isVisible();
+}
+
+juce::Rectangle<int> NocturneEditor::keyboardMenuArea (const juce::Component* focused) const
+{
+    // The focused control, when it is one of the panel's; else a point at the
+    // panel's centre (the editor itself, or nothing, has the focus). The menu
+    // opens next to the area, so it never hangs off the panel's edge.
+    if (focused != nullptr && panel.isParentOf (focused))
+        return focused->getScreenBounds();
+    return juce::Rectangle<int> (1, 1).withCentre (panel.getScreenBounds().getCentre());
+}
+
 void NocturneEditor::showMenu (juce::PopupMenu menu, juce::Component& target, std::function<void (int)> handler)
 {
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&target),
+                        [safe = juce::Component::SafePointer<NocturneEditor> (this), handler] (int result) {
+                            if (safe != nullptr && result != 0)
+                                handler (result);
+                        });
+}
+
+void NocturneEditor::showMenuAt (juce::PopupMenu menu, juce::Rectangle<int> screenArea, std::function<void (int)> handler)
+{
+    if (onKeyboardMenu)
+    {
+        onKeyboardMenu (screenArea);
+        return;
+    }
+    // The panel stays the target (look and feel, scale); the area places it.
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&panel).withTargetScreenArea (screenArea),
                         [safe = juce::Component::SafePointer<NocturneEditor> (this), handler] (int result) {
                             if (safe != nullptr && result != 0)
                                 handler (result);

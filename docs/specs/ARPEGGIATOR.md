@@ -51,7 +51,7 @@ Every rule below is a Nocturne decision (INFERRED) unless marked; the open quest
 
 **Hold (U-ARP-3).** With the arpeggiator on, keys released while Hold is on stay in the arpeggio. The first key pressed after all keys are up replaces the latched keys (relatch); keys pressed while one is still down join. Hold off drops the latched keys. With the arpeggiator off, Hold acts like a held sustain pedal on the engine (notes ring until Hold goes off), and Reset All Controllers does not release it.
 
-**Sustain pedal (U-ARP-3).** With the arpeggiator on, the pedal keeps released keys in the arpeggio until it comes up, and the engine's own sustain stays up, so every arpeggiated note keeps its gate. With it off, the pedal works on the engine as before.
+**Sustain pedal (U-ARP-3).** With the arpeggiator on, the pedal keeps released keys in the arpeggio until it comes up, and the engine's own sustain stays up, so every arpeggiated note keeps its gate. With it off, the pedal works on the engine as before. All Notes Off leaves the pedal down; All Sound Off and Reset All Controllers lift it (#200, INFERRED).
 
 **Velocity.** Each arpeggiated note takes the velocity of the key it comes from (latched keys keep theirs); the global velocity curve is applied by the engine as for any note.
 

@@ -290,6 +290,50 @@ TEST_CASE ("Sustain pedal holds notes until released", "[voice][midi]")
     CHECK_FALSE (e.getVoice (0).isGateOn());
 }
 
+TEST_CASE ("All Notes Off and All Sound Off leave the engine's sustain input down (#200)", "[voice][midi]")
+{
+    // The pedal is the caller's (the plug-in's arpeggiator lifts it on CC 120
+    // and CC 121); after All Notes Off a note played while it is still down
+    // must be held, as the MIDI 1.0 rule for All Notes Off has it (INFERRED).
+    for (bool soundOff : { false, true })
+    {
+        INFO ((soundOff ? "All Sound Off" : "All Notes Off"));
+        SynthEngine e;
+        e.prepare (48000.0, 256);
+        e.setSustain (true);
+        e.noteOn (60, 1.0f);
+        e.noteOff (60);
+        REQUIRE (e.getVoice (0).isGateOn());
+        if (soundOff)
+            e.allSoundOff();
+        else
+            e.allNotesOff();
+        for (int v = 0; v < SynthEngine::kNumVoices; ++v)
+            CHECK_FALSE (e.getVoice (v).isGateOn()); // the held note ended
+        e.noteOn (64, 1.0f);
+        e.noteOff (64);
+        int gated = 0;
+        for (int v = 0; v < SynthEngine::kNumVoices; ++v)
+            gated += e.getVoice (v).isGateOn() && e.getVoice (v).getNote() == 64 ? 1 : 0;
+        CHECK (gated == 1); // held by the pedal, still down
+        e.setSustain (false);
+        for (int v = 0; v < SynthEngine::kNumVoices; ++v)
+            CHECK_FALSE (e.getVoice (v).isGateOn());
+    }
+}
+
+TEST_CASE ("prepare lifts the engine's sustain input (#200)", "[voice][midi]")
+{
+    SynthEngine e;
+    e.prepare (48000.0, 256);
+    e.setSustain (true);
+    e.prepare (48000.0, 256); // re-activation: the pedal-up may never arrive
+    e.noteOn (60, 1.0f);
+    e.noteOff (60);
+    for (int v = 0; v < SynthEngine::kNumVoices; ++v)
+        CHECK_FALSE (e.getVoice (v).isGateOn());
+}
+
 TEST_CASE ("All Sound Off silences immediately", "[voice][midi]")
 {
     SynthEngine e;

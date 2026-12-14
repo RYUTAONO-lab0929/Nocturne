@@ -258,6 +258,89 @@ TEST_CASE ("Plug-in Hold with the arpeggiator off holds notes like the sustain p
     CHECK_FALSE (h.anyGate());
 }
 
+TEST_CASE ("Plug-in sustain pedal: All Notes Off keeps it down; All Sound Off and Reset All Controllers lift it (#200)", "[plugin][arp][pedal]")
+{
+    // INFERRED (#200): All Notes Off does not override the pedal (MIDI 1.0
+    // rule); CC 120 (panic) and CC 121 (RP-015) lift it. Hold is a panel
+    // switch: none of them releases it.
+    auto pressAndRelease = [] (Host& h, int note) {
+        h.block (256, notes ({ note }));
+        h.block (256, notes ({ note }, false));
+    };
+    SECTION ("CC 123: a note played afterwards is held until the pedal comes up")
+    {
+        Host h;
+        h.block (256, ccs ({ { 64, 127 } }));
+        pressAndRelease (h, 60);
+        CHECK (h.gatedNotes() == std::set<int> { 60 });
+        h.block (256, ccs ({ { 123, 0 } }));
+        CHECK_FALSE (h.anyGate()); // the notes the pedal held end too
+        pressAndRelease (h, 64);
+        CHECK (h.gatedNotes() == std::set<int> { 64 }); // the pedal is still down
+        h.block (256, ccs ({ { 64, 0 } }));
+        CHECK_FALSE (h.anyGate());
+    }
+    SECTION ("CC 120: the pedal comes up; a note played afterwards ends at its note-off")
+    {
+        Host h;
+        h.block (256, ccs ({ { 64, 127 } }));
+        pressAndRelease (h, 60);
+        h.block (256, ccs ({ { 120, 0 } }));
+        CHECK (h.p.getEngine().activeVoiceCount() == 0);
+        pressAndRelease (h, 64);
+        CHECK_FALSE (h.anyGate());
+        // A new pedal-down works again (the arpeggiator and engine agree).
+        h.block (256, ccs ({ { 64, 127 } }));
+        pressAndRelease (h, 67);
+        CHECK (h.gatedNotes() == std::set<int> { 67 });
+        h.block (256, ccs ({ { 64, 0 } }));
+        CHECK_FALSE (h.anyGate());
+    }
+    SECTION ("prepareToPlay (re-activation): the pedal comes up")
+    {
+        Host h;
+        h.block (256, ccs ({ { 64, 127 } }));
+        h.p.prepareToPlay (h.sr, 2048);
+        pressAndRelease (h, 64);
+        CHECK_FALSE (h.anyGate());
+    }
+    SECTION ("CC 121: the pedal comes up")
+    {
+        Host h;
+        h.block (256, ccs ({ { 64, 127 } }));
+        pressAndRelease (h, 60);
+        h.block (256, ccs ({ { 121, 0 } }));
+        CHECK_FALSE (h.anyGate());
+        pressAndRelease (h, 64);
+        CHECK_FALSE (h.anyGate());
+    }
+    SECTION ("CC 120 with Hold on (arpeggiator off): Hold still holds")
+    {
+        Host h;
+        h.set (pid::hold, 1.0f);
+        h.block (256, ccs ({ { 64, 127 } }));
+        h.block (256, ccs ({ { 120, 0 } }));
+        pressAndRelease (h, 62);
+        CHECK (h.gatedNotes() == std::set<int> { 62 });
+        h.set (pid::hold, 0.0f);
+        h.block (256);
+        CHECK_FALSE (h.anyGate());
+    }
+    SECTION ("Arpeggiator on: after CC 123 the pedal still keeps released keys, after CC 120 it does not")
+    {
+        Host h;
+        h.set (pid::arpOn, 1.0f);
+        h.block (256, ccs ({ { 64, 127 } }));
+        h.block (256, ccs ({ { 123, 0 } }));
+        pressAndRelease (h, 60);
+        CHECK (h.p.getArpeggiator().keyCount() == 1);
+        h.block (256, ccs ({ { 120, 0 } }));
+        CHECK (h.p.getArpeggiator().keyCount() == 0);
+        pressAndRelease (h, 64);
+        CHECK (h.p.getArpeggiator().keyCount() == 0);
+    }
+}
+
 TEST_CASE ("Plug-in arpeggiator state: saved and restored; an older session loads with it off", "[plugin][arp][state]")
 {
     {

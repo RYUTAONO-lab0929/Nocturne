@@ -91,6 +91,23 @@ void NocturneProcessor::setMpeConfig (const midi::MpeConfig& c)
 
 void NocturneProcessor::applyMpeSettings (EngineSink& sink) noexcept
 {
+    // A restored session starts from the default zone, as a new instance does
+    // (#222): a sender's MPE Configuration Message is not saved. While MPE is
+    // on, a changed zone ends the notes, as an MCM does.
+    if (mpeZoneResetPending.exchange (false, std::memory_order_acq_rel))
+    {
+        const int before = mpeZone.members();
+        mpeZone.reset();
+        if (mpeActive.on && mpeZone.members() != before)
+        {
+            // Engine only, as for an MCM below: the arpeggiator and the
+            // sequencer keep their keys and notes (known asymmetry, follow-up;
+            // only master-channel notes pass through them, and the master
+            // channel never leaves the zone).
+            engine.allNotesOff();
+            engine.resetAllChannels();
+        }
+    }
     const auto c = mpeStore.load();
     if (c == mpeActive)
         return;
@@ -144,6 +161,10 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m, int sampleOffset
     // MPE Configuration Message (RPN 6) on channel 1: taken whether MPE is on
     // or off, and kept (INFERRED). While MPE is on, a changed zone ends the
     // notes: notes on channels that left it could never be released.
+    // The message then goes on below: CC 101 / 100 / 6 of an MCM also reach
+    // ParamReceiver, which drops data entry for an RPN (it implements none).
+    // If it ever handles RPN data entry, it must leave RPN 6 (0 / 6) to the
+    // zone, or an MCM would also change a parameter (#222).
     if (m.isController() && mpeZone.controller (m.getChannel(), m.getControllerNumber(), m.getControllerValue())
         && mpeActive.on)
     {
@@ -188,6 +209,12 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m, int sampleOffset
         arp.setPedal (false, sink);
     else if (m.isAllNotesOff())
     {
+        // #200, INFERRED, a hybrid: every note ends, also those the pedal
+        // holds, which departs from MIDI 1.0 (it leaves them sounding until
+        // pedal-up; a Nocturne choice, so a host stop leaves no drone). Only
+        // the pedal state follows the MIDI 1.0 rule that All Notes Off does not
+        // override the hold pedal: it stays down, so notes played while it is
+        // still down are held until a pedal-up, CC 121 or CC 120.
         seq.allNotesOff (sink); // its notes end; playback goes on
         arp.clearKeys (sink); // latched keys too, and the arpeggiated note
         engine.allNotesOff();
@@ -197,6 +224,11 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m, int sampleOffset
         seq.allNotesOff (sink);
         arp.clearKeys (sink);
         engine.allSoundOff();
+        // The panic message: nothing sounds and nothing is held afterwards, so
+        // the pedal comes up too, as pressure (#173) and the per-note
+        // controllers (#221) are cleared (#200, INFERRED). Hold, a panel
+        // switch, still holds, as after CC 121.
+        arp.setPedal (false, sink);
     }
     else if (m.isPitchWheel())
     {
@@ -636,6 +668,12 @@ void NocturneProcessor::setStateInformation (const void* data, int sizeInBytes)
             c.yBipolar = attr (k::yMode).toLowerCase() == "bi";
         }
         mpeStore.store (c.sanitized()); // the restored setting is the saved state: not reported as a change
+        // The zone is the audio thread's: it resets it at its next block.
+        // Known window: an MCM the audio thread takes in a block running
+        // while this load happens on another thread is wiped at the next
+        // block (the sender must announce the zone again). Until a block runs,
+        // getMpeZoneMembers() (the menu label) still shows the old zone.
+        mpeZoneResetPending.store (true, std::memory_order_release);
     }
     // The restored mappings are the saved state, not a change to it: the timer
     // adopts this revision instead of telling the host (which would mark a
