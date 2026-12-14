@@ -14,11 +14,13 @@
 //   - render a short phrase through the plug-in's whole audio path (the soak rig,
 //     kept bit-identical to NocturneProcessor by test_soak_equivalence) at 48 kHz
 //     with no NaN / Inf at any stage, no peak above the output stage's -1 dBFS knee
-//     before it, an output that is clearly not silent overall and in every note's
-//     window, and a tail that decays once every key is up (thresholds below).
+//     before it, an output that is clearly not silent overall, and a tail that decays
+//     once every key is up;
+//   - sound, dry, for each of the phrase's note groups rendered on its own (thresholds
+//     below).
 // The analysis is checked first on synthetic signals, then through the tap with
-// synthetic stage buffers, then on a rendered clipping patch and a silent patch, so a
-// check that can no longer fail is caught ("Factory preset checks ...").
+// synthetic stage buffers, then on rendered clipping, silent and click-into-reverb
+// patches, so a check that can no longer fail is caught ("Factory preset checks ...").
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -71,26 +73,43 @@ constexpr float kMaxOutputPeak = 1.0f;                      // the stage keeps |
 // never opens, sits at 0 or below -70 dBFS.
 constexpr double kMinRmsDb = -50.0;
 constexpr double kMinPeakDb = -30.0;
-// Silence, note by note: in each note window of the phrase the output must sound for at
-// least kMinSoundingSeconds: 10 ms frames at or above kAudibleFrameDb and within
-// kAudibleRangeDb of the window's loudest frame. A preset that only clicks at each
-// note-on fails even when the whole phrase averages above -50 dBFS: an amp envelope
-// with decay 65 (~0.11 s) and no sustain stays within 20 dB for 0.21-0.24 s. The
-// shortest factory plucks (Felt Hammer, Toy Harpsichord, Smoky Clav) measure 0.6 s or
-// more, and slow swells count from where they come within 20 dB of their level.
+// The phrase (seconds).
+constexpr double kLowOn = 0.0, kChordOn = 0.8, kChordOff = 2.0, kHighOn = 2.2, kHighOff = 2.6;
+// Silence, note by note. Each of the phrase's three note groups is rendered on its own,
+// from a fresh chain, with its keys held for as long as in the phrase and then
+// kAloneTailSeconds of its own release, so no group hears another's tail (in the phrase
+// the high note's window also holds the chord's release and the reverb). Its own release
+// counts, so a slow swell that has barely opened when a short note ends still sounds.
+// It must sound for at least kMinSoundingSeconds: 10 ms frames at or above
+// kAudibleFrameDb and within kAudibleRangeDb of the render's loudest frame.
+// Measured dry, at the distortion's output before the effects: a click into a long,
+// 100% wet hall or delay does not count, the voice itself has to ring or sustain. The
+// effects are still rendered (NaN and clipping are checked on every render).
+// A preset that only clicks at each note-on fails even when the whole phrase averages
+// above -50 dBFS: an amp envelope with decay 65 (~0.11 s) and no sustain stays within
+// 20 dB for 0.21-0.24 s. Scope: this is a floor against silent, click-only and
+// reverb-only presets, not a measure of how long a sound is; the manifest's purposes
+// must not promise shorter sounds than this allows. Measured (dry, alone): the shortest
+// factory sounds, Ticking Clock, Smoky Clav, Toy Harpsichord and Felt Hammer, sound for
+// 0.53-0.77 s of the low note's 1.4 s and 0.56-0.74 s of the chord's 1.8 s; on the high
+// note's 1.0 s every preset sounds for 0.41 s or more (held notes: their 0.4 s and a
+// short release). Slow swells count from where they come within 20 dB of their level.
 constexpr double kAudibleFrameDb = -60.0;
 constexpr double kAudibleRangeDb = 20.0;
 constexpr double kMinSoundingSeconds = 0.3;
-struct Window
+constexpr double kAloneTailSeconds = 0.6;
+struct NoteGroup
 {
     const char* what;
-    double from, to; // seconds
+    std::vector<std::pair<int, float>> notes; // note, velocity
+    double seconds;                           // held for, as in the phrase
+    double span() const { return seconds + kAloneTailSeconds; } // rendered for
 };
-// The phrase (seconds).
-constexpr double kLowOn = 0.0, kChordOn = 0.8, kChordOff = 2.0, kHighOn = 2.2, kHighOff = 2.6;
-constexpr Window kNoteWindows[] = { { "low note alone", kLowOn, kChordOn },
-                                    { "chord", kChordOn, kChordOff },
-                                    { "high note", kHighOn, kHighOff } };
+const NoteGroup kNoteGroups[] = {
+    { "low note", { { 48, 0.8f } }, kChordOn - kLowOn },
+    { "chord", { { 55, 1.0f }, { 60, 1.0f }, { 64, 1.0f }, { 67, 1.0f } }, kChordOff - kChordOn },
+    { "high note", { { 72, 0.9f } }, kHighOff - kHighOn },
+};
 // Stability (§10): every key is up from 2.6 s. The tail must be decaying: the RMS of
 // the last 0.5 s may not exceed that of 2.8-3.3 s by more than kMaxTailGrowthDb (room
 // for a slow amplitude LFO or a delay repeat landing late, not for a feedback build-up
@@ -137,11 +156,11 @@ struct Analysis
     bool finite = true;
     float preStagePeak = 0.0f; // at Master Volume's output, before the output stage
     float outputPeak = 0.0f;
-    std::vector<double> frameSquares; // output, per 10 ms frame, both channels
+    std::vector<double> frameSquares; // the tap's frame stage, per 10 ms frame, both channels
     std::vector<long> frameSamples;
     long samples = 0;
 
-    /** Adds output samples (both channels counted) at the current position. */
+    /** Adds samples of the frame stage (both channels counted) at the current position. */
     void addOutput (float l, float r)
     {
         const auto f = (std::size_t) (samples / kFrame);
@@ -171,7 +190,7 @@ struct Analysis
         return frameSamples[f] > 0 ? toDb (std::sqrt (frameSquares[f] / (double) frameSamples[f])) : -400.0;
     }
     /** Time in [from, to) with 10 ms frames at or above kAudibleFrameDb and within
-        kAudibleRangeDb of the loudest frame in that window: a sound that rings or
+        kAudibleRangeDb of the loudest frame in that span: a sound that rings or
         swells counts, a click at the note-on does not. */
     double soundingSeconds (double from, double to) const
     {
@@ -189,8 +208,8 @@ struct Analysis
     }
     double tailGrowthDb() const { return rmsDb (kSeconds - 0.5, kSeconds) - rmsDb (kTailEarlyFrom, kTailEarlyTo); }
 
-    /** Empty when every check passes, else the first failure. */
-    std::string verdict() const
+    /** NaN and clipping: empty when both pass, else the failure. */
+    std::string cleanVerdict() const
     {
         char buf[200];
         if (! finite)
@@ -202,21 +221,40 @@ struct Analysis
         }
         if (! (outputPeak <= kMaxOutputPeak))
             return "output above full scale";
+        return {};
+    }
+
+    /** The whole phrase (frames at the output): empty when every check passes, else
+        the first failure. */
+    std::string verdict() const
+    {
+        char buf[200];
+        if (const auto v = cleanVerdict(); ! v.empty())
+            return v;
         if (! (rmsDb() >= kMinRmsDb) || ! (peakDb() >= kMinPeakDb))
         {
             std::snprintf (buf, sizeof buf, "silent: RMS %.1f dBFS, peak %.1f dBFS", rmsDb(), peakDb());
             return buf;
         }
-        for (const auto& w : kNoteWindows)
-            if (! (soundingSeconds (w.from, w.to) >= kMinSoundingSeconds))
-            {
-                std::snprintf (buf, sizeof buf, "silent in the %s: audible for %.2f s of %.1f-%.1f s", w.what,
-                               soundingSeconds (w.from, w.to), w.from, w.to);
-                return buf;
-            }
         if (! (tailGrowthDb() <= kMaxTailGrowthDb))
         {
             std::snprintf (buf, sizeof buf, "tail does not decay: +%.1f dB after the last release", tailGrowthDb());
+            return buf;
+        }
+        return {};
+    }
+
+    /** One note group rendered on its own (frames at the dry stage): empty when it is
+        clean and sounds, else the first failure. */
+    std::string noteVerdict (const NoteGroup& g) const
+    {
+        if (const auto v = cleanVerdict(); ! v.empty())
+            return v;
+        if (! (soundingSeconds (0.0, g.span()) >= kMinSoundingSeconds))
+        {
+            char buf[200];
+            std::snprintf (buf, sizeof buf, "silent in the %s alone: sounds for %.2f s of %.2f s (held %.2f s, dry)",
+                           g.what, soundingSeconds (0.0, g.span()), g.span(), g.seconds);
             return buf;
         }
         return {};
@@ -225,6 +263,8 @@ struct Analysis
 
 struct Tap : soak::StageTap
 {
+    explicit Tap (int frameStage_ = soak::stOutput) : frameStage (frameStage_) {}
+    int frameStage; // the stage whose frames are kept (loudness, sounding time)
     Analysis a;
     void stage (int st, float* l, float* r, int n) noexcept override
     {
@@ -239,24 +279,56 @@ struct Tap : soak::StageTap
                 if (st == soak::stOutput)
                     a.outputPeak = std::max (a.outputPeak, std::fabs (x));
             }
-            if (st == soak::stOutput)
+            if (st == frameStage)
                 a.addOutput (l[i], r[i]);
         }
     }
 };
 
-/** The test phrase at 48 kHz: a low C alone for 0.8 s and held to 2.2 s, a four-note
-    chord on top of it from 0.8 s to 2.0 s (five notes at once, chord at full velocity),
-    a high C from 2.2 s to 2.6 s, then 1.4 s of release tail. */
+struct Timed
+{
+    double t;
+    soak::Event::Kind kind;
+    int note;
+    float vel;
+};
+
+/** `events` through the whole audio path at 48 kHz from a fresh chain, for `seconds`;
+    frames are kept at `frameStage`. */
+Analysis render (const state::LoadResult& preset, const std::vector<Timed>& timed, double seconds, int frameStage)
+{
+    auto chain = std::make_unique<soak::Chain>();
+    chain->loadState (preset.values, preset.sequence);
+    chain->prepare (kRate, kBlock, false);
+    Tap tap (frameStage);
+    const bench::ScopedFlushToZero ftz; // as juce::ScopedNoDenormals in processBlock
+    const long total = std::lround (seconds * kRate);
+    std::size_t next = 0;
+    std::vector<soak::Event> events;
+    for (long start = 0; start < total; start += kBlock)
+    {
+        const int n = (int) std::min<long> (kBlock, total - start);
+        events.clear();
+        while (next < timed.size() && std::lround (timed[next].t * kRate) < start + n)
+        {
+            soak::Event e;
+            e.pos = (int) (std::lround (timed[next].t * kRate) - start);
+            e.kind = timed[next].kind;
+            e.note = timed[next].note;
+            e.value = timed[next].vel;
+            events.push_back (e);
+            ++next;
+        }
+        chain->process (n, events.data(), (int) events.size(), dsp::HostClock::Transport {}, tap);
+    }
+    return tap.a;
+}
+
+/** The test phrase: a low C alone for 0.8 s and held to 2.2 s, a four-note chord on
+    top of it from 0.8 s to 2.0 s (five notes at once, chord at full velocity), a high C
+    from 2.2 s to 2.6 s, then 1.4 s of release tail. Frames at the output. */
 Analysis renderPhrase (const state::LoadResult& preset)
 {
-    struct Timed
-    {
-        double t;
-        soak::Event::Kind kind;
-        int note;
-        float vel;
-    };
     const std::vector<Timed> phrase = {
         { kLowOn, soak::Event::noteOn, 48, 0.8f },    { kChordOn, soak::Event::noteOn, 55, 1.0f },
         { kChordOn, soak::Event::noteOn, 60, 1.0f },  { kChordOn, soak::Event::noteOn, 64, 1.0f },
@@ -265,31 +337,47 @@ Analysis renderPhrase (const state::LoadResult& preset)
         { kChordOff, soak::Event::noteOff, 67, 0.0f }, { kHighOn, soak::Event::noteOff, 48, 0.0f },
         { kHighOn, soak::Event::noteOn, 72, 0.9f },    { kHighOff, soak::Event::noteOff, 72, 0.0f },
     };
-    auto chain = std::make_unique<soak::Chain>();
-    chain->loadState (preset.values, preset.sequence);
-    chain->prepare (kRate, kBlock, false);
-    Tap tap;
-    const bench::ScopedFlushToZero ftz; // as juce::ScopedNoDenormals in processBlock
-    const long total = std::lround (kSeconds * kRate);
-    std::size_t next = 0;
-    std::vector<soak::Event> events;
-    for (long start = 0; start < total; start += kBlock)
+    return render (preset, phrase, kSeconds, soak::stOutput);
+}
+
+/** One note group alone: its keys (and no others) down at 0 and up after g.seconds. */
+std::vector<Timed> aloneEvents (const NoteGroup& g)
+{
+    std::vector<Timed> timed;
+    for (const auto& [note, vel] : g.notes)
+        timed.push_back ({ 0.0, soak::Event::noteOn, note, vel });
+    for (const auto& [note, vel] : g.notes)
+        timed.push_back ({ g.seconds, soak::Event::noteOff, note, 0.0f });
+    return timed;
+}
+
+/** aloneEvents rendered for g.span() from a fresh chain. Frames at the dry stage (the
+    distortion's output, before the effects). */
+Analysis renderAlone (const state::LoadResult& preset, const NoteGroup& g)
+{
+    return render (preset, aloneEvents (g), g.span(), soak::stDistortion);
+}
+
+/** Every check on one preset: empty when all pass, else the first failure. */
+std::string presetVerdict (const state::LoadResult& preset, std::string* report = nullptr)
+{
+    const auto a = renderPhrase (preset);
+    std::string first = a.verdict();
+    char buf[200];
+    std::snprintf (buf, sizeof buf, "pre-stage peak %6.2f dBFS, RMS %6.1f dBFS, tail %+5.1f dB, alone (dry)",
+                   toDb (a.preStagePeak), a.rmsDb(), a.tailGrowthDb());
+    std::string line = buf;
+    for (const auto& g : kNoteGroups)
     {
-        const int n = (int) std::min<long> (kBlock, total - start);
-        events.clear();
-        while (next < phrase.size() && std::lround (phrase[next].t * kRate) < start + n)
-        {
-            soak::Event e;
-            e.pos = (int) (std::lround (phrase[next].t * kRate) - start);
-            e.kind = phrase[next].kind;
-            e.note = phrase[next].note;
-            e.value = phrase[next].vel;
-            events.push_back (e);
-            ++next;
-        }
-        chain->process (n, events.data(), (int) events.size(), dsp::HostClock::Transport {}, tap);
+        const auto alone = renderAlone (preset, g);
+        std::snprintf (buf, sizeof buf, " %.2f/%.2f", alone.soundingSeconds (0.0, g.span()), g.span());
+        line += buf;
+        if (first.empty())
+            first = alone.noteVerdict (g);
     }
-    return tap.a;
+    if (report != nullptr)
+        *report = line;
+    return first;
 }
 
 void renderBank (const std::string& bank)
@@ -302,11 +390,10 @@ void renderBank (const std::string& bank)
         const auto preset = state::parsePresetText (readFile (f.path));
         INFO (f.path.filename().string());
         REQUIRE (preset.ok);
-        const auto a = renderPhrase (preset);
-        std::printf ("  %-18s %-20s pre-stage peak %6.2f dBFS, RMS %6.1f dBFS, sounding %.2f/%.2f/%.2f s, tail %+5.1f dB\n",
-                     bank.c_str(), preset.name.c_str(), toDb (a.preStagePeak), a.rmsDb(), a.soundingSeconds (kLowOn, kChordOn),
-                     a.soundingSeconds (kChordOn, kChordOff), a.soundingSeconds (kHighOn, kHighOff), a.tailGrowthDb());
-        CHECK (a.verdict() == "");
+        std::string report;
+        const auto verdict = presetVerdict (preset, &report);
+        std::printf ("  %-18s %-20s %s\n", bank.c_str(), preset.name.c_str(), report.c_str());
+        CHECK (verdict == "");
         ++rendered;
     }
     CHECK (rendered == kCategories.at (bank));
@@ -352,14 +439,14 @@ std::string fold (std::string s)
 // ---------------------------------------------------------------- the checks can fail
 namespace
 {
-/** A synthetic analysis: `level(t)` RMS per 10 ms frame over the whole phrase. */
+/** A synthetic analysis: `level(t)` RMS per 10 ms frame over `seconds` (the whole phrase). */
 template <typename Level>
-Analysis synthetic (float pre, float out, Level level)
+Analysis synthetic (float pre, float out, Level level, double seconds = kSeconds)
 {
     Analysis a;
     a.preStagePeak = pre;
     a.outputPeak = out;
-    const long n = std::lround (kSeconds * kRate);
+    const long n = std::lround (seconds * kRate);
     for (long i = 0; i < n; ++i)
     {
         const auto x = (float) level ((double) i / kRate);
@@ -376,13 +463,14 @@ state::ParamValues patch (std::initializer_list<std::pair<const char*, float>> c
         v[*state::indexOf (id)] = value;
     return v;
 }
-Analysis renderValues (const state::ParamValues& v)
+state::LoadResult loaded (const state::ParamValues& v)
 {
     state::LoadResult r;
     r.ok = true;
     r.values = v;
-    return renderPhrase (r);
+    return r;
 }
+Analysis renderValues (const state::ParamValues& v) { return renderPhrase (loaded (v)); }
 } // namespace
 
 TEST_CASE ("Factory preset checks reject NaN, clipping and silence", "[presets][factory]")
@@ -402,28 +490,36 @@ TEST_CASE ("Factory preset checks reject NaN, clipping and silence", "[presets][
     CHECK (steady (0.0f, 0.0f, 0.0).verdict().find ("silent") != std::string::npos);
     CHECK (steady (3e-4f, 3e-4f, 1e-4).verdict().find ("silent") != std::string::npos);  // -80 dBFS: inaudible
     CHECK (steady (0.02f, 0.02f, 0.005).verdict().find ("silent") != std::string::npos); // -34 dBFS peak
-    CHECK (synthetic (0.5f, 0.5f, [] (double t) { return t < 0.01 ? 0.5 : 0.0; }).verdict().find ("silent")
-           != std::string::npos); // one click, then nothing
-    // A click of 100 ms at each note: loud enough over the whole phrase, but silent per note.
-    const auto clicks = synthetic (0.5f, 0.5f, [] (double t) {
-        for (const auto& w : kNoteWindows)
-            if (t >= w.from && t < w.from + 0.1)
-                return 0.05;
-        return 0.0;
-    });
-    CHECK (clicks.rmsDb() > kMinRmsDb);
-    CHECK (clicks.verdict().find ("silent in the") != std::string::npos);
-    // A click that decays exponentially (tau 60 ms): above -60 dBFS for ~0.34 s, but within
-    // 20 dB of its start for only ~0.14 s.
-    const auto decaying = synthetic (0.5f, 0.5f, [] (double t) {
-        for (const auto& w : kNoteWindows)
-            if (t >= w.from && t < w.to)
-                return 0.3 * std::exp (-(t - w.from) / 0.06);
-        return 0.0;
-    });
-    CHECK (decaying.rmsDb() > kMinRmsDb);
-    CHECK (decaying.soundingSeconds (kLowOn, kChordOn) < kMinSoundingSeconds);
-    CHECK (decaying.verdict().find ("silent in the") != std::string::npos);
+
+    // Note by note (each group alone, see the next test cases for why): a steady note
+    // passes, even a short one ...
+    for (const auto& g : kNoteGroups)
+    {
+        INFO (g.what);
+        const double span = g.span();
+        CHECK (synthetic (0.5f, 0.5f, [] (double) { return 0.05; }, span).noteVerdict (g) == "");
+        CHECK (synthetic (0.5f, 0.5f, [] (double t) { return t < 0.32 ? 0.05 : 0.0; }, span).noteVerdict (g) == "");
+        // ... a click of 100 ms does not, nor silence, nor a click that decays exponentially
+        // (tau 60 ms: above -60 dBFS for ~0.34 s, but within 20 dB of its start for only ~0.14 s) ...
+        const auto click = synthetic (0.5f, 0.5f, [] (double t) { return t < 0.1 ? 0.05 : 0.0; }, span);
+        CHECK (click.noteVerdict (g).find ("silent in the") != std::string::npos);
+        CHECK (synthetic (0.0f, 0.0f, [] (double) { return 0.0; }, span).noteVerdict (g).find ("silent in the")
+               != std::string::npos);
+        const auto decaying = synthetic (0.5f, 0.5f, [] (double t) { return 0.3 * std::exp (-t / 0.06); }, span);
+        CHECK (decaying.soundingSeconds (0.0, span) < kMinSoundingSeconds);
+        CHECK (decaying.noteVerdict (g).find ("silent in the") != std::string::npos);
+        // ... nor sound that comes only after the group's span (a later note, another tail) ...
+        CHECK (synthetic (0.5f, 0.5f, [span] (double t) { return t < span ? 0.0 : 0.05; }, span + 1.0)
+                   .noteVerdict (g)
+                   .find ("silent in the")
+               != std::string::npos);
+        // ... and NaN or clipping in a group's own render fail it too.
+        auto bad = synthetic (0.5f, 0.5f, [] (double) { return 0.05; }, span);
+        bad.finite = false;
+        CHECK (bad.noteVerdict (g).find ("NaN") != std::string::npos);
+        CHECK (synthetic (0.95f, 0.94f, [] (double) { return 0.05; }, span).noteVerdict (g).find ("clips")
+               != std::string::npos);
+    }
     // A tail that grows after every key is up (feedback build-up).
     const auto growing = synthetic (0.5f, 0.5f, [] (double t) { return t < kTailEarlyTo ? 0.02 : 0.04; });
     CHECK (growing.verdict().find ("does not decay") != std::string::npos);
@@ -482,6 +578,57 @@ TEST_CASE ("Factory preset checks: a rendered clipping patch and a silent patch 
     CHECK (off.verdict().find ("silent") != std::string::npos);
     const auto init = renderValues (state::defaults()); // the init patch is neither
     CHECK (init.verdict() == "");
+    CHECK (presetVerdict (loaded (state::defaults())) == "");
+}
+
+TEST_CASE ("Factory preset checks: each note group alone, dry, so tails and reverb do not count", "[presets][factory]")
+{
+    using namespace nocturne::pid;
+    // A ~0.1 s click (amp decay 65, no sustain) into a long, 100% wet hall: the whole
+    // phrase sounds (the hall rings for seconds), each group's output too, but the voice
+    // itself only clicks.
+    const auto clickIntoHall = loaded (patch ({ { aenvD, 65 }, { aenvS, 0 }, { aenvR, 65 }, { fxOn, 1 },
+                                                { fxBType, 10 }, { fxBMix, 127 }, { fxBParam1, 255 }, { fxBParam2, 0 } }));
+    CHECK (renderPhrase (clickIntoHall).verdict() == "");
+    for (const auto& g : kNoteGroups)
+    {
+        INFO (g.what);
+        const auto wet = render (clickIntoHall, { { 0.0, soak::Event::noteOn, g.notes[0].first, g.notes[0].second } },
+                                 g.span(), soak::stOutput);
+        CHECK (wet.soundingSeconds (0.0, g.span()) >= kMinSoundingSeconds); // the hall "sounds"
+        CHECK (renderAlone (clickIntoHall, g).noteVerdict (g).find ("silent in the " + std::string (g.what))
+               != std::string::npos);
+    }
+    CHECK (presetVerdict (clickIntoHall).find ("silent in the") != std::string::npos);
+    // Each group's render plays exactly that group's keys, all of them, and nothing else
+    // (no note of another group leaks in), for its whole span.
+    std::multiset<int> phraseNotes;
+    for (const auto& g : kNoteGroups)
+    {
+        INFO (g.what);
+        const auto ev = aloneEvents (g);
+        REQUIRE (ev.size() == 2 * g.notes.size());
+        std::multiset<int> on, off;
+        for (const auto& e : ev)
+        {
+            CHECK (e.t == (e.kind == soak::Event::noteOn ? 0.0 : g.seconds));
+            (e.kind == soak::Event::noteOn ? on : off).insert (e.note);
+            if (e.kind == soak::Event::noteOn)
+                CHECK (std::count (g.notes.begin(), g.notes.end(), std::pair<int, float> { e.note, e.vel }) == 1);
+        }
+        CHECK (on == off);
+        CHECK (on.size() == g.notes.size());
+        phraseNotes.insert (on.begin(), on.end());
+        CHECK (renderAlone (loaded (state::defaults()), g).samples == std::lround (g.span() * kRate));
+    }
+    CHECK (phraseNotes == std::multiset<int> { 48, 55, 60, 64, 67, 72 }); // the phrase's notes, each once
+    // The same click dry, with no effects: fails on its own.
+    CHECK (presetVerdict (loaded (patch ({ { aenvD, 65 }, { aenvS, 0 }, { aenvR, 65 } }))).find ("silent")
+           != std::string::npos);
+    // The same voice ringing (decay 90, ~0.9 s): passes, hall or not.
+    CHECK (presetVerdict (loaded (patch ({ { aenvD, 90 }, { aenvS, 0 }, { aenvR, 80 }, { fxOn, 1 },
+                                           { fxBType, 10 }, { fxBMix, 127 }, { fxBParam1, 255 }, { fxBParam2, 0 } })))
+           == "");
 }
 
 // ---------------------------------------------------------------- files
