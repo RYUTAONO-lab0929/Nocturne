@@ -17,7 +17,7 @@
   },
   "tests": {
     "dsp_unit": "550/550 pass (PR #234 CI run 49220708172 on 36c439b, same tree as main 358304e; ctest --parallel since #210); stress label 10/10",
-    "asan_ubsan": "CI ASan/UBSan 550/550 on PR #234 (36c439b; ctest reports the perf CPU guard as skipped under ASan); DSP job ~16.8 min on main 38f4a79, about 11.5-15 min since #227 (8.2 s of audio per preset; 16m26s on PR #234's run), 45-min timeout since #210; merges gated on gh pr view --json statusCheckRollup (all COMPLETED/SUCCESS)",
+    "asan_ubsan": "CI ASan/UBSan 550/550 on PR #234 (36c439b; ctest reports the perf CPU guard as skipped under ASan); DSP job ~16.8 min on main 38f4a79, about 11.5-16.5 min since #227 (8.2 s of audio per preset; 16m26s on PR #234's run), 45-min timeout since #210; merges gated on gh pr view --json statusCheckRollup (all COMPLETED/SUCCESS)",
     "plugin_integration": "180 cases on main 358304e (PR #234 CI run 49220708172 on 36c439b: all passed, 180 test cases; 180 TEST_CASEs in tests/integration)",
     "pluginval_vst3_strict10": "SUCCESS (local + CI); local 44.1–192 kHz run SUCCESS",
     "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI",
