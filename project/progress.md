@@ -539,3 +539,17 @@ Resume: open the repo in Claude Code and run
 - Evidence tags: still no MEASURED data.
 - Not verified: listening, auval, Ableton Live loading, M1 CPU, a real GitHub release, and any hardware comparison (no hardware data).
 - Next: #200, #211, #170, #181, #192-#194, #219, #222, and the follow-ups in #205 and #202.
+
+## Iteration 52 — 2026-12-14
+- Merged in this batch (2 PRs, one at a time, each on current main):
+  - #223: status record for iteration 51 (squash 4df9e56).
+  - #224 (for #222; Refs #200): sustain after All Notes Off and MPE follow-ups. Sustain (INFERRED; hardware UNVERIFIED, OM p.74 only says CC 64/121/123 are received): CC 123 All Notes Off keeps the pedal state down (as in MIDI 1.0) but still ends the notes the pedal holds; that part departs from MIDI 1.0 and is a Nocturne choice, so a host stop leaves no drone. CC 120 All Sound Off lifts the pedal, through the arpeggiator too, and Hold still holds. CC 121 and re-activation (prepare) lift the pedal; loading a project into the running plug-in does not. MPE follow-ups: a state load resets the MPE zone to 2-16 on the next audio block (atomic flag) and clears the RPN selection; if MPE is on and the zone changed, the notes end. Shift+F10 is ignored while the preset browser is open. The keyboard-opened menu is anchored at the focused control or the panel centre; ABLETON M23 updated (the focus path is covered only manually). A stale comment fixed and a CC 6 comment added. Mutants: 14/14 killed in the author's final run (the author's 10 plus the reviewer's 4 round-1 survivors M5, M8, M11, M13, which got new tests); the reviewer re-ran those 4 and confirmed them killed. Approved by the independent reviewer after 2 rounds (no GitHub review). Squash-merged as 12cbddc. Issue #222 is now in the CLOSED state, and #200 stays open until the owner runs ABLETON M22.
+- Known follow-up #226: after an MPE zone change, the arpeggiator re-triggers its latched keys.
+- In progress: #200 waits on the owner's ABLETON M22 (code merged in #224).
+- Test totals on main after #224 (12cbddc), verified from the PR #224 CI run 49188410802 on 71f04bd (all 3 jobs SUCCESS; 71f04bd and 12cbddc have the same tree, f802666) and by counting TEST_CASEs in tests/integration: plug-in tests 170 cases, dsp ctest 549/549 (stress label 10/10; under ASan ctest reports the perf CPU guard as skipped), pytest 168 passed.
+- CI on main: the run on a16e197 (#221, run 49181730145), in progress at iteration 51: all 3 jobs SUCCESS. The run on 4df9e56 (#223, run 49183680131): all 3 jobs SUCCESS. The run on 12cbddc (#224, run 49190078261) was in progress when this was written (pytest SUCCESS; DSP and plug-in jobs queued).
+- Issues: #222 now CLOSED; filed #226 (arp re-trigger after an MPE zone change or state-load reset). Still open from earlier: #200 (owner ABLETON M22), #202, #205, #211, #219.
+- Owner / hardware only: the Ableton checks M1-M23 in docs/validation/ABLETON.md (M22 is now also what #200 waits on; M23 is MPE); hardware calibration #19 and #70-#72; #196 item 3 (real-release run); human audition of the 100 UNVERIFIED factory presets.
+- Evidence tags: still no MEASURED data.
+- Not verified: listening, auval, Ableton Live loading, M1 CPU, a real GitHub release, and any hardware comparison (no hardware data).
+- Next: #211, #170, #181, #192-#194, #219, #226, the follow-ups in #205 and #202, and #200 once the owner has run ABLETON M22.

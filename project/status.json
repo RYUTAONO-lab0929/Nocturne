@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-14",
   "level": "pre-A",
-  "iteration": 51,
+  "iteration": 52,
   "toolchain": {
     "os": "macOS 26.6 arm64",
     "clang": "Apple clang 21.0.0",
@@ -16,16 +16,16 @@
     "standalone": "ok (local + CI build)"
   },
   "tests": {
-    "dsp_unit": "547/547 pass (PR #221 CI run 49179789454 on 7cf58d1, same tree as main a16e197; ctest --parallel since #210); stress label 10/10",
-    "asan_ubsan": "CI ASan/UBSan 547/547 on PR #221 (7cf58d1; ctest reports the perf CPU guard as skipped under ASan); DSP job ~16.8 min on main 38f4a79, 45-min timeout since #210; merges gated on gh pr view --json statusCheckRollup (all COMPLETED/SUCCESS)",
-    "plugin_integration": "167 cases on main a16e197 (PR #221 CI run 49179789454 on 7cf58d1: all passed, 167 test cases; 167 TEST_CASEs in tests/integration)",
+    "dsp_unit": "549/549 pass (PR #224 CI run 49188410802 on 71f04bd, same tree as main 12cbddc; ctest --parallel since #210); stress label 10/10",
+    "asan_ubsan": "CI ASan/UBSan 549/549 on PR #224 (71f04bd; ctest reports the perf CPU guard as skipped under ASan); DSP job ~16.8 min on main 38f4a79, 45-min timeout since #210; merges gated on gh pr view --json statusCheckRollup (all COMPLETED/SUCCESS)",
+    "plugin_integration": "170 cases on main 12cbddc (PR #224 CI run 49188410802 on 71f04bd: all passed, 170 test cases; 170 TEST_CASEs in tests/integration)",
     "pluginval_vst3_strict10": "SUCCESS (local + CI); local 44.1–192 kHz run SUCCESS",
     "install_scripts": "62 checks (fake) / 63 checks (real build) pass, CI",
-    "python_analysis": "CI pytest job (hash-pinned), 168 passed (PR #221 run 49179789454), incl. test_user_manual, test_reference_decisions and test_parameter_matrix",
+    "python_analysis": "CI pytest job (hash-pinned), 168 passed (PR #224 run 49188410802), incl. test_user_manual, test_reference_decisions and test_parameter_matrix",
     "update_script": "tests/scripts/test_update.sh 162 checks (PR #204)"
   },
   "in_progress": [
-    "#200 + #222: sustain after All Notes Off and MPE follow-ups (no PR yet)",
+    "#200: sustain after All Notes Off merged in #224; waits on the owner's ABLETON M22",
     "NOC-PERF-001 (engine + full-chain benchmark on M2; M1 not measured)",
     "NOC-DSP-MIX-001 (#19): per-voice mixer spread held until there is data",
     "NOC-DSP-ENV-002 (#25): response-procedure mechanism blocked on hardware U-ENV-3"
@@ -37,10 +37,10 @@
     "#181 pluginval with GUI",
     "follow-ups #192-#194, #202, #205",
     "#219 factory preset review nits",
-    "#222 MPE review nits"
+    "#226 arp re-trigger after an MPE zone change"
   ],
   "ableton_verified": false,
-  "ci": "GitHub Actions macos-15-arm64. Main: 38f4a79 had the flaky GUI test failure (#214, fixed by #215); 37247ac and 78744b9 had DSP jobs cancelled for lack of a macOS arm64 runner (capacity), not test failures (on 78744b9 the plug-in and pytest jobs passed); dff77a4, ed3c948, 125a1f0, 23fe921, 62ec213, 6714cbe and a13a257 all 3 jobs SUCCESS; a16e197 run in progress when written, not yet confirmed green",
+  "ci": "GitHub Actions macos-15-arm64. Main: 38f4a79 had the flaky GUI test failure (#214, fixed by #215); 37247ac and 78744b9 had DSP jobs cancelled for lack of a macOS arm64 runner (capacity), not test failures (on 78744b9 the plug-in and pytest jobs passed); dff77a4, ed3c948, 125a1f0, 23fe921, 62ec213, 6714cbe, a13a257, a16e197 and 4df9e56 all 3 jobs SUCCESS; 12cbddc run in progress when written, not yet confirmed green",
   "done_since_start": [
     "NOC-INFRA-001",
     "NOC-INFRA-002",
@@ -129,6 +129,7 @@
     "Iteration 48 batch (Claude-only, parallel subagents): #207 (#51 cached walnut/piano-black panel renderer), #209 (#54 panel layout per concept, all 103 parameters bound), #210 (ci: parallel ctest, DSP job timeout 30 -> 45 min), #208 (#196 rollback source via backups/.latest + review nits; item 3 owner-only), #215 (#214 flaky GUI LED test: 2 s pumpUntil, test-only), #212 (#56 MIDI learn, undo/redo, resizing/Retina; independent reviewer, 2 rounds + final nit)",
     "Iteration 49 batch (Claude-only, parallel subagents): #213 (iteration 48 status record), #216 (#55 preset browser: JUCE-free PresetLibrary, BANK/PROGRAM 7-segment footer, in-panel browser overlay, exact float text with exponent fallback and -0, session-key guards, symlinks/hidden entries skipped, unique temp writes; mutants 30/31 author, 9/9 reviewer re-check; independent reviewer, 2 rounds)",
     "Iteration 50 batch (Claude-only, parallel subagents): #217 (iteration 49 status record), #218 (#60 100 original factory presets in 8 banks: Ambient and Drone 25, Pads and Strings 20, Cinematic 15, Bass 10, Lead 10, Brass 5, Keys and Organ 5, Experimental 10; soak::Chain render with no NaN, pre-stage peak <= -1 dBFS, >= 0.3 s per note window, tail-growth check, negative controls via Tap and renderPhrase; generator --check/--self-test as ctests; bundled into VST3/AU/Standalone with LINK_DEPENDS re-signing; all UNVERIFIED, not human-auditioned; independent reviewer, 2 rounds; nits in #219)",
-    "Iteration 51 batch (Claude-only, parallel subagents): #220 (iteration 50 status record), #221 (#58 MPE: plug-in state setting, not a parameter, in the background right-click menu, Shift+F10 opens it; hardware lower zone master 1 / members 2-7 DOCUMENTED ADD p.2, plug-in default 2-16 INFERRED; RPN 6 handled with MPE on or off; per-note bend, CC 74 (cutoff or pulse widths) and pressure UNVERIFIED; All Sound Off clears per-channel expression, All Notes Off clears pressure, bend and CC 74 stay per channel; MPE-off engine byte-identical to main, checked by reviewer; host steps UNVERIFIED, ABLETON M23; independent reviewer, 2 rounds; nits in #222)"
+    "Iteration 51 batch (Claude-only, parallel subagents): #220 (iteration 50 status record), #221 (#58 MPE: plug-in state setting, not a parameter, in the background right-click menu, Shift+F10 opens it; hardware lower zone master 1 / members 2-7 DOCUMENTED ADD p.2, plug-in default 2-16 INFERRED; RPN 6 handled with MPE on or off; per-note bend, CC 74 (cutoff or pulse widths) and pressure UNVERIFIED; All Sound Off clears per-channel expression, All Notes Off clears pressure, bend and CC 74 stay per channel; MPE-off engine byte-identical to main, checked by reviewer; host steps UNVERIFIED, ABLETON M23; independent reviewer, 2 rounds; nits in #222)",
+    "Iteration 52 batch (Claude-only, parallel subagents): #223 (iteration 51 status record), #224 (for #222, Refs #200: CC 123 keeps the pedal down but ends pedal-held notes (Nocturne choice, departs from MIDI 1.0, no drone on host stop); CC 120 lifts the pedal through the arpeggiator, Hold still holds; CC 121 and prepare lift the pedal, project load into the running plug-in does not; all INFERRED, hardware UNVERIFIED, OM p.74 only lists CC 64/121/123 as received; state load resets the MPE zone to 2-16 on the next audio block (atomic flag) and clears the RPN selection, ending notes if MPE is on and the zone changed; Shift+F10 ignored while the preset browser is open; keyboard-opened menu anchored at the focused control or panel centre, ABLETON M23 updated, focus path manual only; mutants 14/14 in the author's final run (author's 10 plus the reviewer's 4 round-1 survivors), reviewer re-check of the 4 confirmed killed; independent reviewer, 2 rounds; known follow-up: arpeggiator re-triggers latched keys after a zone change; #200 stays open for owner ABLETON M22)"
   ]
 }
