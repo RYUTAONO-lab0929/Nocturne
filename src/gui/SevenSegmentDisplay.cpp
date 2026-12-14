@@ -157,20 +157,25 @@ SevenSegmentDisplay::SevenSegmentDisplay (int digits) : numDigits (juce::jmax (1
     clear();
 }
 
-void SevenSegmentDisplay::apply (const sevenseg::Layout& layout)
+void SevenSegmentDisplay::apply (const sevenseg::Layout& layout, const juce::String& newText)
 {
-    const bool changed = layout.cells != cells || layout.status != status;
+    // valueChanged only for a real change (#232): the preset strip and the
+    // parameter read-out re-set their displays on every editor refresh (15 Hz),
+    // almost always to what they already show.
+    const bool shownChanged = layout.cells != cells || layout.status != status;
+    const bool textChanged = newText != text;
+    text = newText;
     cells = layout.cells;
     status = layout.status;
-    if (changed)
+    if (shownChanged)
         repaint();
-    a11y::notify (*this, juce::AccessibilityEvent::valueChanged);
+    if (shownChanged || textChanged)
+        a11y::notify (*this, juce::AccessibilityEvent::valueChanged);
 }
 
 bool SevenSegmentDisplay::setText (const juce::String& t)
 {
-    text = t;
-    apply (sevenseg::layoutText (t, numDigits));
+    apply (sevenseg::layoutText (t, numDigits), t);
     return status == sevenseg::Status::ok;
 }
 
@@ -179,8 +184,8 @@ bool SevenSegmentDisplay::setValue (double value, int maxDecimals)
     const auto s = sevenseg::formatNumber (value, numDigits, maxDecimals);
     if (s.isEmpty())
     {
-        text = juce::String (value);
-        apply ({ std::vector<sevenseg::Cell> ((size_t) numDigits, { sevenseg::segG, false }), sevenseg::Status::tooLong });
+        apply ({ std::vector<sevenseg::Cell> ((size_t) numDigits, { sevenseg::segG, false }), sevenseg::Status::tooLong },
+               juce::String (value));
         return false;
     }
     return setText (s);
@@ -188,12 +193,13 @@ bool SevenSegmentDisplay::setValue (double value, int maxDecimals)
 
 void SevenSegmentDisplay::clear()
 {
-    text.clear();
-    apply ({ std::vector<sevenseg::Cell> ((size_t) numDigits), sevenseg::Status::ok });
+    apply ({ std::vector<sevenseg::Cell> ((size_t) numDigits), sevenseg::Status::ok }, {});
 }
 
 void SevenSegmentDisplay::setAccessibleText (const juce::String& t)
 {
+    if (t == accessibleText)
+        return; // the same text: nothing to tell (#232)
     accessibleText = t;
     a11y::notify (*this, juce::AccessibilityEvent::valueChanged);
 }

@@ -91,7 +91,10 @@ public:
     sevenseg::Status getStatus() const noexcept { return status; }
     const std::vector<sevenseg::Cell>& getCells() const noexcept { return cells; }
 
-    /** What assistive technology reads; empty = the text itself. */
+    /** What assistive technology reads; empty = the text itself.
+        AccessibilityEvent::valueChanged goes out when this text changes, or
+        when setText / setValue / clear change the text or what is shown;
+        never for a write of the same value (#232). */
     void setAccessibleText (const juce::String&);
     juce::String getAccessibleText() const;
 
@@ -106,7 +109,7 @@ public:
 
 private:
     class ValueInterface;
-    void apply (const sevenseg::Layout&);
+    void apply (const sevenseg::Layout&, const juce::String& newText);
 
     const int numDigits;
     juce::String text, accessibleText;
