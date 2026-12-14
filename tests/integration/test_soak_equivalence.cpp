@@ -756,3 +756,137 @@ TEST_CASE ("Soak rig equivalence holds over a seed sweep (#250)", "[.][soak-swee
         }
     CHECK (runs == 72);
 }
+
+TEST_CASE ("Soak rig follows the processor through CC 7, CC 74 and NRPN 167 (#193)", "[plugin][soak]")
+{
+    // The performance controllers and the received BPM reach the engine and
+    // the clock outside the parameter path, so the rig mirrors them by hand.
+    // A random stream of notes, CC 7 / 74 (any channel) and BPM NRPNs, with a
+    // play head that comes and goes and often reports no tempo (the received
+    // BPM is the tempo then), the arpeggiator on so the tempo is heard. Kept
+    // apart from the main soak stream above, so its seeds and floors stay as
+    // measured.
+    JuceSession session;
+    const std::uint64_t seed = GENERATE (31u, 32u, 33u);
+    const int channels = seed == 33u ? 1 : 2;
+    INFO ("seed " << seed);
+    NocturneProcessor p;
+    soak::Chain c;
+    for (const auto& [id, v] : { std::pair { pid::osc1Level, 110.0f }, std::pair { pid::lpfCutoff, 40.0f },
+                                 std::pair { pid::aenvS, 127.0f }, std::pair { pid::aenvAmount, 127.0f },
+                                 std::pair { pid::masterVolume, 0.8f }, std::pair { pid::arpOn, 1.0f },
+                                 std::pair { pid::clockValue, 7.0f } })
+        setBoth (p, c, *state::indexOf (id), v);
+    constexpr double rate = 48000.0;
+    constexpr int maxBlock = 256;
+    p.setPlayConfigDetails (0, channels, rate, maxBlock);
+    p.prepareToPlay (rate, maxBlock);
+    c.prepare (rate, maxBlock, channels == 1);
+    soak::Rng rng (seed);
+    TestHead head;
+    bool attached = true;
+    p.setPlayHead (&head);
+    NoTap tap;
+    juce::AudioBuffer<float> buf (channels, maxBlock);
+    int volumes = 0, brights = 0, bpms = 0, receivedTempoBlocks = 0;
+    double energy = 0.0, lastBpm = 0.0;
+    using E = soak::Event;
+    for (int b = 0; b < 600; ++b)
+    {
+        if (rng.chance (0.08))
+        {
+            head.randomise (rng);
+            head.t.hasTempo = rng.chance (0.4); // often none: the received BPM rules
+        }
+        if (rng.chance (0.04))
+        {
+            attached = ! attached;
+            p.setPlayHead (attached ? &head : nullptr);
+        }
+        const auto transport = head.seen (attached);
+        const int n = rng.chance (0.5) ? maxBlock : rng.intIn (1, maxBlock);
+        juce::MidiBuffer midi;
+        std::vector<E> ev;
+        std::vector<int> pos;
+        for (int k = rng.intIn (0, 4); k > 0; --k)
+            pos.push_back (rng.intIn (0, n - 1));
+        std::sort (pos.begin(), pos.end());
+        for (int at : pos)
+        {
+            const int ch = rng.chance (0.5) ? 1 : rng.intIn (2, 16);
+            auto cc = [&] (int number, int value) {
+                midi.addEvent (juce::MidiMessage::controllerEvent (ch, number, value), at);
+                ev.push_back ({ at, E::controller, number, (float) value, ch });
+            };
+            const int note = rng.intIn (40, 80), v7 = rng.intIn (0, 127);
+            switch (rng.intIn (0, 5))
+            {
+                case 0:
+                {
+                    const auto m = juce::MidiMessage::noteOn (1, note, (juce::uint8) std::max (1, v7));
+                    midi.addEvent (m, at);
+                    ev.push_back ({ at, E::noteOn, note, m.getFloatVelocity() });
+                    break;
+                }
+                case 1:
+                    midi.addEvent (juce::MidiMessage::noteOff (1, note), at);
+                    ev.push_back ({ at, E::noteOff, note, 0.0f });
+                    break;
+                case 2:
+                    cc (7, rng.chance (0.8) ? rng.intIn (60, 127) : v7); // mostly audible
+                    ++volumes;
+                    break;
+                case 3:
+                    cc (74, v7);
+                    ++brights;
+                    break;
+                default:
+                {
+                    // BPM, in and beyond the printed 30-250
+                    const int v = rng.chance (0.1) ? rng.intIn (0, 16383) : rng.intIn (20, 260);
+                    cc (99, midi::kBpmNrpn >> 7);
+                    cc (98, midi::kBpmNrpn & 127);
+                    cc (6, v >> 7);
+                    cc (38, v & 127);
+                    ++bpms;
+                    break;
+                }
+            }
+        }
+        buf.setSize (channels, n, false, false, true);
+        buf.clear();
+        p.processBlock (buf, midi);
+        {
+            const bench::ScopedFlushToZero ftz;
+            c.process (n, ev.data(), (int) ev.size(), transport, tap);
+        }
+        head.advance (n, rate);
+        // The block began with the BPM received before it: the tempo when the host reports none.
+        if (! transport.hasTempo && lastBpm > 0.0)
+        {
+            ++receivedTempoBlocks;
+            REQUIRE (p.getClock().getBpm() == lastBpm);
+        }
+        for (std::size_t i = 3; i < ev.size(); ++i) // the newest BPM this block (99, 98, 6, 38)
+            if (ev[i].note == 38 && ev[i - 3].note == 99)
+                lastBpm = midi::receivedBpm ((int) ev[i - 1].value * 128 + (int) ev[i].value);
+        INFO ("block " << b);
+        for (int ch = 0; ch < channels; ++ch)
+        {
+            const float* want = buf.getReadPointer (ch);
+            const float* got = ch == 0 ? c.outLeft() : c.outRight();
+            REQUIRE (std::memcmp (want, got, sizeof (float) * (size_t) n) == 0);
+            for (int i = 0; i < n; ++i)
+                energy += (double) want[i] * want[i];
+        }
+        REQUIRE (c.getEngine().getMidiVolume() == p.getEngine().getMidiVolume());
+        REQUIRE (c.getEngine().getBrightness() == p.getEngine().getBrightness());
+    }
+    p.setPlayHead (nullptr);
+    INFO ("CC 7 " << volumes << ", CC 74 " << brights << ", BPM " << bpms << ", blocks at a received tempo " << receivedTempoBlocks);
+    CHECK (energy > 1.0);
+    CHECK (volumes >= 50);
+    CHECK (brights >= 50);
+    CHECK (bpms >= 100);
+    CHECK (receivedTempoBlocks >= 50);
+}

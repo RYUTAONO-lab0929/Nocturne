@@ -57,11 +57,13 @@ struct NrpnMapping
 using E = Evidence;
 
 // CC numbers with no row here are not parameters in Nocturne (yet): 0/32 bank
-// select and program change (no program banks), 3 BPM (the host clock rules,
-// docs/specs/CLOCK.md), 4 foot controller, 7/39 MIDI volume and 74 brightness
-// (performance controllers, not parameters; follow-up), 61 (no documented
-// assignment), 122 local control and 124-127 mode messages (no meaning in a
-// plug-in). 1, 64, 120, 121 and 123 are handled by the processor itself;
+// select and program change (no program banks), 3 BPM (not received: a 7-bit
+// value cannot hold 30-250 and the manual gives no scaling; NRPN 167 carries
+// the tempo, kBpmNrpn below), 4 foot controller, 39 volume LSB (ignored: CC 7
+// alone sets the volume, INFERRED), 61 (no documented assignment), 122 local
+// control and 124-127 mode messages (no meaning in a plug-in). 1, 64, 120, 121
+// and 123 are handled by the processor itself, and so are the performance
+// controllers 7 (volume) and 74 (brightness), kVolumeCc / kBrightnessCc below;
 // 6, 38, 96-101 drive the NRPN parser.
 inline constexpr CcMapping kCcMap[] = {
     { 5, pid::glideMode, E::inferred },     // 0-3 in 4 bins; mode order INFERRED (OM p.49-50)
@@ -104,7 +106,8 @@ inline constexpr CcMapping kCcMap[] = {
 };
 
 // NRPNs with no row are not parameters: 62 program volume (no parameter
-// yet), 167 BPM (the host tempo rules, docs/specs/CLOCK.md), 170-171 Seq Mode
+// yet), 167 BPM (no parameter: ParamReceiver hands it to the processor's
+// clock, kBpmNrpn below, #193), 170-171 Seq Mode
 // and Seq Play Mode (meanings unknown, U-SEQ-5), 236-255 name characters,
 // 1024-1040 and 1044 globals that select hardware ports, pot behaviour, jacks
 // or tuning Nocturne does not have, 1088 sequencer play/stop: all ignored on
@@ -221,6 +224,31 @@ constexpr bool isSequenceDataNrpn (int number) noexcept
     return number == kSeqLengthNrpn || (number >= kSeqStepFirstNrpn && number <= kSeqStepLastNrpn);
 }
 
+/** BPM over NRPN (OM p.80; MIDI_IMPLEMENTATION §6, #193): number 167 and the
+    printed range 30-250 are DOCUMENTED. Nocturne has no BPM parameter (the
+    host tempo rules, docs/specs/CLOCK.md), so the value is no parameter
+    change: ParamReceiver hands it to the caller like sequence data, and the
+    processor uses it as the clock's tempo while the host reports none
+    (INFERRED; see receivedBpm). The 14-bit value is the tempo itself, clamped
+    to 30-250 like any NRPN value (INFERRED). */
+inline constexpr int kBpmNrpn = 167;
+inline constexpr int kMinBpm = 30, kMaxBpm = 250;
+
+constexpr double receivedBpm (int value) noexcept
+{
+    return static_cast<double> (value < kMinBpm ? kMinBpm : value > kMaxBpm ? kMaxBpm : value);
+}
+
+/** NRPNs that carry data, not a parameter value: sequence data and BPM. */
+constexpr bool isDataNrpn (int number) noexcept { return isSequenceDataNrpn (number) || number == kBpmNrpn; }
+
+/** Performance controllers (OM p.74, MIDI_IMPLEMENTATION §3, #193): received,
+    and not parameters. CC 7 volume is combined with Master Volume; CC 74
+    brightness is added to the low-pass cutoff (both DOCUMENTED). How much is
+    INFERRED: dsp::SynthEngine::setMidiVolume / setBrightness. */
+inline constexpr int kVolumeCc = 7;
+inline constexpr int kBrightnessCc = 74;
+
 /** Where a step-data NRPN (256-1023) writes: step 0-63, note slot 0-5, note or velocity. */
 struct SeqStepField
 {
@@ -251,6 +279,18 @@ void applySequenceNrpn (Seq& seq, int number, int value) noexcept
     }
 }
 
+/** Hands a received data NRPN (isDataNrpn) on: BPM (167) to `bpm` (the
+    processor's received tempo, receivedBpm), sequence data to `seq` as
+    applySequenceNrpn. The processor and the soak rig both call this. */
+template <typename Seq>
+void applyDataNrpn (Seq& seq, double& bpm, int number, int value) noexcept
+{
+    if (number == kBpmNrpn)
+        bpm = receivedBpm (value);
+    else
+        applySequenceNrpn (seq, number, value);
+}
+
 /** Index of a parameter ID in state::kParams, or -1. */
 constexpr int paramIndex (const char* id) noexcept
 {
@@ -279,8 +319,9 @@ constexpr bool ccMapIsValid() noexcept
     for (std::size_t a = 0; a < std::size (kCcMap); ++a)
     {
         const auto& m = kCcMap[a];
-        if (! targetOk (m.paramId) || m.cc < 0 || m.cc > 127 || reservedCc (m.cc))
-            return false;
+        if (! targetOk (m.paramId) || m.cc < 0 || m.cc > 127 || reservedCc (m.cc) || m.cc == kVolumeCc
+            || m.cc == kBrightnessCc)
+            return false; // the performance controllers are no parameter rows
         for (std::size_t b = a + 1; b < std::size (kCcMap); ++b)
             if (kCcMap[b].cc == m.cc)
                 return false; // duplicate CC
@@ -298,8 +339,8 @@ constexpr bool nrpnMapIsValid() noexcept
         for (int ignored : kIgnoredNrpns)
             if (m.number == ignored)
                 return false;
-        if (isSequenceDataNrpn (m.number))
-            return false; // sequence data, never a parameter row
+        if (isDataNrpn (m.number))
+            return false; // sequence data or BPM, never a parameter row
         for (std::size_t b = a + 1; b < std::size (kNrpnMap); ++b)
             if (kNrpnMap[b].number == m.number)
                 return false; // duplicate NRPN
@@ -307,6 +348,6 @@ constexpr bool nrpnMapIsValid() noexcept
     return true;
 }
 } // namespace detail
-static_assert (detail::ccMapIsValid(), "CC rows: known automatable parameter, unreserved CC, no duplicates");
-static_assert (detail::nrpnMapIsValid(), "NRPN rows: known automatable parameter, not ignored, null or sequence data, no duplicates");
+static_assert (detail::ccMapIsValid(), "CC rows: known automatable parameter, unreserved CC, not 7 / 74, no duplicates");
+static_assert (detail::nrpnMapIsValid(), "NRPN rows: known automatable parameter, not ignored, null, sequence data or BPM, no duplicates");
 } // namespace nocturne::midi

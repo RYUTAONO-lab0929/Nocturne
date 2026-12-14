@@ -60,7 +60,7 @@ public:
         maxBlock = maxBlockSize;
         for (int v = 0; v < kNumVoices; ++v)
             voices[(size_t) v].prepare (sr, 0x1234u + 7919u * (uint32_t) v);
-        volume.reset (sr, 0.02, params.masterVolume);
+        volume.reset (sr, 0.02, outputVolume());
         lfo.prepare (sr, 0xC0FFEEu);
         // Until a host position arrives, the synced LFO runs on its own 120 BPM clock.
         transportPpq = 0.0;
@@ -107,7 +107,7 @@ public:
         unisonChord = layout;
         for (auto& voice : voices) // idle voices adopt it now; a note started next uses it
             voice.setQuality (p.oscQuality);
-        volume.setTarget (p.masterVolume);
+        volume.setTarget (outputVolume());
         // Aftertouch curve (ADD p.5): a curve change re-shapes a held pressure
         // at once (then glides like any pressure change).
         pressureTarget = responseCurve (pressureRaw, p.aftertouch.curve);
@@ -117,14 +117,44 @@ public:
         {
             // Volume too (#173): otherwise a fresh engine glides from the default
             // while a re-prepared one starts at the previous session's volume.
-            volume.snap (p.masterVolume);
+            volume.snap (outputVolume());
             lfoDepth.snap (lfoDepthTarget());
             atEffect.snap (atEffectTarget());
             panWidth.snap (panTarget());
         }
         depthPrimed = true;
+        updateVoiceParams();
     }
     const SynthParams& getParams() const noexcept { return params; }
+
+    /** Performance controllers (OM p.74, #193): received MIDI, not parameters,
+        kept like the mod wheel (prepare, CC 121 and All Sound Off leave them;
+        RP-015 leaves volume and the sound controllers, INFERRED).
+
+        CC 7 volume, 0..1 (value / 127, linear like Master Volume; INFERRED),
+        default 1 (none received: unity). DOCUMENTED that it is combined with
+        Master Volume; Nocturne multiplies them (outputVolume). */
+    void setMidiVolume (float v) noexcept
+    {
+        midiVolume = std::isfinite (v) ? clamp (v, 0.0f, 1.0f) : 1.0f;
+        volume.setTarget (outputVolume());
+    }
+    float getMidiVolume() const noexcept { return midiVolume; }
+    /** Master Volume x CC 7 volume: the gain at the outputs (here, or the
+        plug-in's dsp::MasterVolume). Equals Master Volume until a CC 7 arrives. */
+    float outputVolume() const noexcept { return params.masterVolume * midiVolume; }
+
+    /** CC 74 brightness, 0-127, added to the low-pass cutoff (DOCUMENTED,
+        OM p.74) in panel units: one unit is a semitone, as the MPE Y axis
+        (kYCutoffOctavesPerUnit; INFERRED), 0 (the default) adds nothing. It
+        applies to every voice and glides like the cutoff knob; the sum is
+        limited as any modulated cutoff, not to the knob's range (INFERRED). */
+    void setBrightness (float cc74) noexcept
+    {
+        brightness = std::isfinite (cc74) ? clamp (cc74, 0.0f, 127.0f) : 0.0f;
+        updateVoiceParams();
+    }
+    float getBrightness() const noexcept { return brightness; }
 
     /** MPE on/off and its global settings (ADD p.2-4). Switching MPE on or
         off releases the notes and clears the per-channel controllers: notes
@@ -504,7 +534,7 @@ public:
                 panWidth.next();
             }
             for (auto& v : voices)
-                v.render (params, left, n);
+                v.render (voiceParams(), left, n);
         }
         else
         {
@@ -532,7 +562,7 @@ public:
                 if (! panLive)
                 {
                     for (auto& v : voices)
-                        v.render (params, left + start, len, block);
+                        v.render (voiceParams(), left + start, len, block);
                     continue;
                 }
                 // Each voice into its own chunk, then placed on its side (set at
@@ -545,11 +575,11 @@ public:
                     auto& voice = voices[(size_t) v];
                     if (! voice.isActive())
                     {
-                        voice.render (params, voiceOut.data(), len, block); // keeps an idle voice's state as in mono
+                        voice.render (voiceParams(), voiceOut.data(), len, block); // keeps an idle voice's state as in mono
                         continue;
                     }
                     std::fill (voiceOut.begin(), voiceOut.begin() + len, 0.0f);
-                    voice.render (params, voiceOut.data(), len, block);
+                    voice.render (voiceParams(), voiceOut.data(), len, block);
                     const bool toRight = panSide[(size_t) v];
                     float* nearCh = (toRight ? right : left) + start;
                     float* farCh = (toRight ? left : right) + start;
@@ -716,6 +746,18 @@ private:
     double transportPpq = 0.0, transportRate = 0.0;
     float lastLfo = 0.0f;
     float modWheel = 0.0f;
+    float midiVolume = 1.0f; // CC 7, 0..1
+    float brightness = 0.0f; // CC 74, 0-127
+    SynthParams brightParams; // params with the brightness in the cutoff (brightness > 0 only)
+    /** What the voices play: params, or with CC 74 brightness added to the cutoff. */
+    const SynthParams& voiceParams() const noexcept { return brightness > 0.0f ? brightParams : params; }
+    void updateVoiceParams() noexcept
+    {
+        if (! (brightness > 0.0f))
+            return;
+        brightParams = params;
+        brightParams.lpfCutoffHz = params.lpfCutoffHz * std::exp2 (brightness * kYCutoffOctavesPerUnit);
+    }
     bool depthPrimed = false;
     /** Aftertouch effect on the voices: amount x pressure, 0 with no voice destination. */
     float atEffectTarget() const noexcept

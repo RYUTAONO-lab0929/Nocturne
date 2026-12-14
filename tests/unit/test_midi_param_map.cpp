@@ -320,15 +320,16 @@ TEST_CASE ("MIDI map: unmapped NRPNs change nothing", "[midi][nrpn]")
         }
     CHECK (r.nrpn (16383, 1) == -1.0f);
     CHECK (r.changes.empty());
-    // Of them, only 169 and 256-1023 reach the sequencer (#205).
+    // Of them, only 167 (BPM, #193), 169 and 256-1023 (#205) reach the data callback.
     std::set<int> seq;
     for (auto [n, v] : r.sequenceData)
     {
         CHECK (v == 1);
         seq.insert (n);
     }
-    CHECK (seq.size() == 1 + 768);
-    CHECK (seq.count (169) == 1);
+    CHECK (seq.size() == 2 + 768);
+    CHECK (*seq.begin() == 167);
+    CHECK (*seq.upper_bound (167) == 169);
     CHECK (*seq.upper_bound (169) == 256);
     CHECK (*seq.rbegin() == 1023);
 }
@@ -419,6 +420,80 @@ TEST_CASE ("Sequence NRPN numbers decode as the printed table (#205)", "[midi][n
     CHECK (isSequenceDataNrpn (256));
     CHECK (isSequenceDataNrpn (1023));
     CHECK_FALSE (isSequenceDataNrpn (1024));
+}
+
+TEST_CASE ("NRPN parser: BPM (167) goes to the data callback, whole 14-bit value, no stepping (#193)", "[midi][nrpn][bpm]")
+{
+    Rig r;
+    for (int n : { 166, 168 })
+        r.nrpn (n, 1);
+    CHECK (r.sequenceData.empty()); // 166 is unmapped, 168 is Seq On/Off (a parameter)
+    r.sequenceData.clear();
+    CHECK (r.nrpn (167, 120) == -1.0f); // no parameter changes
+    r.nrpn (167, 16383);                // unclamped here: receivedBpm clamps
+    REQUIRE (r.sequenceData.size() == 2);
+    CHECK (r.sequenceData[0] == std::pair { 167, 120 });
+    CHECK (r.sequenceData[1] == std::pair { 167, 16383 });
+    // CC 96 / 97 do not step it; a lone CC 6 applies nothing.
+    r.sequenceData.clear();
+    const auto changes = r.changes.size();
+    r.cc (96, 0);
+    r.cc (97, 0);
+    r.cc (6, 1);
+    CHECK (r.sequenceData.empty());
+    CHECK (r.changes.size() == changes);
+    r.cc (38, 2); // completes 1 * 128 + 2
+    REQUIRE (r.sequenceData.size() == 1);
+    CHECK (r.sequenceData[0] == std::pair { 167, 130 });
+    // CC-only receive drops it, like any NRPN.
+    r.sequenceData.clear();
+    r.rx.setMode (ParamReceiver::Mode::cc);
+    r.nrpn (167, 100);
+    CHECK (r.sequenceData.empty());
+}
+
+TEST_CASE ("BPM NRPN: the printed range 30-250 clamps; dispatch to the tempo, not the sequencer (#193)", "[midi][nrpn][bpm]")
+{
+    CHECK (midi::kBpmNrpn == 167); // OM p.80 (DOCUMENTED)
+    CHECK (midi::receivedBpm (0) == 30.0);
+    CHECK (midi::receivedBpm (29) == 30.0);
+    CHECK (midi::receivedBpm (30) == 30.0);
+    CHECK (midi::receivedBpm (31) == 31.0);
+    CHECK (midi::receivedBpm (249) == 249.0);
+    CHECK (midi::receivedBpm (250) == 250.0);
+    CHECK (midi::receivedBpm (251) == 250.0);
+    CHECK (midi::receivedBpm (16383) == 250.0);
+    CHECK (midi::isDataNrpn (167));
+    CHECK (midi::isDataNrpn (169));
+    CHECK (midi::isDataNrpn (256));
+    CHECK_FALSE (midi::isDataNrpn (166));
+    CHECK_FALSE (midi::isDataNrpn (168));
+    CHECK_FALSE (midi::isSequenceDataNrpn (167));
+    struct FakeSeq
+    {
+        int calls = 0;
+        void receiveLength (int) { ++calls; }
+        void receiveStepData (int, int, bool, int) { ++calls; }
+    } seq;
+    double bpm = 0.0;
+    midi::applyDataNrpn (seq, bpm, 167, 97);
+    CHECK (bpm == 97.0);
+    CHECK (seq.calls == 0);
+    midi::applyDataNrpn (seq, bpm, 167, 5);
+    CHECK (bpm == 30.0);
+    midi::applyDataNrpn (seq, bpm, 169, 3);
+    midi::applyDataNrpn (seq, bpm, 168, 3); // neither: nothing
+    CHECK (seq.calls == 1);
+    CHECK (bpm == 30.0);
+}
+
+TEST_CASE ("CC 7 and CC 74 are no parameter rows (performance controllers, #193)", "[midi][cc]")
+{
+    ParamReceiver rx;
+    CHECK (rx.ccParam (midi::kVolumeCc) == -1);
+    CHECK (rx.ccParam (midi::kBrightnessCc) == -1);
+    CHECK (midi::kVolumeCc == 7);
+    CHECK (midi::kBrightnessCc == 74);
 }
 
 TEST_CASE ("NRPN parser: 14-bit assembly, MSB first", "[midi][nrpn]")

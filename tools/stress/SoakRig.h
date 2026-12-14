@@ -178,7 +178,8 @@ private:
 struct Event
 {
     // controller: a CC the processor passes to the CC / NRPN receiver (not 1,
-    // 64, 120, 121, 123); note = controller number, value = 7-bit data.
+    // 64, 120, 121, 123), or CC 7 / 74, which it gives the engine (#193);
+    // note = controller number, value = 7-bit data.
     enum Kind { noteOn, noteOff, sustainOn, sustainOff, allSoundOff, resetControllers, allNotesOff, pitchWheel, modWheel, pressure, controller };
     int pos = 0; // sample offset in the block
     Kind kind = noteOn;
@@ -329,7 +330,7 @@ public:
         engine.setApplyMasterVolume (false);
         syncHost();
         engine.setParams (read());
-        masterVolume.prepare (sampleRate, engine.getParams().masterVolume);
+        masterVolume.prepare (sampleRate, engine.outputVolume());
         clock.prepare (sampleRate);
         seq.reset();
         arp.reset();
@@ -344,7 +345,14 @@ public:
     {
         float* l = left.data();
         float* r = mono ? l : right.data();
-        clock.beginBlock (transport, n);
+        // A received BPM (NRPN 167) is the tempo while the host reports none (#193).
+        auto t = transport;
+        if (! t.hasTempo && receivedBpm > 0.0)
+        {
+            t.hasTempo = true;
+            t.bpm = receivedBpm;
+        }
+        clock.beginBlock (t, n);
         syncHost(); // host changes since the last block reach the live values
         pitchBendSemis = pitchWheel * pitchBendRange();
         engine.setParams (read());
@@ -423,7 +431,7 @@ public:
         }
         tap.stage (stEffects, l, r, n);
 
-        masterVolume.setTarget (engine.getParams().masterVolume);
+        masterVolume.setTarget (engine.outputVolume()); // Master Volume x CC 7 (#193)
         masterVolume.process (l, r, n);
         tap.stage (stMaster, l, r, n);
 
@@ -525,9 +533,19 @@ private:
             {
                 midi::ParamChange change;
                 auto current = [this] (int i) { return live.value ((std::size_t) i); };
-                // Sequence data (169, 256-1023) to the sequencer, as handleMidi (#205).
-                auto sequenceData = [this] (int number, int value) noexcept { midi::applySequenceNrpn (seq, number, value); };
-                if (receiver.controller (e.channel, e.note, (int) e.value, current, change, sequenceData))
+                // CC 7 volume and CC 74 brightness to the engine, as handleMidi (#193).
+                if (e.note == midi::kVolumeCc || e.note == midi::kBrightnessCc)
+                {
+                    if (e.note == midi::kVolumeCc)
+                        engine.setMidiVolume (e.value / 127.0f);
+                    else
+                        engine.setBrightness (e.value);
+                    break;
+                }
+                // Sequence data (169, 256-1023) to the sequencer and BPM (167)
+                // to the received tempo, as handleMidi (#205, #193).
+                auto dataNrpn = [this] (int number, int value) noexcept { midi::applyDataNrpn (seq, receivedBpm, number, value); };
+                if (receiver.controller (e.channel, e.note, (int) e.value, current, change, dataNrpn))
                 {
                     live.set ((std::size_t) change.index, change.value);
                     mailbox.post ((std::size_t) change.index, change.value);
@@ -544,6 +562,7 @@ private:
     int maxBlockSize = 128;
     bool mono = false;
     float pitchWheel = 0.0f, pitchBendSemis = 0.0f;
+    double receivedBpm = 0.0; // NRPN 167; 0 = none (#193)
     std::array<std::atomic<float>, state::kParamCount> host {}; // `values` as the APVTS raw atomics
     midi::LiveParams<state::kParamCount> live;
     midi::ParamMailbox<state::kParamCount> mailbox;
