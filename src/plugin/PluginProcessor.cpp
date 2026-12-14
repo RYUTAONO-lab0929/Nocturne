@@ -269,8 +269,11 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m, int sampleOffset
         // (Param Rcv) and receiveChannel: they are the user's explicit
         // assignment and work on every channel (both are fixed at All today).
         const int cc = m.getControllerNumber(), ccValue = m.getControllerValue();
+        // Sequence data (169 length, 256-1023 steps, #205) goes to the
+        // sequencer, which publishes a change as a recording does.
+        auto sequenceData = [this] (int number, int value) noexcept { midi::applySequenceNrpn (seq, number, value); };
         if (midiLearn.controller (cc, ccValue, change)
-            || midiParams.controller (m.getChannel(), cc, ccValue, current, change))
+            || midiParams.controller (m.getChannel(), cc, ccValue, current, change, sequenceData))
         {
             // The sound takes the value now, at this event (the caller re-reads
             // the snapshot after every event); the host parameter follows on
@@ -534,7 +537,10 @@ void NocturneProcessor::collectRecordedSequence()
     bool changed = false;
     {
         const std::scoped_lock lock (seqMutex);
-        changed = seqStore.collect(); // epoch-checked (dsp::SequenceStore)
+        seqStore.collect(); // epoch-checked (dsp::SequenceStore)
+        // Also a change getStateInformation took before this timer ran (#205):
+        // that state may not be the one the host saves.
+        changed = seqStore.takeUnreportedChange();
     }
     // The sequence is not a parameter: tell the host the project changed, so
     // a recording is not lost by closing without saving.

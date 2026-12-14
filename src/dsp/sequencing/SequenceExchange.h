@@ -108,6 +108,7 @@ public:
         saved = p;
         saved.sanitize();
         exchange.post (saved, ++epoch);
+        unreported = false; // a recording taken before the load is gone with it
     }
     /** The saved sequence, after taking any recording on the current epoch. */
     const SeqPattern& get() noexcept
@@ -125,7 +126,17 @@ public:
         if (rec == nullptr || rec->epoch != epoch || rec->pattern == saved)
             return false;
         saved = rec->pattern;
+        unreported = true;
         return true;
+    }
+    /** True once after recording changed the saved sequence, whichever call
+        took the change (collect(), or get() for a save), until it is reported
+        or a load replaces the sequence (#205). */
+    bool takeUnreportedChange() noexcept
+    {
+        const bool c = unreported;
+        unreported = false;
+        return c;
     }
 
     // Audio thread.
@@ -144,6 +155,7 @@ private:
     SequenceExchange exchange;
     SeqPattern saved;            // message side
     std::uint32_t epoch = 0;     // message side: the newest load
+    bool unreported = false;     // message side: changed by recording, not yet reported
     std::uint32_t audioEpoch = 0; // audio thread: the load it plays
 };
 } // namespace nocturne::dsp
