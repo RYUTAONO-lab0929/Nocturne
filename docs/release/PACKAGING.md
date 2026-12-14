@@ -309,7 +309,7 @@ linked worktree) and argument errors. Its git commands ignore your own git confi
 - **Release** (`release.yml`): runs **only on a pushed `v*` tag**, on `macos-15`
   (arm64). It checks the runner is arm64 and that the tag equals `v` + the version in
   `CMakeLists.txt`, runs the unit tests, builds and packages, runs pluginval
-  (strictness 10) and the plug-in integration tests, verifies and test-installs the
+  (strictness 10, editor opened, the same `scripts/validate.sh` run as `ci.yml`) and the plug-in integration tests, verifies and test-installs the
   package, uploads it as a workflow artifact, and creates a **draft** GitHub release
   with exactly the files `SHA256SUMS` lists, plus `SHA256SUMS`. The owner writes the notes and publishes the draft.
 

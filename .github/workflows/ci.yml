@@ -86,6 +86,8 @@ jobs:
       - name: pluginval (strictness 10, editor opened)
         # No --skip-gui: pluginval opens and closes the editor (Editor, Open editor whilst
         # processing, Editor Automation), and validate.sh fails unless the log shows it (#181).
+        # The step timeout bounds a hung editor well below the job limit (#240).
+        timeout-minutes: 10
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/validate.sh build/release/Nocturne_artefacts/Release/VST3/Nocturne.vst3

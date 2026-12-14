@@ -673,6 +673,20 @@ TEST_CASE ("Resize: fixed aspect ratio, 75-200 %, the panel layout unchanged", "
         CHECK (covered.getRight() <= (float) w + 0.01f);
         CHECK (covered.getBottom() <= (float) h + 0.01f);
     }
+
+    // A size set past the constrainer's limits (#240): the scale stays clamped to
+    // 75-200 %, uniform, and is what gets saved.
+    for (auto [w, h, expected] : { std::tuple { 4000, 3000, 2.0f }, std::tuple { 500, 400, 0.75f } })
+    {
+        INFO ("setSize " << w << " x " << h << " (past the limits)");
+        editor->setSize (w, h);
+        CHECK (editor->getScale() == expected);
+        CHECK (panel.getTransform().mat00 == expected);
+        CHECK (panel.getTransform().mat11 == expected);
+        CHECK (panel.getWidth() == 1360);
+        CHECK (panel.getHeight() == 1016);
+        CHECK (p.getEditorScale() == expected);
+    }
 }
 
 TEST_CASE ("Resize: the size is saved with the state and restored", "[gui][scale][state]")
