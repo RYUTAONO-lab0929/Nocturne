@@ -605,3 +605,16 @@ Resume: open the repo in Claude Code and run
 - Evidence tags: still no MEASURED data.
 - Not verified: listening, auval, Ableton Live loading, M1 CPU, a real GitHub release, and any hardware comparison (no hardware data).
 - Next: #235, #170, #181, #192-#194, the follow-ups in #205 and #202, and #200 once the owner has run ABLETON M22.
+
+## Iteration 57 — 2026-12-14
+- Merged in this batch (2 PRs, one at a time, each on current main):
+  - #236: status record for iteration 56 (squash 907a186). Approved by the review in 1 round; one nit was applied: the DSP job duration range was widened to 11.5-16.5 min.
+  - #237 (for #235): a11y event tests now check the value at notify time. `gui::a11y::ScopedEventRecorder::Sent` now records the live handler's value string when the event is sent, and a new `lastValue(component)` helper reads it; the value is read only when a recorder exists, so production cost is unchanged. Tests in tests/integration/test_gui_a11y_events.cpp: 1 new case (a 7-segment `clear()` after text adds 1 event and leaves nothing to read), and ordering asserts that the recorded value equals the new value in the 7-segment, knob, LED selector and LED tests. Mutants: the author killed 8 of 8; the reviewer killed all 6 of its intended kills, and 3 passed as expected (1 not over-strict, 2 equivalent). Optional nits, not applied: the LED selector and LED other-thread steps have no value assert; the handler check in `lastValue` is not exercised; some knob steps do not assert that the value moved. Approved by the independent reviewer after 1 round with no should-fix items (no GitHub review). Squash-merged as 083e590. Issue #235 is now in the CLOSED state.
+- In progress: #181 pluginval with the GUI in CI (no PR yet); #200 still waits on the owner's ABLETON M22.
+- Test totals on main after #237 (083e590), verified from the PR #237 CI run 49226617609 on 171ef35 (all 3 jobs SUCCESS; 171ef35 and 083e590 have the same tree, c20e0f4) and by counting TEST_CASEs in tests/integration: plug-in tests 181 cases (180 + 1 new), dsp ctest 550/550 (stress label 10/10; under ASan ctest reports the perf CPU guard as skipped), pytest 168 passed. The DSP job took 14m05s.
+- CI on main: the run on 358304e (#234, run 49222975821), in progress at iteration 56: all 3 jobs SUCCESS. The run on 907a186 (#236, run 49225822419): all 3 jobs SUCCESS. The run on 083e590 (#237, run 49228601856) was queued when this was written (pytest SUCCESS; DSP and plug-in jobs queued).
+- Issues: #235 now CLOSED. Still open from earlier: #196 (item 3, owner), #200 (owner ABLETON M22), #202, #205.
+- Owner / hardware only: the Ableton checks M1-M23 in docs/validation/ABLETON.md (M22 is also what #200 waits on; M23 is MPE); hardware calibration #19 and #70-#72; #196 item 3 (real-release run); human audition of the 100 UNVERIFIED factory presets. Note: #170 (Global Mono folding the effects, U-OUT-4) needs a hardware check or an owner decision, so it is not taken by an agent.
+- Evidence tags: still no MEASURED data.
+- Not verified: listening, auval, Ableton Live loading, M1 CPU, a real GitHub release, and any hardware comparison (no hardware data).
+- Next: #170 (hardware check or owner decision), #181, #192-#194, the follow-ups in #205 and #202, and #200 once the owner has run ABLETON M22.
