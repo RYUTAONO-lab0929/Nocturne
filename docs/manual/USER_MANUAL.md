@@ -538,7 +538,7 @@ in [ARPEGGIATOR.md](../specs/ARPEGGIATOR.md).
   steps long-short; each note sounds for half its step. Swing amount and note length
   are INFERRED (U-ARP-1). When the host plays, the steps sit on its bar grid; when it
   is stopped, the arpeggiator keeps running at the last tempo and starts with the
-  first key.
+  first key (with Globals > Arp Beat Sync on, it waits for the next step instead).
 - **Hold** (`hold`) — "Hold". With the arpeggiator on, the pattern keeps playing
   after you let go of the keys; the next chord you play after letting go of all keys
   replaces it, and keys added while one is still held join it [OM p.38-41]. With the
@@ -706,6 +706,7 @@ Aftertouch sections, next to what they shape.
 | Bend Range | `pbend_range` | 0–12 in semitone steps, shown 0 st … 12 st | 2 (2 st) | Yes | NRPN 31 |
 | Output | `stereo_mono` | Choices: Stereo / Mono | Stereo | Yes | NRPN 1043 |
 | Osc Quality | `osc_quality` | Choices: Eco / Normal / High | Normal | Yes | — |
+| Arp Beat Sync | `arp_beat_sync` | Off / On | Off | Yes | — |
 
 - **Bend Range** (`pbend_range`) — "Pitch Wheel Range". How far the pitch wheel
   bends at full deflection, in semitones; 0 switches the wheel off [OM p.59]. A
@@ -723,6 +724,14 @@ Aftertouch sections, next to what they shape.
   all three run at 1×. Higher settings cost more CPU. A change reaches each voice
   the next time it starts from silence. See
   [OSC_ALIASING.md](../validation/OSC_ALIASING.md).
+- **Arp Beat Sync** (`arp_beat_sync`) — "Arp Beat Sync". With it on, notes you play
+  into a running arpeggio start only on the beat of the clock Value, however early
+  or late you play them [OM p.39]. In Nocturne this matters when the host is
+  stopped: off, a new chord (or a relatch with Hold) starts the arpeggio's beat on
+  your key; on, it waits for the next step of the running clock, and after a host
+  stop the arpeggio carries on on the host's beat. While the host plays, the
+  arpeggio is always on its bar grid, so the setting changes nothing there. The
+  details are INFERRED (U-ARP-4).
 
 ### Master
 
@@ -882,6 +891,7 @@ preset:
 | Velocity curve, aftertouch curve | Velocity > Curve, Aftertouch > Curve | 8 curves each, shapes INFERRED |
 | Stereo / Mono | Globals > Output | Mono defeats Pan Spread |
 | Oscillator quality | Globals > Osc Quality | Nocturne only |
+| Arp Beat Sync | Globals > Arp Beat Sync | global on the hardware [OM p.39] |
 | Vintage mode | Vintage > Vintage | global on the hardware [ADD p.5] |
 | Master volume | Master > Volume | not part of a program on the hardware |
 
@@ -1199,7 +1209,7 @@ In the footer, between the value display and the logo:
 - **Filter order.** Nocturne puts the HP filter before the LP filter (hypothesis H1);
   the hardware order is UNVERIFIED (U-FLT-5).
 - **Arpeggiator and sequencer.** They follow the host's tempo and transport; there is
-  no internal BPM, tap tempo or Arp Beat Sync yet, and their notes are not sent to MIDI
+  no internal BPM or tap tempo yet, and their notes are not sent to MIDI
   out. The sequencer has no per-step gate, swing amount or Seq Mode / Play Mode
   settings (U-SEQ-1, U-SEQ-5).
 - **Not implemented yet:** Program Change / bank select over MIDI,
