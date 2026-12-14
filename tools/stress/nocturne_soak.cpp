@@ -2,7 +2,7 @@
 // See tools/stress/SoakRig.h for the workload and the checks, docs/perf/SOAK.md for usage.
 //
 //   nocturne_soak [--minutes M | --seconds S] [--seed N] [--probe-every S] [--no-ftz]
-//                 [--inject none|nan|stuck|dc|offset|blowup|subnormal|alloff|dropout] [--inject-at S] [--expect CHECK]
+//                 [--inject none|nan|stuck|dc|offset|blowup|subnormal|alloff|dropout|cold] [--inject-at S] [--expect CHECK]
 //                 [--json FILE] [--quiet]
 //
 // Exit code: 0 when no check tripped (or, with --expect, when exactly that check
@@ -22,7 +22,7 @@ int usage()
 {
     std::fprintf (stderr,
                   "usage: nocturne_soak [--minutes M | --seconds S] [--seed N] [--probe-every S] [--no-ftz]\n"
-                  "                     [--inject none|nan|stuck|dc|offset|blowup|subnormal|alloff|dropout] [--inject-at S] [--expect CHECK]\n"
+                  "                     [--inject none|nan|stuck|dc|offset|blowup|subnormal|alloff|dropout|cold] [--inject-at S] [--expect CHECK]\n"
                   "                     [--json FILE] [--quiet]\n");
     return 2;
 }

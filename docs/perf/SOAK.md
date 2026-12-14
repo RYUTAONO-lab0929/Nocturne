@@ -32,7 +32,12 @@ timer's job itself at random block boundaries (`applyMidiParameterChanges()` and
 before or after that block's host writes) and requires the host values (APVTS raw values / rig
 values) to match bit for bit after each delivery; between deliveries received values stay pending
 on both sides, and later host writes to delivered parameters (often back to the value before the
-delivery) must reach the sound again (#194). `Chain::hostValueAfterWrite()` mirrors what the APVTS
+delivery) must reach the sound again (#194). A host play head feeds both sides the same transport
+(#192): tempo (out-of-range values included), PPQ position, play / stop, locates, a missing tempo or
+position, a head with no position and no head at all; in two of the three sections effect A is held
+as a tempo-synced digital delay, so the host clock, arpeggiator, sequencer, LFO sync and the effects'
+clock are all compared. At block 200 both sides are prepared again at a new sample rate and maximum
+block (48 -> 44.1 kHz, 96 -> 192 kHz, and 44.1 -> 176.4 kHz on the mono bus). `Chain::hostValueAfterWrite()` mirrors what the APVTS
 stores for such a write (JUCE's normalise / denormalise round trip, which can move a continuous
 value an ulp, and its "approximately equal: keep the old value" rule); a second test case compares
 it with the real parameters, near-equal old values included. Only that second case exercises the
@@ -74,7 +79,7 @@ which the clock clamps), play state and position. Flush-to-zero is on, as
 | `dropout` | a probe note played alone, on any of the six voices, or the 6-note probe chord is below -60 dBFS RMS (or the chord is not on 6 voices) |
 | `stuck` | voices still active 1.5 s after a probe release (about 0.25 s), or 45 s after All Notes Off |
 | `alloff` | a voice still active right after All Sound Off (all six voices playing) |
-| `headroom` | the hot probe patch does not drive Master Volume's output above 1.0, so the output stage's limit would go untested |
+| `headroom` | the hot probe patch does not drive Master Volume's output above 1.0 within 1 s, so the output stage's limit would go untested |
 | `silence` | output and Master Volume output not below -80 dBFS for 50 ms within 20 s once every voice is idle |
 
 **Probes.** Because the engine sanitises its output (a non-finite voice sum becomes 0) and the
@@ -90,9 +95,10 @@ quality and stereo/mono in use) with a short amp release. Then, in order:
    the next voice. Every one of the six voices must sound on its own.
 3. A 6-note chord must sound on six voices; released, it must drain within 1.5 s and fall silent.
 4. The same chord, then All Sound Off: no voice may be active one sample later, then silence.
-5. A hot patch (both oscillators, sub and noise at full, resonance at maximum, 6-voice unison,
-   Master Volume 1, effects off) must drive Master Volume's output above 1.0 (it reaches 1.3-1.6),
-   while the `bound` check holds the output stage below 1.0. Released, it must drain.
+5. A hot patch (both oscillators, sub and noise at full, LPF and HPF resonance at maximum, filter
+   envelope at full positive amount with sustain at full, 6-voice unison, Master Volume 1, effects
+   off) must drive Master Volume's output above 1.0 within 1 s, while the `bound` check holds the
+   output stage below 1.0. Released, it must drain. See "Hot probe patch" below for its margin.
 
 **Informational, never a gate.** Per block: thread-CPU and wall-clock time / the block's real
 duration, p50 / p99 / p99.9 / max for blocks of 32 samples or more (1-sample blocks are
@@ -110,7 +116,7 @@ cmake --preset dsp-only && cmake --build --preset dsp-only --target nocturne_soa
 ```
 
 Options: `--minutes M | --seconds S` (simulated time), `--seed N`, `--probe-every S`, `--no-ftz`,
-`--inject none|nan|stuck|dc|offset|blowup|subnormal|alloff|dropout`, `--inject-at S`, `--expect CHECK`, `--json FILE`,
+`--inject none|nan|stuck|dc|offset|blowup|subnormal|alloff|dropout|cold`, `--inject-at S`, `--expect CHECK`, `--json FILE`,
 `--quiet`. Exit code 0 = no check tripped (with `--expect`: exactly that check tripped).
 A failure prints the check, the simulated time and the seed; the same seed replays the run.
 
@@ -127,12 +133,45 @@ A failure prints the check, the simulated time and the seed; the same seed repla
 | `stress.soak_detects_subnormal` | `--inject subnormal` (one subnormal written by bit pattern) must trip `subnormal` |
 | `stress.soak_detects_all_sound_off` | `--inject alloff` (the probe's CC 120 is lost) must trip `alloff` |
 | `stress.soak_detects_dead_engine` | `--inject dropout` (engine output zeroed) must trip `dropout` |
+| `stress.soak_detects_cold_headroom` | `--inject cold` (the probe does not load the hot patch) must trip `headroom` |
 
 Faults are injected by the rig (after Master Volume; `dropout` after the engine; `stuck` and
-`alloff` by dropping a probe event), never in `src/dsp`. The tests run in the `asan` preset too
+`alloff` by dropping a probe event, `cold` by skipping the hot patch), never in `src/dsp`. The tests run in the `asan` preset too
 (Debug + ASan/UBSan, `UBSAN_OPTIONS=halt_on_error=1`): up to about 40 s per short soak there on a
 loaded machine, a few seconds for all ten in `dsp-only`. The subnormal check reads the bit
 pattern: with flush-to-zero on, a float compare reads a subnormal as 0.
+
+The DC window: on main f4cbd19 both short soaks complete a 10 s window (seed 1: largest |DC|
+0.000335, seed 2: 8.96e-06, with no re-prepare in either run), so the `dc` check runs in them; the
+check itself is proven by `stress.soak_detects_dc_offset` (#192 item 4: nothing to change).
+
+## Hot probe patch (#192)
+
+The level above 1.0 comes from the noise ringing the filters at full resonance: with the noise off,
+the same patch peaks at about 0.76 (oscillators only), and lowering the resonance or adding
+distortion (whose curve maps full scale to full scale) lowers the peak. So the peak is random, and
+lowest at 176.4 / 192 kHz. The first version (0.2 s window, LPF resonance only) gave lowest peaks of
+1.15-1.37 per run in six local 150 s runs (seeds 11-16, probes every 3 s, about 130 probes); the
+current patch (filter envelope at full, HPF resonance at full, 1 s window) gave 1.37-1.99 in the same
+runs, and 1.38 in a 10-minute run with seed 64 (the first version also 1.38 there). Local engineering
+runs, not MEASURED data. The extra 0.8 s per probe adds about a third to the stress tests' run time
+(the ten stress tests ran in about 2.4 s one after another; the eleven now run in about 3.3 s).
+
+## Floating-point contraction (#192)
+
+The bit-exact compare above needs the plug-in and the rig to round the same way. `nocturne_dsp`
+carries `-ffp-contract=on` (Clang and GCC) to every target that links it: `a * b + c` within one
+expression may become one fused multiply-add, two statements never do. It is Apple clang's default
+for C++, so it changes nothing on the current builds: the text sections of the 45 unit-test objects,
+the DSP tools and the VST3 / AU / Standalone binaries are byte-identical with and without it. It stops
+a compiler whose default is `fast` (GCC) from fusing across statements after inlining, which can
+differ between the plug-in's LTO build and the tests. `build.fp_contract_pinned` checks every compile
+command of `src/`, `tests/` and `tools/` (the last `-ffp-contract` must be `on`; no fast math), and
+`build.fp_contract_check_detects_unpinned` feeds that check broken commands. The unit test
+`tests/unit/test_fp_contract.cpp` checks what the compiler does: no fusion across statements, and
+fusion within one expression with clang on FMA hardware. Removing the flag is caught only by
+`build.fp_contract_pinned` on this platform (Apple clang's default is the same). MSVC does not
+contract by default and gets no flag (INFERRED from its documentation; no Windows build exists).
 
 ## Mutation check (2026-12-13, after the #187 review)
 
@@ -161,6 +200,23 @@ also covered by `tests/unit/test_output_stage.cpp`.
 The equivalence test fails as it should when the rig stops calling `setParams` after a MIDI event
 (mismatch within 6-11 blocks) and when the processor scales one sample by 1.0000001 before the
 output stage (mismatch at block 2).
+
+After #192 (temporary edits, each reverted):
+
+| mutant | result |
+|---|---|
+| processor ignores the play head | equivalence test: mismatch at blocks 26 / 26 / 20 (the test before #192 passes) |
+| rig ignores the transport | mismatch at blocks 26 / 26 / 20 |
+| rig's effects clock fixed at 120 BPM | mismatch at block 195 in the first section (the test before #192 passes) |
+| rig's clock prepared at no more than 96 kHz | mismatch at blocks 263 / 238 after the re-prepare (the test before #192 passes) |
+| `headroom` check weakened to a peak above 0 | `stress.soak_detects_cold_headroom` fails |
+| `OutputStage` no longer limits (`src/dsp`) | `bound` in both short soaks (6.8 s / 5.5 s) |
+| `-ffp-contract=fast` | `build.fp_contract_pinned` and the unit test (fusion across statements) fail |
+| `-ffp-contract=off` | `build.fp_contract_pinned` and the unit test (no fusion within an expression) fail |
+| flag removed | `build.fp_contract_pinned` fails; the unit test passes (Apple clang's default is `on`) |
+
+Reverting the hot patch to the first version is not caught by a test: it still passes `headroom`,
+with less margin (see "Hot probe patch").
 
 ## Result: 60-minute local run
 
