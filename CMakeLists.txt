@@ -33,7 +33,11 @@ target_compile_features(nocturne_dsp INTERFACE cxx_std_20)
 # default is "fast" (GCC) from fusing after inlining, which can differ between the
 # plug-in (LTO) and the tests, and would break the soak equivalence test's
 # bit-exact compare. Every target that links nocturne_dsp (plug-in, tests, tools)
-# gets it; ctest build.fp_contract_pinned checks the compile commands.
+# gets it; ctest build.fp_contract_pinned checks the compile commands. Order: a
+# target's own target_compile_options (even -ffp-contract=fast) come before the
+# options it gets from nocturne_dsp's INTERFACE, so this "on" comes later and wins;
+# a per-source COMPILE_OPTIONS comes after it and would win, which that test catches.
+# Keep the pin on the INTERFACE (do not move it into each target).
 # MSVC does not contract by default (/fp:precise without /fp:contract) and gets no flag.
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(nocturne_dsp INTERFACE -ffp-contract=on)
@@ -267,7 +271,7 @@ if(NOCTURNE_BUILD_TESTS)
     endforeach()
     set(NOCTURNE_SOAK_FAULTS
         "nan nonfinite" "stuck stuck_voice stuck" "dc growing_dc silence" "blowup runaway bound"
-        "subnormal subnormal subnormal" "alloff all_sound_off alloff" "dropout dead_engine dropout" "cold cold_headroom headroom")
+        "subnormal subnormal subnormal" "alloff all_sound_off alloff" "dropout dead_engine dropout" "cold cold_headroom headroom" "warm warm_headroom headroom")
     set(NOCTURNE_SOAK_TESTS stress.soak_short_seed1 stress.soak_short_seed2)
     foreach(fault IN LISTS NOCTURNE_SOAK_FAULTS)
         # "<inject> [<test name>] <check that must trip>"

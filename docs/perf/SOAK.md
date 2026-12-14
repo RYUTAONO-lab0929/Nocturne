@@ -34,10 +34,14 @@ values) to match bit for bit after each delivery; between deliveries received va
 on both sides, and later host writes to delivered parameters (often back to the value before the
 delivery) must reach the sound again (#194). A host play head feeds both sides the same transport
 (#192): tempo (out-of-range values included), PPQ position, play / stop, locates, a missing tempo or
-position, a head with no position and no head at all; in two of the three sections effect A is held
-as a tempo-synced digital delay, so the host clock, arpeggiator, sequencer, LFO sync and the effects'
-clock are all compared. At block 200 both sides are prepared again at a new sample rate and maximum
-block (48 -> 44.1 kHz, 96 -> 192 kHz, and 44.1 -> 176.4 kHz on the mono bus). `Chain::hostValueAfterWrite()` mirrors what the APVTS
+position, a head with no position and no head at all. The arpeggiator, sequencer and LFO sync follow
+the host clock; only the effects read its tempo (`fx::Clock`, and of them only the delays), so in two
+of the three sections effect A is held as a tempo-synced digital delay. Each path's blocks at a host
+tempo other than 120 BPM are counted, and each has a floor (arpeggiator 10, sequencer 50, LFO sync with
+a non-zero amount 10, synced delay 15; measured at least 20 / 107 / 24 / 32). At block 200 both sides
+are prepared again at a new sample rate and maximum block (48 -> 44.1 kHz, 96 -> 192 kHz, and
+44.1 -> 176.4 kHz on the mono bus); in blocks 120-199 the sequencer plays a 16-step pattern at
+250 BPM, so the prepare must reset its state on both sides. `Chain::hostValueAfterWrite()` mirrors what the APVTS
 stores for such a write (JUCE's normalise / denormalise round trip, which can move a continuous
 value an ulp, and its "approximately equal: keep the old value" rule); a second test case compares
 it with the real parameters, near-equal old values included. Only that second case exercises the
@@ -116,7 +120,7 @@ cmake --preset dsp-only && cmake --build --preset dsp-only --target nocturne_soa
 ```
 
 Options: `--minutes M | --seconds S` (simulated time), `--seed N`, `--probe-every S`, `--no-ftz`,
-`--inject none|nan|stuck|dc|offset|blowup|subnormal|alloff|dropout|cold`, `--inject-at S`, `--expect CHECK`, `--json FILE`,
+`--inject none|nan|stuck|dc|offset|blowup|subnormal|alloff|dropout|cold|warm`, `--inject-at S`, `--expect CHECK`, `--json FILE`,
 `--quiet`. Exit code 0 = no check tripped (with `--expect`: exactly that check tripped).
 A failure prints the check, the simulated time and the seed; the same seed replays the run.
 
@@ -134,16 +138,19 @@ A failure prints the check, the simulated time and the seed; the same seed repla
 | `stress.soak_detects_all_sound_off` | `--inject alloff` (the probe's CC 120 is lost) must trip `alloff` |
 | `stress.soak_detects_dead_engine` | `--inject dropout` (engine output zeroed) must trip `dropout` |
 | `stress.soak_detects_cold_headroom` | `--inject cold` (the probe does not load the hot patch) must trip `headroom` |
+| `stress.soak_detects_warm_headroom` | `--inject warm` (a patch just below full scale: Master Volume peak 0.917-0.956) must trip `headroom`, so a limit set below 1 is caught |
 
 Faults are injected by the rig (after Master Volume; `dropout` after the engine; `stuck` and
-`alloff` by dropping a probe event, `cold` by skipping the hot patch), never in `src/dsp`. The tests run in the `asan` preset too
+`alloff` by dropping a probe event, `cold` by skipping the hot patch, `warm` by replacing it with a
+patch just below full scale), never in `src/dsp`. The tests run in the `asan` preset too
 (Debug + ASan/UBSan, `UBSAN_OPTIONS=halt_on_error=1`): up to about 40 s per short soak there on a
-loaded machine, a few seconds for all ten in `dsp-only`. The subnormal check reads the bit
+loaded machine, a few seconds for all twelve in `dsp-only`. The subnormal check reads the bit
 pattern: with flush-to-zero on, a float compare reads a subnormal as 0.
 
-The DC window: on main f4cbd19 both short soaks complete a 10 s window (seed 1: largest |DC|
-0.000335, seed 2: 8.96e-06, with no re-prepare in either run), so the `dc` check runs in them; the
-check itself is proven by `stress.soak_detects_dc_offset` (#192 item 4: nothing to change).
+The DC window: both short soaks complete a 10 s window with no re-prepare, so the `dc` check runs in
+them (largest |DC|, seed 1 / seed 2: 0.000335 / 8.96e-06 on main f4cbd19, 0.000324 / 0.00013 with the
+#192 probe; the values move with the probe). The check itself is proven by
+`stress.soak_detects_dc_offset` (#192 item 4: nothing to change).
 
 ## Hot probe patch (#192)
 
@@ -155,7 +162,7 @@ lowest at 176.4 / 192 kHz. The first version (0.2 s window, LPF resonance only) 
 current patch (filter envelope at full, HPF resonance at full, 1 s window) gave 1.37-1.99 in the same
 runs, and 1.38 in a 10-minute run with seed 64 (the first version also 1.38 there). Local engineering
 runs, not MEASURED data. The extra 0.8 s per probe adds about a third to the stress tests' run time
-(the ten stress tests ran in about 2.4 s one after another; the eleven now run in about 3.3 s).
+(the ten stress tests ran in about 2.4 s one after another; the twelve now run in about 3.6 s).
 
 ## Floating-point contraction (#192)
 
@@ -207,9 +214,12 @@ After #192 (temporary edits, each reverted):
 |---|---|
 | processor ignores the play head | equivalence test: mismatch at blocks 26 / 26 / 20 (the test before #192 passes) |
 | rig ignores the transport | mismatch at blocks 26 / 26 / 20 |
-| rig's effects clock fixed at 120 BPM | mismatch at block 195 in the first section (the test before #192 passes) |
+| rig's effects clock fixed at 120 BPM | mismatch at block 184 in the first section (the test before #192 passes) |
 | rig's clock prepared at no more than 96 kHz | mismatch at blocks 263 / 238 after the re-prepare (the test before #192 passes) |
 | `headroom` check weakened to a peak above 0 | `stress.soak_detects_cold_headroom` fails |
+| `headroom` limit lowered to 0.7 or to 0.9 | `stress.soak_detects_warm_headroom` fails (peak 0.93) |
+| rig's prepare skips `seq.reset()` | equivalence test: mismatch at block 202 (first section) |
+| rig's prepare skips `arp.reset()` | mismatch at block 212 (first section) |
 | `OutputStage` no longer limits (`src/dsp`) | `bound` in both short soaks (6.8 s / 5.5 s) |
 | `-ffp-contract=fast` | `build.fp_contract_pinned` and the unit test (fusion across statements) fail |
 | `-ffp-contract=off` | `build.fp_contract_pinned` and the unit test (no fusion within an expression) fail |

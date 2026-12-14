@@ -38,6 +38,8 @@ TEST_CASE ("Floating-point contraction: within one expression, never across stat
     // With FMA hardware clang fuses one expression under "on" (and not under "off").
     CHECK (oneExpression (a, b, c) == 0x1p-24f);
 #else
+    // GCC, or x86 without FMA: both results are accepted, so here only
+    // build.fp_contract_pinned catches -ffp-contract=off.
     const float r = oneExpression (a, b, c);
     CHECK ((r == 0.0f || r == 0x1p-24f));
 #endif
