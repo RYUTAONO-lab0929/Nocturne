@@ -119,6 +119,7 @@ if(NOCTURNE_BUILD_PLUGIN)
 
     set(NOCTURNE_GUI_SOURCES
         src/gui/NocturneLookAndFeel.cpp
+        src/gui/AccessibilityEvents.cpp
         src/gui/GoldKnob.cpp
         src/gui/SevenSegmentDisplay.cpp
         src/gui/Led.cpp
@@ -279,6 +280,7 @@ if(NOCTURNE_BUILD_TESTS)
             tests/integration/test_plugin_seq.cpp
             tests/integration/test_gui_panel.cpp
             tests/integration/test_gui_layout.cpp
+            tests/integration/test_gui_a11y_events.cpp
             tests/integration/test_gui_learn_undo_scale.cpp
             tests/integration/test_gui_presets.cpp
             src/plugin/PluginProcessor.cpp

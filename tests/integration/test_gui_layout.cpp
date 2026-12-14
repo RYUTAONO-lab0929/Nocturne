@@ -14,6 +14,7 @@
 #include <map>
 #include <set>
 
+#include "LiveAccessibility.h"
 #include "gui/DesignSystem.h"
 #include "gui/GoldKnob.h"
 #include "gui/LedSelector.h"
@@ -492,16 +493,10 @@ TEST_CASE ("Every control is announced by its parameter's name and its place on 
     gui::NocturnePanel editor (p, p.getState());
     auto& apvts = p.getState();
     // On the desktop (a native peer, not shown) so that getAccessibilityHandler()
-    // works as it does in a host; without a window server that part is skipped.
-    editor.addToDesktop (0);
-    const bool live = editor.getPeer() != nullptr;
-    if (! live)
-        WARN ("no native peer: the live accessibility handlers are not checked");
-    struct RemoveFromDesktop
-    {
-        juce::Component& c;
-        ~RemoveFromDesktop() { c.removeFromDesktop(); }
-    } removeFromDesktop { editor };
+    // works as it does in a host; without a window server that part is skipped,
+    // except on CI, where it fails (#211).
+    testing::OnDesktop onDesktop (editor);
+    const bool live = onDesktop.liveOrWarn();
 
     const auto expectedRole = [] (juce::Component& c)
     {
@@ -547,37 +542,8 @@ TEST_CASE ("Every control is announced by its parameter's name and its place on 
     CHECK (checked == (int) state::kParamCount);
 }
 
-TEST_CASE ("Knobs and LED selectors tell assistive technology when their value changes", "[gui][layout]")
-{
-    // As JUCE's Slider and ComboBox do: one valueChanged notification per change of
-    // value, whatever its source (the control itself, automation), none for a
-    // write of the same value.
-    JuceSession s;
-    NocturneProcessor p;
-    auto& apvts = p.getState();
-
-    auto& shape = *apvts.getParameter (pid::lfoShape);
-    gui::LedSelector sel (shape);
-    sel.setBounds (0, 0, 48, 66);
-    CHECK (sel.getAccessibleValueNotifications() == 0);
-    sel.selectIndex (2);
-    CHECK (sel.getAccessibleValueNotifications() == 1);
-    shape.setValueNotifyingHost (shape.convertTo0to1 (4.0f)); // automation
-    CHECK (sel.getAccessibleValueNotifications() == 2);
-    shape.setValueNotifyingHost (shape.convertTo0to1 (4.0f)); // unchanged
-    CHECK (sel.getAccessibleValueNotifications() == 2);
-
-    auto& cutoff = *apvts.getParameter (pid::lpfCutoff);
-    gui::GoldKnob knob (cutoff);
-    knob.setBounds (0, 0, 58, 58);
-    CHECK (knob.getAccessibleValueNotifications() == 0);
-    knob.keyPressed (juce::KeyPress (juce::KeyPress::homeKey));
-    CHECK (knob.getAccessibleValueNotifications() == 1);
-    cutoff.setValueNotifyingHost (0.5f);
-    CHECK (knob.getAccessibleValueNotifications() == 2);
-    cutoff.setValueNotifyingHost (0.5f);
-    CHECK (knob.getAccessibleValueNotifications() == 2);
-}
+// Value-change notifications (valueChanged) to assistive technology are checked
+// on the live handlers in test_gui_a11y_events.cpp (#211).
 
 TEST_CASE ("LED selector: clicks, keys and accessibility select a choice as one gesture each", "[gui][layout][led]")
 {

@@ -1,5 +1,7 @@
 #include "Led.h"
 
+#include "AccessibilityEvents.h"
+
 #include <cmath>
 
 #include "NocturneLookAndFeel.h"
@@ -53,8 +55,7 @@ void Led::setState (State s)
         return;
     state = s;
     repaint();
-    if (auto* h = getAccessibilityHandler())
-        h->notifyAccessibilityEvent (juce::AccessibilityEvent::valueChanged);
+    a11y::notify (*this, juce::AccessibilityEvent::valueChanged);
 }
 
 void Led::setShape (Shape s)

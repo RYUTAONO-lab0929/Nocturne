@@ -1,5 +1,7 @@
 #include "SevenSegmentDisplay.h"
 
+#include "AccessibilityEvents.h"
+
 #include <cmath>
 #include <cstdio>
 
@@ -162,8 +164,7 @@ void SevenSegmentDisplay::apply (const sevenseg::Layout& layout)
     status = layout.status;
     if (changed)
         repaint();
-    if (auto* h = getAccessibilityHandler())
-        h->notifyAccessibilityEvent (juce::AccessibilityEvent::valueChanged);
+    a11y::notify (*this, juce::AccessibilityEvent::valueChanged);
 }
 
 bool SevenSegmentDisplay::setText (const juce::String& t)
@@ -194,8 +195,7 @@ void SevenSegmentDisplay::clear()
 void SevenSegmentDisplay::setAccessibleText (const juce::String& t)
 {
     accessibleText = t;
-    if (auto* h = getAccessibilityHandler())
-        h->notifyAccessibilityEvent (juce::AccessibilityEvent::valueChanged);
+    a11y::notify (*this, juce::AccessibilityEvent::valueChanged);
 }
 
 juce::String SevenSegmentDisplay::getAccessibleText() const

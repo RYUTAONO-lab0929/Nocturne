@@ -1,5 +1,7 @@
 #include "GoldKnob.h"
 
+#include "AccessibilityEvents.h"
+
 #include <cmath>
 
 #include "DesignSystem.h"
@@ -175,9 +177,7 @@ void GoldKnob::parameterChanged (float newValue)
     if (changed)
     {
         // Screen readers hear the new value, as with JUCE's Slider (#54 review).
-        ++accessibleValueNotifications;
-        if (auto* handler = getAccessibilityHandler())
-            handler->notifyAccessibilityEvent (juce::AccessibilityEvent::valueChanged);
+        a11y::notify (*this, juce::AccessibilityEvent::valueChanged);
     }
 }
 

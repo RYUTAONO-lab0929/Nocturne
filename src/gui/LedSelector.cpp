@@ -1,5 +1,7 @@
 #include "LedSelector.h"
 
+#include "AccessibilityEvents.h"
+
 #include <cmath>
 
 #include "DesignSystem.h"
@@ -53,9 +55,7 @@ LedSelector::LedSelector (juce::RangedAudioParameter& p, juce::UndoManager* um, 
                           selected = i;
                           repaint();
                           // Screen readers hear the new choice, as with JUCE's ComboBox.
-                          ++accessibleValueNotifications;
-                          if (auto* handler = getAccessibilityHandler())
-                              handler->notifyAccessibilityEvent (juce::AccessibilityEvent::valueChanged);
+                          a11y::notify (*this, juce::AccessibilityEvent::valueChanged);
                       }
                   },
                   um)
