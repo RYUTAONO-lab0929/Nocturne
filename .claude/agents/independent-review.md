@@ -14,3 +14,9 @@ Rules (all agents):
 - Audio thread: no allocation, locks, file/network I/O, logging or unbounded loops.
 - Tag specs DOCUMENTED / MEASURED / INFERRED / UNVERIFIED / UNSUPPORTED.
 - Report: files changed, commands run, exact test output, open risks.
+
+Protected folders (`~/Library/Audio/Plug-Ins`; the same method for any other folder you must not change):
+- Run tests with `HOME` set to a temp dir; never open a DAW.
+- Before and after, keep the raw listing, sorted, from the system `find` (a `find` wrapper may print in a different order each run, so hashes of unsorted output disagree although nothing changed):
+  `/usr/bin/find ~/Library/Audio/Plug-Ins -maxdepth 3 -print0 | xargs -0 stat -f '%N %m %z' | LC_ALL=C sort > before.txt`
+- Compare with `diff before.txt after.txt`, not only a hash, so a mismatch shows which entry changed. Report the diff (empty = unchanged).

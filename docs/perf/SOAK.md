@@ -24,8 +24,8 @@ stands in for the plug-in's message timer (the soak calls it every 1/30 s of sim
 `Chain::loadState()` for a state restore (the probes load their known patch this way, so a
 received value cannot override it). The copy is held to the processor by
 `tests/integration/test_soak_equivalence.cpp` (in `nocturne_plugin_tests`): the same seeded
-parameters, automation and MIDI (notes, wheels, aftertouch, sustain, CC 120 / 121 / 123, and
-parameter CCs, 14-bit NRPNs, CC 96 / 97 steps and stray data bytes on random channels 1-16) fed to
+parameters, automation and MIDI (notes, wheels, aftertouch and sustain on channel 1; CC 120 / 121 /
+123, parameter CCs, 14-bit NRPNs, CC 96 / 97 steps and stray data bytes on random channels 1-16) fed to
 both for 400 blocks of random sizes, at 48 kHz and 96 kHz in stereo and at 44.1 kHz on a mono bus,
 must give **bit-identical** output. No message loop runs there, so the test does the message
 timer's job itself at random block boundaries (`applyMidiParameterChanges()` and `deliverMidi()`,
@@ -35,7 +35,9 @@ on both sides, and later host writes to delivered parameters (often back to the 
 delivery) must reach the sound again (#194). `Chain::hostValueAfterWrite()` mirrors what the APVTS
 stores for such a write (JUCE's normalise / denormalise round trip, which can move a continuous
 value an ulp, and its "approximately equal: keep the old value" rule); a second test case compares
-it with the real parameters, near-equal old values included. A change to the processor fails
+it with the real parameters, near-equal old values included. Only that second case exercises the
+keep-old rule: the bit-identity sections never reach it with their seeds, and the soak itself is
+never compared with the APVTS. A change to the processor fails
 these tests until the rig is updated. Chord Learn's capture is message-thread bookkeeping with no effect on a block's audio
 and is not copied.
 

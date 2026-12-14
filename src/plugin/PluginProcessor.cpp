@@ -472,6 +472,12 @@ int NocturneProcessor::applyMidiParameterChanges()
     // mode still wins at its next change (LiveParams::sync).
     // The normalised round trip may leave the host value one ulp from the
     // live value; sync() then copies it into the mirror (inaudible).
+    // Exception: when the result is approximatelyEqual to the old host value
+    // (within FLT_EPSILON relative), the APVTS keeps the old value, so the
+    // host value does not change, sync() sees nothing new and the mirror keeps
+    // the received value. Host and sound then differ by about an ulp until the
+    // next host change; a state reload plays the host value, so the sound
+    // moves by about an ulp. Inaudible (INFERRED).
     return midiMailbox.take ([this] (std::size_t i, float v) {
         auto* prm = apvts.getParameter (state::kParams[i].id);
         prm->setValueNotifyingHost (prm->convertTo0to1 (v));
