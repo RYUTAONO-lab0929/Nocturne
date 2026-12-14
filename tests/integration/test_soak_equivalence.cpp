@@ -186,12 +186,18 @@ void sequenceNrpn (soak::Rng& seqRng, int pos, juce::MidiBuffer& midi, std::vect
 struct Variant
 {
     bool lfoSyncOff = false; // LFO sync held off, so the parameter stream shifts
-    // Clock Value held at this index in the forced sequencer window (9: 32nd
+    // Clock Value held at this index in the first forced sequencer window (9: 32nd
     // notes, 6: 16th notes; negative: not held). Holding it draws no random
     // numbers. The sweep holds 32nd notes, and 16th notes only for a seed whose
-    // 32nd-note run plays exactly its plain run (#253: seed 10).
+    // 32nd-note run plays exactly its plain run (#253: seed 10 until #260
+    // shifted the stream; no seed since).
     float clockPin = -1.0f;
     bool floors = true;      // the per-path floors, measured for the committed seeds only
+    // A forced window just after the re-prepare (blocks 200-279), so the second
+    // half is audible too (#256): the sequencer, or the arpeggiator with the
+    // sequencer off. Draws no random numbers.
+    enum class Window { none, sequencer, arpeggiator };
+    Window postWindow = Window::none;
 };
 
 /** What a run played, for the sweep's liveness and variant checks (#253). */
@@ -201,6 +207,7 @@ struct RunStats
     static constexpr float kAudiblePeak = 1.0e-4f;
     double energy = 0.0;
     int audibleBlocks = 0;
+    int audibleAfter = 0; // of them, from the re-prepare at block 200 on (#256)
     std::uint64_t outputHash = 14695981039346656037ull; // FNV-1a over the output's bits
 };
 
@@ -355,6 +362,29 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
     // the re-prepare at block 200, so its state there is not the reset one and
     // both prepares must reset it (a rig that skips seq.reset() fails).
     constexpr int kSeqFrom = 120;
+    // With Variant::postWindow (the sweep), blocks 200-279 are forced too
+    // (#256), so the half after the re-prepare is audible in every run: the
+    // head attached and playing at 250 BPM, located at block 200 to the next
+    // beat so the first step sounds at once (the 192 kHz / 64 setup's second
+    // half lasts about 50 ms, less than two 32nd notes at 250 BPM), and the
+    // patch held audible (kPostWindowPatch: MIDI and host writes often leave it
+    // silent, with a closed HPF, a slow amp attack or sustain 0).
+    // - Window::sequencer: the sequencer plays on from the state the prepare
+    //   left. The pattern is not loaded again: a load resets the position and
+    //   would hide a prepare that skips seq.reset().
+    // - Window::arpeggiator (the LFO-sync-off variant): Arp on, Sequencer off,
+    //   and key 60 pressed at block 200, so the arpeggiator runs from the state
+    //   the prepare left. A prepare that skips arp.reset() fails 7 of the 72
+    //   runs, against 1 with the sequencer window in every variant (the
+    //   sequencer excludes the arpeggiator) and none in the committed
+    //   sections. The cost is in seq.reset() kills: 29 runs, against 43 with
+    //   the sequencer window in every variant and 10 with no second window.
+    // None of it draws random numbers; the committed sections do not use it.
+    constexpr int kPostSeqTo = 280;
+    constexpr std::pair<const char*, float> kPostWindowPatch[] = {
+        { pid::osc1Level, 110.0f }, { pid::lpfCutoff, 140.0f },   { pid::aenvS, 127.0f },     { pid::aenvAmount, 127.0f },
+        { pid::masterVolume, 0.8f }, { pid::aenvA, 0.0f },        { pid::hpfCutoff, 0.0f },
+    };
 
     NoTap tap;
     juce::AudioBuffer<float> buf (channels, std::max (maxBlock, maxBlock2));
@@ -415,11 +445,16 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
             p.setPlayHead (attached ? &head : nullptr);
         }
         head.reports = ! transportRng.chance (0.03); // a host with no position this block
-        const bool forceSeq = b >= kSeqFrom && b < 200;
-        if (forceSeq) // playing at 250 BPM (the clock's maximum), head attached
+        const bool preWindow = b >= kSeqFrom && b < 200;
+        const bool postWindow = variant.postWindow != Variant::Window::none && b >= 200 && b < kPostSeqTo;
+        const bool postArp = postWindow && variant.postWindow == Variant::Window::arpeggiator;
+        const bool forceSeq = preWindow || (postWindow && ! postArp);
+        if (forceSeq || postArp) // playing at 250 BPM (the clock's maximum), head attached
         {
             head.t.hasTempo = head.t.hasPosition = head.t.playing = head.reports = true;
             head.t.bpm = 250.0;
+            if (postWindow && b == 200)
+                head.t.ppq = std::ceil (head.t.ppq); // a locate to the next beat
             if (! attached)
                 p.setPlayHead (&head);
             attached = true;
@@ -496,11 +531,27 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
             for (const auto& [id, v] : { std::pair { pid::seqOn, 1.0f }, std::pair { pid::seqRecord, 0.0f } })
                 if (c.values[*state::indexOf (id)] != v)
                     setBoth (p, c, *state::indexOf (id), v);
-            if (variant.clockPin >= 0.0f && c.values[*state::indexOf (pid::clockValue)] != variant.clockPin)
+            if (preWindow && variant.clockPin >= 0.0f && c.values[*state::indexOf (pid::clockValue)] != variant.clockPin)
                 setBoth (p, c, *state::indexOf (pid::clockValue), variant.clockPin);
+        }
+        if (postWindow) // a received value that is still pending wins until the next delivery
+        {
+            for (const auto& [id, v] : kPostWindowPatch)
+                if (c.values[*state::indexOf (id)] != v)
+                    setBoth (p, c, *state::indexOf (id), v);
+            if (postArp)
+                for (const auto& [id, v] : { std::pair { pid::arpOn, 1.0f }, std::pair { pid::seqOn, 0.0f } })
+                    if (c.values[*state::indexOf (id)] != v)
+                        setBoth (p, c, *state::indexOf (id), v);
         }
         juce::MidiBuffer midi;
         std::vector<soak::Event> ev;
+        if (postArp && b == 200) // a key for the arpeggiator, before the block's random events
+        {
+            const auto m = juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100);
+            midi.addEvent (m, 0);
+            ev.push_back ({ 0, soak::Event::noteOn, 60, m.getFloatVelocity() });
+        }
         std::vector<int> pos;
         for (int k = rng.intIn (0, 4); k > 0; --k)
             pos.push_back (rng.intIn (0, n - 1));
@@ -536,6 +587,7 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
             }
         }
         run.audibleBlocks += peak > RunStats::kAudiblePeak ? 1 : 0;
+        run.audibleAfter += b >= 200 && peak > RunStats::kAudiblePeak ? 1 : 0;
         // Received values the host side (APVTS / rig values) does not have yet.
         for (std::size_t i = 0; i < state::kParamCount; ++i)
             if (p.getLiveValue (state::kParams[i].id) != raw[i]->load())
@@ -549,12 +601,26 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
     if (! variant.floors)
     {
         // Something was played. Summed energy depends on a few loud notes (the
-        // quietest of the sweep's 72 runs: 0.027), so the run must also be
-        // audible in many blocks: at least 69 of the 400 in every run of the
-        // sweep (seed 23, plain); a run that is silent, or audible only now
-        // and then, fails (#253). The energy floor is a backstop only.
+        // quietest of the sweep's 72 runs: 1.64, seed 11 with Clock Value
+        // pinned; 0.14 without #256's second window), so the run must also be
+        // audible in many blocks: at least 79 of the 400 in every run of the
+        // sweep (seed 20 with Clock Value pinned; 71 without the second
+        // window); a run that is silent, or audible only now and then, fails
+        // (#253). The energy floor is a backstop only.
         INFO ("audible blocks " << run.audibleBlocks << ", energy " << energy);
         REQUIRE (run.audibleBlocks >= 20);
+        if (variant.postWindow != Variant::Window::none)
+        {
+            // Each half on its own (#256): a run silent from the re-prepare on,
+            // or up to it, fails. Fewest over the sweep's 72 runs: 9 before
+            // block 200 (seed 24, LFO sync held off) and 9 from it (seed 19,
+            // plain; 0 in 3 runs without the second window), so a floor of 4
+            // keeps a margin of 2.25x. Re-measure if the random stream shifts
+            // (a parameter appended to the schema shifts it).
+            INFO ("audible blocks before block 200 " << run.audibleBlocks - run.audibleAfter << ", from it " << run.audibleAfter);
+            REQUIRE (run.audibleBlocks - run.audibleAfter >= 4);
+            REQUIRE (run.audibleAfter >= 4);
+        }
         REQUIRE (energy > 0.001);
         // The upper bound of the committed sections, which holds for every seed.
         CHECK (resyncs <= deliveredValues);
@@ -765,9 +831,12 @@ TEST_CASE ("Soak rig equivalence holds over a seed sweep (#250)", "[.][soak-swee
     // label (stress.soak_equivalence_sweep). Every seed in each of the three
     // section setups (in turn), plain and with the two variants that found
     // #250: LFO sync held off (only the random stream shifts) and Clock Value
-    // at 32nd notes in the forced sequencer window. The per-path floors are
-    // measured for the committed seeds only, so here only the outputs, the
-    // live and host values and the sequences are compared.
+    // at 32nd notes in the forced sequencer window. Every run also has a
+    // second forced window after the re-prepare (#256; the arpeggiator in the
+    // LFO-sync-off variant, the sequencer in the others), so each half has an
+    // audible-block floor of its own. The per-path floors are measured for the
+    // committed seeds only, so here only the outputs, the live and host values,
+    // the sequences and the liveness floors are checked.
     JuceSession session;
     struct Setup
     {
@@ -780,8 +849,10 @@ TEST_CASE ("Soak rig equivalence holds over a seed sweep (#250)", "[.][soak-swee
     constexpr Setup setups[] = { { 48000.0, 128, 2, 44100.0, 512, true },
                                  { 96000.0, 333, 2, 192000.0, 64, true },
                                  { 44100.0, 64, 1, 176400.0, 200, false } };
-    constexpr Variant variants[] = { { false, -1.0f, false }, { true, -1.0f, false }, { false, 9.0f, false } };
-    constexpr Variant clock16th { false, 6.0f, false };
+    using W = Variant::Window;
+    constexpr Variant variants[] = { { false, -1.0f, false, W::sequencer }, { true, -1.0f, false, W::arpeggiator },
+                                     { false, 9.0f, false, W::sequencer } };
+    constexpr Variant clock16th { false, 6.0f, false, W::sequencer };
     constexpr std::uint64_t kSeeds = 24;
     int runs = 0, clockFallbacks = 0;
     for (std::uint64_t seed = 1; seed <= kSeeds; ++seed)
@@ -803,8 +874,9 @@ TEST_CASE ("Soak rig equivalence holds over a seed sweep (#250)", "[.][soak-swee
             const bool compare = v > 0 && plainResult == -1 && result == -1;
             if (compare && variants[v].clockPin >= 0.0f && stats.outputHash == plain.outputHash)
             {
-                // The seed already plays 32nd notes in the window (seed 10):
-                // 16th notes instead, so the pin changes the run.
+                // The seed already plays 32nd notes in the window (seed 10
+                // before #260; none since): 16th notes instead, so the pin
+                // changes the run.
                 ++clockFallbacks;
                 UNSCOPED_INFO ("seed " << seed << ": Clock Value variant at 16th notes");
                 result = run (clock16th, stats);
@@ -821,7 +893,8 @@ TEST_CASE ("Soak rig equivalence holds over a seed sweep (#250)", "[.][soak-swee
         }
     }
     CHECK (runs == 72);
-    // Most seeds keep 32nd notes, where #250 showed up (1 falls back today).
+    // Most seeds keep 32nd notes, where #250 showed up (none falls back
+    // since #260 shifted the stream; seed 10 did before). An upper bound only.
     CHECK (clockFallbacks <= 3);
 }
 
