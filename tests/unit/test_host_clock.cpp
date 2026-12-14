@@ -313,7 +313,7 @@ TEST_CASE ("Stopped host: internal clock free-runs from the last position, then 
     CHECK (d.ppqAt (24000) == Catch::Approx (1.0));
 }
 
-TEST_CASE ("Free-running for an hour: no drift, the same boundaries for every block size (#202)", "[clock][free]")
+TEST_CASE ("Free-running for an hour: no drift, every block size matches its exact long-double grid (#202)", "[clock][free]")
 {
     // The host plays one block from PPQ 3.3, then stops: the clock free-runs at
     // 137 BPM for 20 minutes, then at 91.3 BPM (a tempo change while stopped)
@@ -378,6 +378,23 @@ TEST_CASE ("Free-running for an hour: no drift, the same boundaries for every bl
         REQUIRE (ref.size() == 25568); // 20 min x 137 x 4 + 40 min x 91.3 x 4
         CHECK (got == ref);
     }
+}
+
+TEST_CASE ("prepare() at a new sample rate forgets the free-running position (#202)", "[clock][free]")
+{
+    HostClock c;
+    c.prepare (48000);
+    HostClock::Transport t; // stopped, no position: free-running at 120 BPM
+    t.hasTempo = true;
+    t.bpm = 120;
+    for (int i = 0; i < 10; ++i)
+        c.beginBlock (t, 480);
+    REQUIRE (c.ppqAt (0) == Catch::Approx (0.18)); // 9 x 480 samples at 48 kHz
+    c.prepare (96000);
+    c.beginBlock (t, 480);
+    CHECK (c.ppqAt (0) == 0.0);
+    c.beginBlock (t, 480);
+    CHECK (c.ppqAt (0) == Catch::Approx (0.01)); // 480 samples at 96 kHz, 120 BPM
 }
 
 TEST_CASE ("Tempo is clamped to the hardware range and bad values are ignored", "[clock]")
