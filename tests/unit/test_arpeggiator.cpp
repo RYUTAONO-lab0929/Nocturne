@@ -344,6 +344,48 @@ TEST_CASE ("Arp random: seeded and reproducible, only held notes, every note cov
     CHECK (std::vector<int> (a.begin(), a.begin() + 12) != refPattern (ArpMode::up, keys, 2, 12));
 }
 
+TEST_CASE ("Arp random: draws from the same pass as Up, so an octave copy on a held key counts twice (#202)", "[arp][random]")
+{
+    // Keys 60 and 72 over two octaves: the pass is 60 72 72 84 (72 is a held
+    // key and the octave copy of 60). Random picks a position of that pass, so
+    // 72 comes up twice as often as 60 or 84 -- the same share of the notes as
+    // in Up, Down or Up+Down, which also play 72 twice per pass
+    // (docs/specs/ARPEGGIATOR.md, decision kept in #202).
+    const std::vector<int> keys { 72, 60 };
+    const auto pass = refPass (ArpMode::random, keys, 2);
+    REQUIRE (pass == std::vector<int> { 60, 72, 72, 84 });
+    Rig r;
+    r.settings = arp (ArpMode::random, 2);
+    for (int n : keys)
+        r.key (0, n);
+    const int draws = 4000;
+    r.run (6000LL * draws);
+    const auto got = r.notesOn();
+    REQUIRE ((int) got.size() == draws);
+
+    // Exact: the documented seeded xorshift32 (13, 17, 5), one draw per step,
+    // index = value mod pass length. Written here from the algorithm, not copied.
+    std::uint32_t x = Arpeggiator::kRandomSeed;
+    std::vector<int> want;
+    for (int i = 0; i < draws; ++i)
+    {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        want.push_back (pass[x % pass.size()]);
+    }
+    CHECK (got == want);
+
+    std::map<int, int> counts;
+    for (int n : got)
+        ++counts[n];
+    // Expected 1000 / 2000 / 1000; a merged pass (60 72 84) would give 1333 each.
+    CHECK (counts.size() == 3);
+    CHECK (std::abs (counts[60] - 1000) < 150);
+    CHECK (std::abs (counts[72] - 2000) < 150);
+    CHECK (std::abs (counts[84] - 1000) < 150);
+}
+
 TEST_CASE ("Arp random: a transport loop restarts the same random sequence", "[arp][random][loop]")
 {
     Rig r;
@@ -667,6 +709,57 @@ TEST_CASE ("Arp off: a 17th key drops the oldest key and releases its note", "[a
     for (int i = 0; i <= Arpeggiator::kMaxKeys; ++i)
         want.push_back ({ 1000 + 10 * i, Kind::off, 40 + i, 0.0f });
     CHECK (r.out == want);
+}
+
+TEST_CASE ("Arp off with Hold: released keys pile up (16 at most) and the arp, switched on, plays them all (U-ARP-3, #202)", "[arp][off][hold]")
+{
+    // Arp off, Hold on: 18 keys, each pressed and released before the next, so
+    // every key after the first arrives with no key down. With the arp off that
+    // must not relatch (relatch is an arpeggio rule): the released keys stay in
+    // the list. The 17th and 18th keys drop the oldest (40, then 41), and their
+    // notes are released in the engine. Switching the arp on then plays the 16
+    // keys that remain, Up from 42 to 57.
+    Rig r;
+    ArpSettings held;
+    held.hold = true; // arp off
+    r.settings = held;
+    const int keys = Arpeggiator::kMaxKeys + 2;
+    for (int i = 0; i < keys; ++i)
+        r.key (100 * i, 40 + i, 100 * i + 50, 0.5f);
+    const std::int64_t onAt = 6000 * 4; // free of the host grid: steps every 6000
+    auto on = arp (ArpMode::up, 1, 6, true);
+    r.set (onAt, on);
+    r.run (onAt + 6000 * Arpeggiator::kMaxKeys);
+
+    std::vector<Out> before, after;
+    for (const auto& o : r.out)
+        (o.sample < onAt ? before : after).push_back (o);
+    // Arp off: every key and release passes to the engine, Hold sustains it there.
+    std::vector<Out> wantBefore { { 0, Kind::sustain, 1, 0.0f } };
+    for (int i = 0; i < keys; ++i)
+    {
+        if (i >= Arpeggiator::kMaxKeys)
+            wantBefore.push_back ({ 100 * i, Kind::off, 40 + i - Arpeggiator::kMaxKeys, 0.0f }); // dropped
+        wantBefore.push_back ({ 100 * i, Kind::on, 40 + i, 0.5f });
+        wantBefore.push_back ({ 100 * i + 50, Kind::off, 40 + i, 0.0f });
+    }
+    CHECK (before == wantBefore);
+
+    // Arp on at a step: the engine's sustain goes up, every kept key's played
+    // note is released there, then the arpeggio plays all 16, one per step.
+    REQUIRE (after.size() >= 1 + 16 + 2 * 16);
+    CHECK (after[0] == Out { onAt, Kind::sustain, 0, 0.0f });
+    for (int i = 0; i < Arpeggiator::kMaxKeys; ++i)
+        CHECK (after[(size_t) 1 + (size_t) i] == Out { onAt, Kind::off, 42 + i, 0.0f });
+    std::vector<int> played;
+    for (const auto& o : after)
+        if (o.kind == Kind::on)
+            played.push_back (o.note);
+    std::vector<int> want;
+    for (int i = 0; i < Arpeggiator::kMaxKeys; ++i)
+        want.push_back (42 + i);
+    CHECK (played == want);
+    CHECK (r.arp.keyCount() == Arpeggiator::kMaxKeys);
 }
 
 TEST_CASE ("Arp velocity: each arpeggiated note takes its key's velocity", "[arp][velocity]")

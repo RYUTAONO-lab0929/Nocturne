@@ -299,12 +299,102 @@ TEST_CASE ("Stopped host: internal clock free-runs from the last position, then 
     c.beginBlock (t, 480);
     CHECK (c.ppqAt (0) == 64.0);
 
+    t.playing = false; // stopped again: free-runs on from the host's last position (#202)
+    c.beginBlock (t, 480);
+    CHECK (c.ppqAt (0) == Catch::Approx (64.02));
+    c.beginBlock (t, 480);
+    CHECK (c.ppqAt (0) == Catch::Approx (64.04));
+
     // No transport info at all: default tempo, free-running.
     HostClock d;
     d.prepare (48000);
     d.beginBlock ({}, 24000);
     CHECK (d.getBpm() == HostClock::kDefaultBpm);
     CHECK (d.ppqAt (24000) == Catch::Approx (1.0));
+}
+
+TEST_CASE ("Free-running for an hour: no drift, every block size matches its exact long-double grid (#202)", "[clock][free]")
+{
+    // The host plays one block from PPQ 3.3, then stops: the clock free-runs at
+    // 137 BPM for 20 minutes, then at 91.3 BPM (a tempo change while stopped)
+    // for 40 minutes, 44.1 kHz, sixteenths (4828.47 samples, non-integer). The
+    // reference is long-double arithmetic from the first sample at the new
+    // tempo. Before #202 the position accumulated per block: after an hour,
+    // 1-sample blocks were half a sample late and boundaries moved by a sample
+    // between block sizes.
+    const double sr = 44100, b1 = 137.0, b2 = 91.3, ppq0 = 3.3, step = 0.25;
+    const auto change = (std::int64_t) (sr * 1200), total = (std::int64_t) (sr * 3600);
+    std::vector<std::vector<int>> patterns { { 1 }, { 37 }, { 1021 }, { 2048 } };
+    std::mt19937 rng (202);
+    std::vector<int> odd;
+    for (int i = 0; i < 4001; ++i)
+        odd.push_back (1 + 2 * (int) (rng() % 1024)); // odd sizes 1-2047, varying every block
+    patterns.push_back (odd);
+    for (const auto& pattern : patterns)
+    {
+        INFO ("block pattern starting " << pattern[0] << " (" << pattern.size() << " sizes)");
+        HostClock clock;
+        clock.prepare (sr);
+        HostClock::StepTracker tracker;
+        tracker.stepPpq = step;
+        Steps got;
+        std::int64_t n = 0, changedAt = -1;
+        double worst = 0.0; // block-start position error, samples
+        for (std::size_t b = 0; n < total; ++b)
+        {
+            const int len = (int) std::min<std::int64_t> (pattern[b % pattern.size()], total - n);
+            HostClock::Transport t;
+            t.hasTempo = true;
+            t.bpm = n < change ? b1 : b2;
+            t.hasPosition = true;
+            t.ppq = n == 0 ? ppq0 : 0.0; // ignored while stopped
+            t.playing = n == 0;
+            if (n >= change && changedAt < 0)
+                changedAt = n; // the first block that reports the new tempo
+            clock.beginBlock (t, len);
+            const long double exact = changedAt < 0
+                                          ? ppq0 + (long double) n * b1 / (60.0L * sr)
+                                          : ppq0 + (long double) changedAt * b1 / (60.0L * sr) + (long double) (n - changedAt) * b2 / (60.0L * sr);
+            worst = std::max (worst, (double) std::fabs ((long double) clock.ppqAt (0) - exact) * 60.0 * sr / clock.getBpm());
+            clock.forEachStep (tracker, [&] (int offset, std::int64_t k) { got.emplace_back (n + offset, k); });
+            n += len;
+        }
+        CHECK (worst < 1e-6);
+        // Reference: 137 BPM up to changedAt, then 91.3 BPM from that position.
+        const long double r1 = b1 / (60.0L * sr), r2 = b2 / (60.0L * sr);
+        const long double ppqC = ppq0 + changedAt * r1;
+        Steps ref;
+        for (auto k = (std::int64_t) std::ceil ((ppq0 - 1.0) / step);; ++k)
+        {
+            const long double pos = (long double) k * step;
+            const long double exact = pos < ppqC ? (pos - ppq0) / r1 : changedAt + (pos - ppqC) / r2;
+            const auto s = (std::int64_t) std::ceil (exact - 1e-6L);
+            if (s < 0)
+                continue;
+            if (s >= total)
+                break;
+            ref.emplace_back (s, k);
+        }
+        REQUIRE (ref.size() == 25568); // 20 min x 137 x 4 + 40 min x 91.3 x 4
+        CHECK (got == ref);
+    }
+}
+
+TEST_CASE ("prepare() at a new sample rate forgets the free-running position (#202)", "[clock][free]")
+{
+    HostClock c;
+    c.prepare (48000);
+    HostClock::Transport t; // stopped, no position: free-running at 120 BPM
+    t.hasTempo = true;
+    t.bpm = 120;
+    for (int i = 0; i < 10; ++i)
+        c.beginBlock (t, 480);
+    REQUIRE (c.ppqAt (0) == Catch::Approx (0.18)); // 9 x 480 samples at 48 kHz
+    c.prepare (96000);
+    c.beginBlock (t, 480);
+    CHECK (c.ppqAt (0) == 0.0);
+    c.beginBlock (t, 480);
+    CHECK (c.ppqAt (0) == Catch::Approx (0.01)); // 480 samples at 96 kHz, 120 BPM
 }
 
 TEST_CASE ("Tempo is clamped to the hardware range and bad values are ignored", "[clock]")

@@ -18,7 +18,11 @@
 //
 // When the host is stopped or gives no position, the clock free-runs from the
 // last position at the last known tempo (internal clock), so LFO sync and
-// arpeggiator keep running like the hardware without external clock.
+// arpeggiator keep running like the hardware without external clock. The
+// free-running position is anchor + samples since the anchor * tempo, from an
+// integer sample counter (#202): nothing accumulates per block there either,
+// so block sizes do not matter. The anchor moves only when free-running
+// starts or the tempo changes.
 #pragma once
 
 #include <cmath>
@@ -54,6 +58,9 @@ public:
         bpm = kDefaultBpm;
         blockPpq = 0.0;
         nextFreePpq = 0.0;
+        freeAnchorPpq = 0.0;
+        freeSamples = 0;
+        freeAnchored = false;
         blockLength = 0;
         following = false;
         continuous = false;
@@ -85,12 +92,31 @@ public:
         const double predicted = nextFreePpq;
         const double previousStart = blockPpq;
         const double previousSpan = predicted - previousStart;
-        blockPpq = following ? t.ppq : predicted;
+        blockLength = numSamples > 0 ? numSamples : 0;
+        if (following)
+        {
+            freeAnchored = false;
+            blockPpq = t.ppq;
+            nextFreePpq = blockPpq + blockLength * ppqPerSample();
+        }
+        else
+        {
+            // Free-running: re-anchor where the previous block was heading when
+            // free-running starts or the tempo changes; otherwise count samples.
+            if (! freeAnchored || bpm != freeAnchorBpm)
+            {
+                freeAnchorPpq = predicted;
+                freeAnchorBpm = bpm;
+                freeSamples = 0;
+                freeAnchored = true;
+            }
+            blockPpq = freeAnchorPpq + static_cast<double> (freeSamples) * ppqPerSample();
+            freeSamples += blockLength;
+            nextFreePpq = freeAnchorPpq + static_cast<double> (freeSamples) * ppqPerSample();
+        }
         // Continuous playback: the new start is where the previous block was heading,
         // within half that block's span (tempo ramps). Seeks and loops jump further.
         continuous = serial > 0 && std::fabs (blockPpq - predicted) <= 0.5 * previousSpan + 2.0 * ppqPerSample();
-        blockLength = numSamples > 0 ? numSamples : 0;
-        nextFreePpq = blockPpq + blockLength * ppqPerSample();
         ++serial;
     }
 
@@ -178,6 +204,10 @@ private:
     double sampleRate = 48000.0;
     double bpm = kDefaultBpm;
     double blockPpq = 0.0, nextFreePpq = 0.0;
+    // Free-running position = freeAnchorPpq + freeSamples * ppqPerSample() (#202).
+    double freeAnchorPpq = 0.0, freeAnchorBpm = kDefaultBpm;
+    std::int64_t freeSamples = 0;
+    bool freeAnchored = false;
     int blockLength = 0;
     bool following = false, continuous = false;
     std::uint64_t serial = 0;
