@@ -579,6 +579,13 @@ and listed in [SEQUENCER.md](../specs/SEQUENCER.md).
 - **Back** (`seq_step_back`) — "Sequencer Step Back". Each click erases the last step
   entered; the sequence then ends there [OM p.44]. As Rest/Tie, every click counts.
   Not saved: it always loads off.
+- **Sequence over NRPN.** The sequence itself can be sent as NRPNs [OM p.80]: NRPN 169
+  sets the length (0–63 for 1–64 steps) and NRPN 256–1023 set each step's six notes
+  (12–108) and six velocities (0–127). A note with velocity 0 is left out; a step with
+  no note left is a rest. Values outside those ranges are clamped. They are ignored
+  while Record is on. A received change plays from the next step and marks the project
+  as changed. How the hardware encodes rests and ties is not documented, so these rules
+  are INFERRED (U-SEQ-6, see [SEQUENCER.md](../specs/SEQUENCER.md)).
 
 ### Effects
 
@@ -921,7 +928,7 @@ the full table is in `src/midi/MidiParamMap.h`):
   control, clamped to its range: Bend Range takes 0–24 but stops at 12, the effect
   types take the full lists (0–9 and 0–13), the velocity and aftertouch curves take 0–7, Unison Mode 0–6
   (6 = Chord). NRPN 127/127, an RPN, or CC 121 clears the selection. NRPNs for
-  features Nocturne does not have (BPM, sequence length and step data, Seq Mode / Play Mode, MIDI clock and port
+  features Nocturne does not have (BPM, Seq Mode / Play Mode, MIDI clock and port
   settings, tunings) are ignored. Some value orders are not documented by the
   hardware (LFO shape, effect type, Stereo/Mono: UNVERIFIED).
 - **Timing.** The sound follows a received value at once, at the MIDI event's sample
@@ -1170,7 +1177,7 @@ In the footer, between the value display and the logo:
 - **Arpeggiator and sequencer.** They follow the host's tempo and transport; there is
   no internal BPM, tap tempo or Arp Beat Sync yet, and their notes are not sent to MIDI
   out. The sequencer has no per-step gate, swing amount or Seq Mode / Play Mode
-  settings (U-SEQ-1, U-SEQ-5); sequence step NRPNs are not received yet.
+  settings (U-SEQ-1, U-SEQ-5).
 - **Not implemented yet:** Program Change / bank select over MIDI,
   CC/NRPN transmit (receive is done, [#57](https://github.com/RYUTAONO-lab0929/Nocturne/issues/57)),
   program volume,

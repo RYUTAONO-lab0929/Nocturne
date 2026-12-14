@@ -103,14 +103,15 @@ inline constexpr CcMapping kCcMap[] = {
     { 109, pid::hpfVelocity, E::inferred }, // on/off
 };
 
-// NRPNs with no row are ignored on receive: 62 program volume (no parameter
-// yet), 167 BPM (the host tempo rules, docs/specs/CLOCK.md), 169-171
-// sequence length, Seq Mode and Seq Play Mode (the length is part of the
-// sequence data; the modes' meanings are unknown, U-SEQ-5), 236-1023 name and
-// sequence steps (sequence data, not parameters; receive is a follow-up), 1024-1040 and 1044 globals that select hardware ports,
-// pot behaviour, jacks or tuning Nocturne does not have, 1088 sequencer
-// play/stop. 1027 (MIDI Clock) and 1033 (MIDI Out) are listed in
-// kIgnoredNrpns: REFERENCES #6 requires them to be ignored, never acted on.
+// NRPNs with no row are not parameters: 62 program volume (no parameter
+// yet), 167 BPM (the host tempo rules, docs/specs/CLOCK.md), 170-171 Seq Mode
+// and Seq Play Mode (meanings unknown, U-SEQ-5), 236-255 name characters,
+// 1024-1040 and 1044 globals that select hardware ports, pot behaviour, jacks
+// or tuning Nocturne does not have, 1088 sequencer play/stop: all ignored on
+// receive. 169 Seq Length and 256-1023 step data are sequence data, not
+// parameters: ParamReceiver hands them to the sequencer (kSeqLengthNrpn below,
+// #205). 1027 (MIDI Clock) and 1033 (MIDI Out) are listed in kIgnoredNrpns:
+// REFERENCES #6 requires them to be ignored, never acted on.
 inline constexpr NrpnMapping kNrpnMap[] = {
     { 0, pid::osc1Freq, E::documented },
     { 1, pid::osc1Sync, E::documented },
@@ -205,6 +206,51 @@ inline constexpr NrpnMapping kNrpnMap[] = {
     cannot map them by accident: the tests check they stay unmapped. */
 inline constexpr int kIgnoredNrpns[] = { 1027, 1033 };
 
+/** Sequence data over NRPN (OM p.80; MIDI_IMPLEMENTATION §6, #205). Numbers
+    and printed ranges are DOCUMENTED: 169 Seq Length 0-63; 256-1023 in twelve
+    blocks of 64 numbers, one number per step (steps 1-64): note 1 (256-319),
+    velocity 1 (320-383), note 2 (384-447), ... velocity 6 (960-1023); notes
+    12-108, velocities 0-127. What the values mean beyond that is INFERRED
+    (U-SEQ-6): the sequencer's receiveLength / receiveStepData. */
+inline constexpr int kSeqLengthNrpn = 169;
+inline constexpr int kSeqStepFirstNrpn = 256;
+inline constexpr int kSeqStepLastNrpn = 1023;
+
+constexpr bool isSequenceDataNrpn (int number) noexcept
+{
+    return number == kSeqLengthNrpn || (number >= kSeqStepFirstNrpn && number <= kSeqStepLastNrpn);
+}
+
+/** Where a step-data NRPN (256-1023) writes: step 0-63, note slot 0-5, note or velocity. */
+struct SeqStepField
+{
+    int step = 0, slot = 0;
+    bool velocity = false;
+};
+
+constexpr SeqStepField seqStepField (int number) noexcept
+{
+    const int i = number - kSeqStepFirstNrpn, block = i / 64;
+    return { i % 64, block / 2, block % 2 != 0 };
+}
+
+/** Hands a received sequence-data NRPN to the sequencer (the processor and
+    the soak rig both call this). `seq` takes receiveLength (value) and
+    receiveStepData (step, slot, velocity, value); other numbers do nothing. */
+template <typename Seq>
+void applySequenceNrpn (Seq& seq, int number, int value) noexcept
+{
+    if (! isSequenceDataNrpn (number))
+        return;
+    if (number == kSeqLengthNrpn)
+        seq.receiveLength (value);
+    else
+    {
+        const auto f = seqStepField (number);
+        seq.receiveStepData (f.step, f.slot, f.velocity, value);
+    }
+}
+
 /** Index of a parameter ID in state::kParams, or -1. */
 constexpr int paramIndex (const char* id) noexcept
 {
@@ -252,6 +298,8 @@ constexpr bool nrpnMapIsValid() noexcept
         for (int ignored : kIgnoredNrpns)
             if (m.number == ignored)
                 return false;
+        if (isSequenceDataNrpn (m.number))
+            return false; // sequence data, never a parameter row
         for (std::size_t b = a + 1; b < std::size (kNrpnMap); ++b)
             if (kNrpnMap[b].number == m.number)
                 return false; // duplicate NRPN
@@ -260,5 +308,5 @@ constexpr bool nrpnMapIsValid() noexcept
 }
 } // namespace detail
 static_assert (detail::ccMapIsValid(), "CC rows: known automatable parameter, unreserved CC, no duplicates");
-static_assert (detail::nrpnMapIsValid(), "NRPN rows: known automatable parameter, not ignored or null, no duplicates");
+static_assert (detail::nrpnMapIsValid(), "NRPN rows: known automatable parameter, not ignored, null or sequence data, no duplicates");
 } // namespace nocturne::midi

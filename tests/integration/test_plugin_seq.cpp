@@ -325,6 +325,10 @@ TEST_CASE ("Plug-in sequencer: sequences loaded from another thread while audio 
             p.steps[(size_t) i] = step ({ { 30 + k % 60, 1 + k % 127 }, { 31 + k % 60, 1 + k % 127 } });
         return p;
     };
+    // Built here: step() asserts (REQUIRE), which must not run on the loader thread.
+    std::vector<dsp::SeqPattern> patterns;
+    for (int k = 0; k < 1024; ++k)
+        patterns.push_back (make (k));
     std::atomic<bool> stop { false };
     std::atomic<int> loads { 0 };
     std::thread loader ([&] {
@@ -332,12 +336,12 @@ TEST_CASE ("Plug-in sequencer: sequences loaded from another thread while audio 
         for (int k = 0; ! stop.load(); ++k)
         {
             if (k % 2 == 0)
-                h.p.setSequence (make (k));
+                h.p.setSequence (patterns[(size_t) k % patterns.size()]);
             else
             {
                 // A full session restore, as a host may do off the message thread.
                 const auto text = "<" + h.p.getState().state.getType().toString() + " stateVersion=\"3\"><PARAM id=\"seq_on\" value=\"1\"/>"
-                                  "<SEQUENCE data=\"" + juce::String (state::writeSequenceLines (make (k))).replace ("\n", "&#10;") + "\"/></"
+                                  "<SEQUENCE data=\"" + juce::String (state::writeSequenceLines (patterns[(size_t) k % patterns.size()])).replace ("\n", "&#10;") + "\"/></"
                                   + h.p.getState().state.getType().toString() + ">";
                 if (auto xml = juce::parseXML (text))
                 {
@@ -646,4 +650,194 @@ TEST_CASE ("Plug-in sequencer: a recording marks the project as changed", "[plug
     h.p.getMessageTimer().timerCallback(); // nothing new
     CHECK (listener.changes == before + 1);
     h.p.removeListener (&listener);
+}
+
+namespace
+{
+/** Counts the host notifications that mark the project as modified. */
+struct DirtyListener final : juce::AudioProcessorListener
+{
+    void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+    void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d) override
+    {
+        if (d.nonParameterStateChanged)
+            ++changes;
+    }
+    int changes = 0;
+};
+
+void saveState (NocturneProcessor& p)
+{
+    juce::MemoryBlock mb;
+    p.getStateInformation (mb);
+    REQUIRE (mb.getSize() > 0);
+}
+} // namespace
+
+TEST_CASE ("Plug-in sequencer: a collect that changes nothing never marks the project as changed (#205, P5)",
+           "[plugin][seq][record][dirty]")
+{
+    DirtyListener listener;
+    Host h;
+    h.head.playing = false;
+    dsp::SeqPattern p;
+    p.length = 1;
+    p.steps[0] = step ({ { 50, 100 } });
+    h.p.setSequence (p);
+    h.p.addListener (&listener);
+    h.block (64);
+    // Nothing recorded: saves and timer ticks report nothing.
+    for (int i = 0; i < 3; ++i)
+    {
+        saveState (h.p);
+        h.p.getMessageTimer().timerCallback();
+    }
+    CHECK (listener.changes == 0);
+    // A take that enters exactly the loaded sequence: published, but unchanged.
+    h.set (pid::seqRecord, 1.0f);
+    h.block (64);
+    h.block (64, keys ({ 50 }));
+    h.block (64, keys ({ 50 }, false));
+    h.set (pid::seqRecord, 0.0f);
+    h.block (64);
+    SECTION ("collected by a save first") { saveState (h.p); }
+    SECTION ("collected by the timer") {}
+    h.p.getMessageTimer().timerCallback();
+    h.p.getMessageTimer().timerCallback();
+    saveState (h.p);
+    h.p.getMessageTimer().timerCallback();
+    CHECK (listener.changes == 0);
+    CHECK (h.p.getSequence() == p);
+    h.p.removeListener (&listener);
+}
+
+TEST_CASE ("Plug-in sequencer: a recording a save collected still marks the project as changed (#205)",
+           "[plugin][seq][record][dirty]")
+{
+    DirtyListener listener;
+    Host h;
+    h.head.playing = false;
+    h.p.addListener (&listener);
+    h.set (pid::seqRecord, 1.0f);
+    h.block (64);
+    h.p.getMessageTimer().timerCallback();
+    const int before = listener.changes;
+    h.block (64, keys ({ 50 }));
+    h.block (64, keys ({ 50 }, false));
+    // The host asks for the state (a save, an undo point, a compare) before
+    // the timer runs: the recording goes into that state ...
+    juce::MemoryBlock mb;
+    h.p.getStateInformation (mb);
+    CHECK (h.p.getSequence().length == 1);
+    CHECK (listener.changes == before);
+    // ... and the timer still tells the host, once.
+    h.p.getMessageTimer().timerCallback();
+    CHECK (listener.changes == before + 1);
+    saveState (h.p);
+    h.p.getMessageTimer().timerCallback();
+    CHECK (listener.changes == before + 1);
+    h.p.removeListener (&listener);
+}
+
+TEST_CASE ("Plug-in sequencer: a load after a save collected a recording reports nothing (#205)",
+           "[plugin][seq][record][dirty]")
+{
+    DirtyListener listener;
+    Host h;
+    h.head.playing = false;
+    h.set (pid::seqRecord, 1.0f);
+    h.block (64);
+    h.p.getMessageTimer().timerCallback();
+    h.block (64, keys ({ 50 }));
+    h.block (64, keys ({ 50 }, false));
+    juce::MemoryBlock withRecording;
+    h.p.getStateInformation (withRecording); // collects the recording, not yet reported
+    h.p.addListener (&listener);
+    SECTION ("a session restore")
+    {
+        h.p.setStateInformation (withRecording.getData(), (int) withRecording.getSize());
+    }
+    SECTION ("a sequence load") { h.p.setSequence (demo()); }
+    h.p.getMessageTimer().timerCallback();
+    CHECK (listener.changes == 0); // the loaded project is not modified
+    h.p.removeListener (&listener);
+}
+
+namespace
+{
+/** Several NRPNs in one buffer, in order. */
+juce::MidiBuffer nrpns (std::initializer_list<std::pair<int, int>> numberValue)
+{
+    juce::MidiBuffer m;
+    int pos = 0;
+    for (auto [number, v] : numberValue)
+        for (auto [c, val] : { std::pair { 99, number >> 7 }, { 98, number & 127 }, { 6, v >> 7 }, { 38, v & 127 } })
+            m.addEvent (juce::MidiMessage::controllerEvent (1, c, val), pos++);
+    return m;
+}
+} // namespace
+
+TEST_CASE ("Plug-in sequencer: NRPN 169 and 256-1023 write the sequence, which plays, saves and marks the project (#205)",
+           "[plugin][seq][nrpn]")
+{
+    DirtyListener listener;
+    Host h;
+    h.head.playing = false;
+    h.block (64);
+    h.p.getMessageTimer().timerCallback();
+    h.p.addListener (&listener);
+    // Step 1: C + E (note 1 / velocity 1 at 256 / 320, note 2 / velocity 2 at
+    // 384 / 448); step 2: G (257 / 321); length 2 (169 = 1).
+    h.block (64, nrpns ({ { 256, 60 }, { 257, 67 }, { 320, 100 }, { 321, 90 }, { 384, 64 }, { 448, 80 }, { 169, 1 } }));
+    dsp::SeqPattern want;
+    want.length = 2;
+    want.steps[0] = step ({ { 60, 100 }, { 64, 80 } });
+    want.steps[1] = step ({ { 67, 90 } });
+    h.p.getMessageTimer().timerCallback();
+    CHECK (h.p.getSequence() == want);
+    CHECK (listener.changes == 1); // a real change: the host is told, once
+    h.p.getMessageTimer().timerCallback();
+    CHECK (listener.changes == 1);
+    // Not parameters: no host parameter moved (Play is still off).
+    CHECK (h.get (pid::seqOn) == 0.0f);
+    // Seq Mode, Seq Play Mode, name characters and Seq Play/Stop are not sequence data.
+    h.block (64, nrpns ({ { 170, 1 }, { 171, 1 }, { 236, 65 }, { 1088, 1 } }));
+    h.p.getMessageTimer().timerCallback();
+    CHECK (h.p.getSequence() == want);
+    CHECK (listener.changes == 1);
+    // It plays as loaded: step 1 sounds C and E.
+    h.set (pid::seqOn, 1.0f);
+    h.block (64);
+    CHECK (h.gatedNotes() == std::set<int> { 60, 64 });
+    // Saved with the session and restored.
+    juce::MemoryBlock mb;
+    h.p.getStateInformation (mb);
+    Host h2;
+    h2.p.setStateInformation (mb.getData(), (int) mb.getSize());
+    CHECK (h2.p.getSequence() == want);
+    h.p.removeListener (&listener);
+}
+
+TEST_CASE ("Plug-in sequencer: an NRPN edit made before a newer load never overwrites it (#205)", "[plugin][seq][nrpn]")
+{
+    Host h;
+    h.head.playing = false;
+    h.p.setSequence (demo());
+    h.block (64);
+    // The edit is made on demo() by the audio thread; a load follows on the
+    // message side before the edit is collected: the load wins.
+    h.block (64, nrpns ({ { 320, 1 } }));
+    dsp::SeqPattern other;
+    other.length = 1;
+    other.steps[0] = step ({ { 40, 40 } });
+    h.p.setSequence (other);
+    h.p.getMessageTimer().timerCallback();
+    CHECK (h.p.getSequence() == other);
+    // Out-of-range values clamp: note 0 -> 12, velocity 300 -> 127, length 200 -> 64.
+    h.block (64);
+    h.block (64, nrpns ({ { 256, 0 }, { 320, 300 }, { 169, 200 } }));
+    h.p.getMessageTimer().timerCallback();
+    const auto got = h.p.getSequence();
+    CHECK (got.length == 64);
+    CHECK (got.steps[0] == step ({ { 12, 127 } }));
 }

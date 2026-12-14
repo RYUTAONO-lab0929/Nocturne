@@ -1160,6 +1160,200 @@ TEST_CASE ("Seq store: a recording made before the newest load is dropped, one m
     CHECK (st.get() == loadedA);
 }
 
+namespace
+{
+struct NullSink
+{
+    void noteOn (int, float) noexcept {}
+    void noteOff (int) noexcept {}
+};
+
+// Hand-written decode of the NRPN table (OM p.80), independent of midi::seqStepField.
+void nrpnNote (Sequencer& s, int step1, int slot1, int v) { s.receiveStepData (step1 - 1, slot1 - 1, false, v); }
+void nrpnVel (Sequencer& s, int step1, int slot1, int v) { s.receiveStepData (step1 - 1, slot1 - 1, true, v); }
+} // namespace
+
+TEST_CASE ("Seq NRPN: a dump in table order builds the sequence; the length enters it (#205)", "[seq][nrpn]")
+{
+    Sequencer s;
+    NullSink sink;
+    // As the table orders a dump: every step's note 1, then every velocity 1, then slot 2 ...
+    nrpnNote (s, 1, 1, 60);
+    nrpnNote (s, 2, 1, 62);
+    nrpnNote (s, 3, 1, 64);
+    CHECK (s.pattern().length == 0); // nothing enters before the length
+    CHECK_FALSE (s.takeRecordedChange());
+    nrpnVel (s, 1, 1, 100);
+    nrpnVel (s, 2, 1, 0); // velocity 0: slot left out, the step is a rest
+    nrpnVel (s, 3, 1, 90);
+    nrpnNote (s, 1, 2, 67);
+    nrpnVel (s, 1, 2, 80);
+    nrpnNote (s, 3, 6, 72); // slot 6 with no slot 2-5
+    nrpnVel (s, 3, 6, 70);
+    s.receiveLength (3); // 0-63 is 1-64 steps: 4 steps
+    CHECK (s.takeRecordedChange());
+    CHECK (s.pattern() == pattern ({ notes ({ { 60, 100 }, { 67, 80 } }), kRest, notes ({ { 64, 90 }, { 72, 70 } }), kRest }));
+    // An unchanged value changes nothing; a changed one is published again.
+    nrpnVel (s, 1, 1, 100);
+    s.receiveLength (3);
+    CHECK_FALSE (s.takeRecordedChange());
+    nrpnVel (s, 1, 1, 101);
+    CHECK (s.takeRecordedChange());
+    CHECK (s.pattern().steps[0] == notes ({ { 60, 101 }, { 67, 80 } }));
+    // Velocity to 0 for every slot: a rest; a note value with velocity 0 adds nothing.
+    nrpnVel (s, 1, 1, 0);
+    nrpnVel (s, 1, 2, 0);
+    nrpnNote (s, 1, 4, 50);
+    CHECK (s.pattern().steps[0] == kRest);
+    // A repeated note plays once.
+    nrpnNote (s, 2, 1, 55);
+    nrpnVel (s, 2, 1, 40);
+    nrpnNote (s, 2, 2, 55);
+    nrpnVel (s, 2, 2, 41);
+    CHECK (s.pattern().steps[1] == note (55, 40));
+    s.setPattern ({}, sink);
+}
+
+TEST_CASE ("Seq NRPN: out-of-range values clamp to the printed ranges (#205)", "[seq][nrpn][limits]")
+{
+    Sequencer s;
+    s.receiveLength (16383);
+    CHECK (s.pattern().length == 64);
+    s.receiveLength (-5);
+    CHECK (s.pattern().length == 1);
+    s.receiveLength (0);
+    CHECK (s.pattern().length == 1);
+    nrpnNote (s, 1, 1, 0);      // below 12
+    nrpnVel (s, 1, 1, 16383);   // above 127
+    CHECK (s.pattern().steps[0] == note (12, 127));
+    nrpnNote (s, 1, 1, 109);    // above 108
+    CHECK (s.pattern().steps[0] == note (108, 127));
+    nrpnNote (s, 1, 1, 108);
+    nrpnVel (s, 1, 1, 1);
+    CHECK (s.pattern().steps[0] == note (108, 1));
+    nrpnNote (s, 1, 1, 12);
+    CHECK (s.pattern().steps[0] == note (12, 1));
+    // Addresses outside 64 steps x 6 slots do nothing.
+    s.takeRecordedChange();
+    s.receiveStepData (64, 0, true, 100);
+    s.receiveStepData (-1, 0, true, 100);
+    s.receiveStepData (0, 6, true, 100);
+    s.receiveStepData (0, -1, true, 100);
+    CHECK_FALSE (s.takeRecordedChange());
+    CHECK (s.pattern().steps[0] == note (12, 1));
+}
+
+TEST_CASE ("Seq NRPN: steps past the length wait; a shorter length clears, a longer one brings them back (#205)", "[seq][nrpn][length]")
+{
+    Sequencer s;
+    NullSink sink;
+    s.setPattern (pattern ({ note (40), kTie, notes ({ { 41, 10 }, { 43, 20 } }) }), sink);
+    // Slots start from the loaded steps: slot 2 of step 3 is 43.
+    nrpnVel (s, 3, 2, 30);
+    CHECK (s.pattern().steps[2] == notes ({ { 41, 10 }, { 43, 30 } }));
+    // A tie has no NRPN encoding: a slot left at velocity 0 keeps it a tie; a note makes it a note step.
+    nrpnNote (s, 2, 1, 70);
+    CHECK (s.pattern().steps[1] == kTie);
+    nrpnVel (s, 2, 1, 50);
+    CHECK (s.pattern().steps[1] == note (70, 50));
+    nrpnVel (s, 2, 1, 0);
+    CHECK (s.pattern().steps[1] == kRest);
+    // Step 10, past the length: kept, not entered.
+    nrpnNote (s, 10, 1, 80);
+    nrpnVel (s, 10, 1, 81);
+    CHECK (s.pattern().length == 3);
+    CHECK (s.pattern().steps[9] == kRest);
+    s.receiveLength (9); // 10 steps: 4-9 rests, 10 the note received
+    CHECK (s.pattern().length == 10);
+    CHECK (s.pattern().steps[3] == kRest);
+    CHECK (s.pattern().steps[9] == note (80, 81));
+    s.receiveLength (1); // 2 steps: the rest is cleared (canonical form) ...
+    SeqPattern canon = s.pattern();
+    canon.sanitize();
+    CHECK (s.pattern() == canon);
+    CHECK (s.pattern().steps[2] == kRest);
+    s.receiveLength (9); // ... but what was received comes back
+    CHECK (s.pattern().steps[2] == notes ({ { 41, 10 }, { 43, 30 } }));
+    CHECK (s.pattern().steps[9] == note (80, 81));
+    // A load starts the slots again from the loaded sequence: what was
+    // received before it is gone.
+    s.setPattern (pattern ({ note (30) }), sink);
+    nrpnNote (s, 1, 2, 64);
+    nrpnVel (s, 1, 2, 70);
+    CHECK (s.pattern() == pattern ({ notes ({ { 30, 100 }, { 64, 70 } }) }));
+    s.receiveLength (9);
+    CHECK (s.pattern().steps[2] == kRest);
+    CHECK (s.pattern().steps[9] == kRest);
+}
+
+TEST_CASE ("Seq NRPN: ties are not kept once a slot sounded, nor past a shortened length (#205)", "[seq][nrpn][tie]")
+{
+    Sequencer s;
+    NullSink sink;
+    s.setPattern (pattern ({ note (40), kTie, kTie }), sink);
+    // A write that leaves no slot playing keeps a tie a tie.
+    nrpnNote (s, 2, 1, 50);
+    nrpnVel (s, 2, 3, 0);
+    CHECK (s.pattern().steps[1] == kTie);
+    // A tie that got a velocity and lost it is a rest, not a tie again.
+    nrpnVel (s, 2, 1, 70);
+    CHECK (s.pattern().steps[1] == note (50, 70));
+    nrpnVel (s, 2, 1, 0);
+    CHECK (s.pattern().steps[1] == kRest);
+    // A tie past a shortened length comes back as a rest.
+    s.receiveLength (1); // 2 steps
+    s.receiveLength (2); // 3 steps
+    CHECK (s.pattern() == pattern ({ note (40), kRest, kRest }));
+}
+
+TEST_CASE ("Seq NRPN: ignored while recording; slots follow what recording entered (#205)", "[seq][nrpn][record]")
+{
+    Rig r;
+    r.stopped();
+    r.load (0, pattern ({ note (99) }));
+    r.set (100, recording());
+    r.key (200, 60, 300, 100.0f / 127.0f);
+    r.run (400);
+    REQUIRE (r.seq.isRecording());
+    REQUIRE (r.seq.pattern() == pattern ({ note (60) }));
+    r.seq.takeRecordedChange();
+    r.seq.receiveLength (5);
+    nrpnVel (r.seq, 1, 1, 1);
+    CHECK_FALSE (r.seq.takeRecordedChange());
+    CHECK (r.seq.pattern() == pattern ({ note (60) }));
+    // Record off: NRPNs act again, on the recorded steps.
+    NullSink sink;
+    r.seq.setSettings (SeqSettings {}, 0, sink);
+    REQUIRE_FALSE (r.seq.isRecording());
+    nrpnNote (r.seq, 1, 2, 64);
+    nrpnVel (r.seq, 1, 2, 70);
+    CHECK (r.seq.pattern() == pattern ({ notes ({ { 60, 100 }, { 64, 70 } }) }));
+    CHECK (r.seq.takeRecordedChange());
+}
+
+TEST_CASE ("Seq store: a change taken by a save stays to be reported, once; a load drops it (#205)", "[seq][exchange][dirty]")
+{
+    SequenceStore st;
+    st.set (pattern ({ note (40) }));
+    REQUIRE (st.receive() != nullptr);
+    CHECK_FALSE (st.takeUnreportedChange()); // a load is not a change to report
+    st.publish (pattern ({ note (40) }));    // recorded the same sequence again
+    CHECK (st.get() == pattern ({ note (40) }));
+    CHECK_FALSE (st.takeUnreportedChange()); // unchanged: nothing to report
+    st.publish (pattern ({ note (41) }));
+    CHECK (st.get() == pattern ({ note (41) })); // a save takes the change ...
+    CHECK_FALSE (st.collect());                  // ... so the timer's collect finds nothing new
+    CHECK (st.takeUnreportedChange());           // ... but it is still reported
+    CHECK_FALSE (st.takeUnreportedChange());     // once
+    st.publish (pattern ({ note (42) }));
+    CHECK (st.collect());
+    CHECK (st.takeUnreportedChange());
+    st.publish (pattern ({ note (43) }));
+    CHECK (st.get() == pattern ({ note (43) }));
+    st.set (pattern ({ note (44) })); // a load replaces it before it was reported
+    CHECK_FALSE (st.takeUnreportedChange());
+}
+
 TEST_CASE ("Seq exchange: whole sequences cross threads without tearing, newest wins", "[seq][exchange]")
 {
     SequenceExchange x;

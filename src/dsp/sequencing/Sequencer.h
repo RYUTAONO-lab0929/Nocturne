@@ -149,6 +149,8 @@ public:
     static constexpr int kMaxTicks = 1024;
     /** Transposition reference: "middle C" (OM p.43) taken as MIDI note 60 (INFERRED). */
     static constexpr int kMiddleC = 60;
+    /** Note range of the step-data NRPNs (OM p.80, DOCUMENTED). */
+    static constexpr int kNrpnNoteMin = 12, kNrpnNoteMax = 108;
 
     Sequencer() noexcept { reset(); }
 
@@ -196,8 +198,63 @@ public:
         currentPos = -1;
         transposeBy = 0;
         recordedChange = false;
+        stagingStale = true;
         if (recordingActive)
             beginRecordingState();
+    }
+
+    // ------------------------------------------- sequence data over NRPN (#205)
+    // The NRPN numbering and printed ranges are DOCUMENTED (OM p.80,
+    // midi::applySequenceNrpn decodes them); what the values mean is INFERRED
+    // (U-SEQ-6). A change takes effect from the next tick and is published like
+    // a recording (takeRecordedChange), so it is saved and the host is told.
+    // Ignored while recording, which owns the sequence until it ends.
+
+    /** NRPN 169 Seq Length: 0-63 is a length of 1-64 steps (larger values
+        clamp to 64). A longer length brings in the steps received for those
+        positions (rests where none were), a shorter one clears the steps past it. */
+    void receiveLength (int value) noexcept
+    {
+        if (recordingActive)
+            return;
+        syncStaging();
+        const int len = (value < 0 ? 0 : (value > kSeqMaxSteps - 1 ? kSeqMaxSteps - 1 : value)) + 1;
+        if (len == seq.length)
+            return;
+        for (int i = seq.length; i < len; ++i)
+            seq.steps[(size_t) i] = stagedStep (i, SeqStepKind::rest);
+        for (int i = len; i < seq.length; ++i)
+            seq.steps[(size_t) i] = {};
+        seq.length = len;
+        recordedChange = true;
+    }
+
+    /** NRPN 256-1023: note (12-108, clamped) or velocity (0-127, clamped) of
+        one of a step's six slots. The step plays the slots with velocity 1-127,
+        in slot order; velocity 0 leaves a slot out. A step with no slot playing
+        is a rest, except that a tie no slot write has made sound stays a tie
+        (ties have no NRPN encoding). Ties are not kept otherwise (INFERRED): a
+        tie that got a velocity and then lost it is a rest, and a tie past a
+        shortened length comes back as a rest. A step past the length is kept
+        and enters with a longer length. */
+    void receiveStepData (int step, int slot, bool velocity, int value) noexcept
+    {
+        if (recordingActive || step < 0 || step >= kSeqMaxSteps || slot < 0 || slot >= kSeqMaxNotes)
+            return;
+        syncStaging();
+        auto& st = staging[(size_t) step];
+        if (velocity)
+            st.velocities[(size_t) slot] = static_cast<std::uint8_t> (value < 0 ? 0 : (value > 127 ? 127 : value));
+        else
+            st.notes[(size_t) slot] = static_cast<std::uint8_t> (value < kNrpnNoteMin ? kNrpnNoteMin
+                                                                 : (value > kNrpnNoteMax ? kNrpnNoteMax : value));
+        if (step >= seq.length)
+            return;
+        const SeqStep s = stagedStep (step, seq.steps[(size_t) step].kind);
+        if (s == seq.steps[(size_t) step])
+            return;
+        seq.steps[(size_t) step] = s;
+        recordedChange = true;
     }
 
     /** True once after recording changed the sequence (the caller publishes it). */
@@ -520,6 +577,58 @@ private:
         seq.steps[(size_t) cursor] = {};
         seq.length = cursor;
         recordedChange = true;
+        stagingStale = true;
+    }
+
+    // ------------------------------------------------------------ NRPN data
+
+    /** The six slots of a step as the NRPNs address them: each slot keeps its
+        note while its velocity is 0, so a note and its velocity may arrive in
+        either order (a dump sends every step's note 1, then every velocity 1). */
+    struct StagedStep
+    {
+        std::array<std::uint8_t, kSeqMaxNotes> notes {};
+        std::array<std::uint8_t, kSeqMaxNotes> velocities {};
+    };
+
+    /** After a load or a recording the slots of every step start again from
+        the sequence: a note step's notes in slots 1..count, the other slots
+        empty (middle C, velocity 0, INFERRED); steps past the length (rests in
+        the canonical form) get empty slots, so what was received for them
+        before is gone. Between loads and recordings, steps past the length
+        keep what was received. */
+    void syncStaging() noexcept
+    {
+        if (! stagingStale)
+            return;
+        stagingStale = false;
+        for (int i = 0; i < kSeqMaxSteps; ++i)
+        {
+            const SeqStep& st = seq.steps[(size_t) i];
+            auto& sl = staging[(size_t) i];
+            sl.notes.fill (static_cast<std::uint8_t> (kMiddleC));
+            sl.velocities.fill (0);
+            if (i < seq.length && st.kind == SeqStepKind::note)
+                for (int k = 0; k < st.count; ++k)
+                {
+                    sl.notes[(size_t) k] = st.notes[(size_t) k];
+                    sl.velocities[(size_t) k] = st.velocities[(size_t) k];
+                }
+        }
+    }
+
+    /** The step the slots make: their notes with velocity 1-127 (a repeated
+        note once); none: a tie stays a tie, anything else is a rest. */
+    SeqStep stagedStep (int i, SeqStepKind was) const noexcept
+    {
+        const auto& sl = staging[(size_t) i];
+        SeqStep s;
+        for (int k = 0; k < kSeqMaxNotes; ++k)
+            if (sl.velocities[(size_t) k] > 0)
+                s.addNote (sl.notes[(size_t) k], sl.velocities[(size_t) k]);
+        if (s.count == 0 && was == SeqStepKind::tie)
+            return SeqStep::makeTie();
+        return s;
     }
 
     void appendStep (const SeqStep& s) noexcept
@@ -535,6 +644,7 @@ private:
         seq.steps[(size_t) cursor++] = s;
         seq.length = cursor;
         recordedChange = true;
+        stagingStale = true;
     }
 
     SeqPattern seq;
@@ -553,6 +663,9 @@ private:
     std::array<bool, 128> recDown {};
     int downCount = 0;
     bool recordedChange = false;
+
+    std::array<StagedStep, kSeqMaxSteps> staging {};
+    bool stagingStale = true;
 
     const HostClock* clock = nullptr;
     HostClock::StepTracker tracker;

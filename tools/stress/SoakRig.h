@@ -525,7 +525,9 @@ private:
             {
                 midi::ParamChange change;
                 auto current = [this] (int i) { return live.value ((std::size_t) i); };
-                if (receiver.controller (e.channel, e.note, (int) e.value, current, change))
+                // Sequence data (169, 256-1023) to the sequencer, as handleMidi (#205).
+                auto sequenceData = [this] (int number, int value) noexcept { midi::applySequenceNrpn (seq, number, value); };
+                if (receiver.controller (e.channel, e.note, (int) e.value, current, change, sequenceData))
                 {
                     live.set ((std::size_t) change.index, change.value);
                     mailbox.post ((std::size_t) change.index, change.value);

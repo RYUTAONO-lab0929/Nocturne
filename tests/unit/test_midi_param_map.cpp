@@ -20,6 +20,8 @@
 using namespace nocturne;
 using midi::ParamChange;
 using midi::ParamReceiver;
+using midi::isSequenceDataNrpn;
+using midi::seqStepField;
 
 namespace
 {
@@ -36,6 +38,7 @@ struct Rig
     ParamReceiver rx;
     std::map<int, float> values; // parameter index -> last value written
     std::vector<ParamChange> changes;
+    std::vector<std::pair<int, int>> sequenceData; // (number, value) handed to the sequencer
 
     float current (int i) const
     {
@@ -46,7 +49,9 @@ struct Rig
     bool cc (int number, int value, int channel = 1)
     {
         ParamChange c;
-        const bool hit = rx.controller (channel, number, value, [this] (int i) { return current (i); }, c);
+        const bool hit = rx.controller (
+            channel, number, value, [this] (int i) { return current (i); }, c,
+            [this] (int n, int v) noexcept { sequenceData.emplace_back (n, v); });
         if (hit)
         {
             values[c.index] = c.value;
@@ -315,6 +320,105 @@ TEST_CASE ("MIDI map: unmapped NRPNs change nothing", "[midi][nrpn]")
         }
     CHECK (r.nrpn (16383, 1) == -1.0f);
     CHECK (r.changes.empty());
+    // Of them, only 169 and 256-1023 reach the sequencer (#205).
+    std::set<int> seq;
+    for (auto [n, v] : r.sequenceData)
+    {
+        CHECK (v == 1);
+        seq.insert (n);
+    }
+    CHECK (seq.size() == 1 + 768);
+    CHECK (seq.count (169) == 1);
+    CHECK (*seq.upper_bound (169) == 256);
+    CHECK (*seq.rbegin() == 1023);
+}
+
+TEST_CASE ("NRPN parser: sequence data goes to the sequencer, whole 14-bit values, no stepping (#205)", "[midi][nrpn][seq]")
+{
+    Rig r;
+    for (int n : { 168, 170, 171, 236, 255, 1024, 1088 })
+    {
+        INFO ("NRPN " << n);
+        r.nrpn (n, 1);
+        CHECK (r.sequenceData.empty());
+    }
+    r.nrpn (169, 63);
+    r.nrpn (256, 60);
+    r.nrpn (1023, 16383); // unclamped here: the sequencer clamps
+    REQUIRE (r.sequenceData.size() == 3);
+    CHECK (r.sequenceData[0] == std::pair { 169, 63 });
+    CHECK (r.sequenceData[1] == std::pair { 256, 60 });
+    CHECK (r.sequenceData[2] == std::pair { 1023, 16383 });
+    CHECK (r.changes.size() == 1); // only NRPN 168 (Play) is a parameter
+    // CC 6 alone applies nothing; running data entry repeats; 96 / 97 do not step sequence data.
+    r.sequenceData.clear();
+    r.cc (99, 2);
+    r.cc (98, 0); // 256
+    r.cc (6, 0);
+    CHECK (r.sequenceData.empty());
+    r.cc (38, 64);
+    r.cc (38, 65);
+    r.cc (96, 0);
+    r.cc (97, 0);
+    REQUIRE (r.sequenceData.size() == 2);
+    CHECK (r.sequenceData[1] == std::pair { 256, 65 });
+    // Off or CC-only receive drops it, like any NRPN.
+    r.sequenceData.clear();
+    r.rx.setMode (ParamReceiver::Mode::cc);
+    r.nrpn (256, 60);
+    CHECK (r.sequenceData.empty());
+}
+
+TEST_CASE ("Sequence NRPN dispatch: only 169 and 256-1023 reach the sequencer, at both ends (#205)", "[midi][nrpn][seq]")
+{
+    struct FakeSeq
+    {
+        std::vector<int> lengths;
+        std::vector<std::array<int, 4>> steps; // step, slot, velocity, value
+        void receiveLength (int v) { lengths.push_back (v); }
+        void receiveStepData (int step, int slot, bool velocity, int v) { steps.push_back ({ step, slot, velocity ? 1 : 0, v }); }
+    } seq;
+    for (int n : { 168, 170, 255, 1024, 1088, 0, 16383 })
+        midi::applySequenceNrpn (seq, n, 7);
+    CHECK (seq.lengths.empty());
+    CHECK (seq.steps.empty());
+    midi::applySequenceNrpn (seq, 169, 5);
+    midi::applySequenceNrpn (seq, 256, 60);  // step 1, note 1
+    midi::applySequenceNrpn (seq, 1023, 99); // step 64, velocity 6
+    REQUIRE (seq.lengths == std::vector<int> { 5 });
+    REQUIRE (seq.steps.size() == 2);
+    CHECK (seq.steps[0] == std::array<int, 4> { 0, 0, 0, 60 });
+    CHECK (seq.steps[1] == std::array<int, 4> { 63, 5, 1, 99 });
+}
+
+TEST_CASE ("Sequence NRPN numbers decode as the printed table (#205)", "[midi][nrpn][seq]")
+{
+    // OM p.80: note 1 of steps 1-64 at 256-319, velocity 1 at 320-383, ...,
+    // note 6 at 896-959, velocity 6 at 960-1023.
+    struct Row
+    {
+        int first, slot;
+        bool velocity;
+    };
+    const Row rows[] = { { 256, 0, false }, { 320, 0, true },  { 384, 1, false }, { 448, 1, true },
+                         { 512, 2, false }, { 576, 2, true },  { 640, 3, false }, { 704, 3, true },
+                         { 768, 4, false }, { 832, 4, true },  { 896, 5, false }, { 960, 5, true } };
+    for (const auto& row : rows)
+        for (int step = 0; step < 64; ++step)
+        {
+            const auto f = seqStepField (row.first + step);
+            INFO ("NRPN " << row.first + step);
+            CHECK (f.step == step);
+            CHECK (f.slot == row.slot);
+            CHECK (f.velocity == row.velocity);
+        }
+    CHECK_FALSE (isSequenceDataNrpn (168));
+    CHECK (isSequenceDataNrpn (169));
+    CHECK_FALSE (isSequenceDataNrpn (170));
+    CHECK_FALSE (isSequenceDataNrpn (255));
+    CHECK (isSequenceDataNrpn (256));
+    CHECK (isSequenceDataNrpn (1023));
+    CHECK_FALSE (isSequenceDataNrpn (1024));
 }
 
 TEST_CASE ("NRPN parser: 14-bit assembly, MSB first", "[midi][nrpn]")

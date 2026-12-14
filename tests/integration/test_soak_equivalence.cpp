@@ -5,7 +5,8 @@
 // until the rig is brought back in step, so the soak keeps testing the real path.
 //
 // Parameter CCs and NRPNs (NOC-MIDI-001) are part of the stream, on random
-// channels (ParamReceiver keeps an NRPN selection per channel). Nothing here
+// channels (ParamReceiver keeps an NRPN selection per channel), and so are the
+// sequence-data NRPNs (169 length, 256-1023 steps, #205). Nothing here
 // runs a message loop, so the processor's message timer never fires by itself:
 // at random block boundaries the test does its job on both sides
 // (applyMidiParameterChanges / deliverMidi) and requires the host values (APVTS
@@ -64,8 +65,16 @@ float randomValue (soak::Rng& rng, std::size_t i)
     return u < 0.15 ? s.min : u < 0.3 ? s.max : (float) rng.range (s.min, s.max);
 }
 
+/** A channel's NRPN selection as the stream left it (ParamReceiver's state). */
+struct NrpnSelection
+{
+    bool selected = false;
+    int number = 0, dataMsb = 0;
+};
+using Selections = std::array<NrpnSelection, 16>;
+
 /** One random MIDI event, as a JUCE message and as the rig's event. */
-void randomEvent (soak::Rng& rng, int pos, juce::MidiBuffer& midi, std::vector<soak::Event>& ev)
+void randomEvent (soak::Rng& rng, int pos, juce::MidiBuffer& midi, std::vector<soak::Event>& ev, Selections& selection)
 {
     using E = soak::Event;
     const int note = rng.intIn (30, 90), v7 = rng.intIn (0, 127);
@@ -123,6 +132,7 @@ void randomEvent (soak::Rng& rng, int pos, juce::MidiBuffer& midi, std::vector<s
                 cc (98, m.number & 127);
                 cc (6, v >> 7);
                 cc (38, v & 127);
+                selection[(size_t) (ch - 1)] = { true, m.number, v >> 7 };
             }
             else if (u < 0.95)
                 cc (rng.chance (0.5) ? 96 : 97, 0);
@@ -138,9 +148,37 @@ void randomEvent (soak::Rng& rng, int pos, juce::MidiBuffer& midi, std::vector<s
             midi.addEvent (k == 0 ? juce::MidiMessage::allSoundOff (ch)
                            : k == 1 ? juce::MidiMessage::controllerEvent (ch, 121, 0) : juce::MidiMessage::allNotesOff (ch), pos);
             ev.push_back ({ pos, k == 0 ? E::allSoundOff : k == 1 ? E::resetControllers : E::allNotesOff, 0, 0.0f, ch });
+            if (k == 1)
+                selection[(size_t) (ch - 1)] = {}; // CC 121 clears the NRPN selection
             break;
         }
     }
+}
+
+/** Sequence data (169 length, 256-1023 steps, #205) from its own random
+    stream, at the block's last sample after the other events. The channel's
+    NRPN selection is put back afterwards (or cleared with the null number), so
+    the main stream's later data steps and stray data bytes act as before. */
+void sequenceNrpn (soak::Rng& seqRng, int pos, juce::MidiBuffer& midi, std::vector<soak::Event>& ev, const Selections& selection)
+{
+    const int ch = seqRng.chance (0.5) ? 1 : seqRng.intIn (2, 16);
+    auto cc = [&] (int number, int value) {
+        midi.addEvent (juce::MidiMessage::controllerEvent (ch, number, value), pos);
+        ev.push_back ({ pos, soak::Event::controller, number, (float) value, ch });
+    };
+    const int pick = seqRng.intIn (0, 800);
+    const int number = pick >= 768 ? midi::kSeqLengthNrpn : midi::kSeqStepFirstNrpn + pick;
+    // Mostly in range (lengths 0-63, notes, velocities), sometimes far beyond (the clamps).
+    const int v = seqRng.chance (0.1) ? seqRng.intIn (0, 16383) : seqRng.intIn (0, number == midi::kSeqLengthNrpn ? 70 : 130);
+    cc (99, number >> 7);
+    cc (98, number & 127);
+    cc (6, v >> 7);
+    cc (38, v & 127);
+    const auto& was = selection[(size_t) (ch - 1)];
+    cc (99, was.selected ? was.number >> 7 : 127);
+    cc (98, was.selected ? was.number & 127 : 127);
+    if (was.selected)
+        cc (6, was.dataMsb);
 }
 
 /** Variations of the run that change only the random stream or pin a setting
@@ -283,6 +321,10 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
     // parameter and MIDI stream.
     TestHead head;
     soak::Rng transportRng (seed ^ 0x7e3a9c15u);
+    // Sequence-data NRPNs too (#205), for the same reason.
+    soak::Rng seqRng (seed ^ 0x5e90da7au);
+    Selections selection {};
+    int seqNrpns = 0;
     bool attached = true;
     p.setPlayHead (&head);
     int headlessBlocks = 0, transportChanges = 0;
@@ -449,7 +491,12 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
             pos.push_back (rng.intIn (0, n - 1));
         std::sort (pos.begin(), pos.end());
         for (int at : pos)
-            randomEvent (rng, at, midi, ev);
+            randomEvent (rng, at, midi, ev, selection);
+        if (seqRng.chance (0.3))
+        {
+            sequenceNrpn (seqRng, n - 1, midi, ev, selection);
+            ++seqNrpns;
+        }
 
         buf.setSize (channels, n, false, false, true);
         buf.clear();
@@ -514,6 +561,9 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
         CHECK (delayBlocks >= 15);
     CHECK (transportChanges >= 10);
     CHECK (headlessBlocks >= 50);
+    INFO ("sequence NRPNs " << seqNrpns);
+    // Sequence-data NRPNs (#205), about 0.3 per block: 128 / 135 / 117 with these seeds.
+    CHECK (seqNrpns >= 60);
     for (std::size_t i = 0; i < state::kParamCount; ++i)
         REQUIRE (c.liveValue (i) == p.getLiveValue (state::kParams[i].id));
     REQUIRE (deliverBoth()); // what is still pending, then every host value agrees
