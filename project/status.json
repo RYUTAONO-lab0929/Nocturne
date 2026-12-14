@@ -36,7 +36,8 @@
     "#170 Mono fold decision",
     "#181 pluginval with GUI",
     "follow-ups #192-#194, #202, #205",
-    "#219 factory preset review nits"
+    "#219 factory preset review nits",
+    "#226 arp re-trigger after an MPE zone change"
   ],
   "ableton_verified": false,
   "ci": "GitHub Actions macos-15-arm64. Main: 38f4a79 had the flaky GUI test failure (#214, fixed by #215); 37247ac and 78744b9 had DSP jobs cancelled for lack of a macOS arm64 runner (capacity), not test failures (on 78744b9 the plug-in and pytest jobs passed); dff77a4, ed3c948, 125a1f0, 23fe921, 62ec213, 6714cbe, a13a257, a16e197 and 4df9e56 all 3 jobs SUCCESS; 12cbddc run in progress when written, not yet confirmed green",
