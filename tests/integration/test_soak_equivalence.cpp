@@ -567,7 +567,8 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
     REQUIRE (energy > 1.0); // something was played, so equality means something
     // Every path ran: values played while pending, deliveries that wrote
     // received values to the host, and host writes after a delivery. The seeds
-    // above give at least 248 / 101 / 155 / 105; these limits keep a margin
+    // above give at least 256 / 86 / 156 / 102 (248 / 101 / 155 / 105 before
+    // arp_beat_sync, #202, shifted the parameter stream); these limits keep a margin
     // and still catch a path that runs several times less often (#243).
     // Re-measure the per-seed counts if the loop's RNG consumption changes.
     CHECK (pendingBlocks >= 100);
@@ -581,9 +582,10 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
     // changes, and blocks with no head or no position.
     INFO ("arp " << arpBlocks << ", seq " << seqBlocks << ", LFO sync " << lfoBlocks << ", synced delay " << delayBlocks
           << ", transport changes " << transportChanges << ", headless " << headlessBlocks);
-    // Per path, with these seeds at least: arpeggiator 20, sequencer 107, LFO
-    // sync 24, synced delay 32 (sections 1 and 2; 0 in section 3, where every
-    // effect setting is random); transport changes 21, headless blocks 111.
+    // Per path, with these seeds at least: arpeggiator 20, sequencer 127, LFO
+    // sync 35, synced delay 157 (sections 1 and 2; 0 in section 3, where every
+    // effect setting is random); transport changes 21, headless blocks 111
+    // (before #202: 20, 107, 24, 32, 21, 111).
     // The limits keep a margin.
     CHECK (arpBlocks >= 10);
     CHECK (seqBlocks >= 50);
