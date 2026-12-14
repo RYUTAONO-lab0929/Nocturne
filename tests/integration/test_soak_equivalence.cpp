@@ -186,11 +186,11 @@ void sequenceNrpn (soak::Rng& seqRng, int pos, juce::MidiBuffer& midi, std::vect
 struct Variant
 {
     bool lfoSyncOff = false; // LFO sync held off, so the parameter stream shifts
-    // Clock Value held at 32nd notes in the forced sequencer window, or at 16th
-    // notes where the seed already has 32nd notes when the window opens (seed 10
-    // would otherwise play exactly its plain run, #253). Neither consumes the
-    // random stream.
-    bool clock32nd = false;
+    // Clock Value held at this index in the forced sequencer window (9: 32nd
+    // notes, 6: 16th notes; negative: not held). Holding it draws no random
+    // numbers. The sweep holds 32nd notes, and 16th notes only for a seed whose
+    // 32nd-note run plays exactly its plain run (#253: seed 10).
+    float clockPin = -1.0f;
     bool floors = true;      // the per-path floors, measured for the committed seeds only
 };
 
@@ -360,7 +360,6 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
     juce::AudioBuffer<float> buf (channels, std::max (maxBlock, maxBlock2));
     RunStats run;
     auto& energy = run.energy;
-    float clockPin = 9.0f; // 32nd notes (the clock32nd variant)
 
     std::array<std::atomic<float>*, state::kParamCount> raw {};
     for (std::size_t i = 0; i < state::kParamCount; ++i)
@@ -487,8 +486,6 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
         {
             if (b == kSeqFrom)
             {
-                if (c.values[*state::indexOf (pid::clockValue)] == 9.0f)
-                    clockPin = 6.0f; // 16th notes, so the pin changes the run
                 dsp::SeqPattern seq;
                 seq.length = 16;
                 for (int s = 0; s < seq.length; ++s)
@@ -499,8 +496,8 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
             for (const auto& [id, v] : { std::pair { pid::seqOn, 1.0f }, std::pair { pid::seqRecord, 0.0f } })
                 if (c.values[*state::indexOf (id)] != v)
                     setBoth (p, c, *state::indexOf (id), v);
-            if (variant.clock32nd && c.values[*state::indexOf (pid::clockValue)] != clockPin)
-                setBoth (p, c, *state::indexOf (pid::clockValue), clockPin);
+            if (variant.clockPin >= 0.0f && c.values[*state::indexOf (pid::clockValue)] != variant.clockPin)
+                setBoth (p, c, *state::indexOf (pid::clockValue), variant.clockPin);
         }
         juce::MidiBuffer midi;
         std::vector<soak::Event> ev;
@@ -781,28 +778,49 @@ TEST_CASE ("Soak rig equivalence holds over a seed sweep (#250)", "[.][soak-swee
     constexpr Setup setups[] = { { 48000.0, 128, 2, 44100.0, 512, true },
                                  { 96000.0, 333, 2, 192000.0, 64, true },
                                  { 44100.0, 64, 1, 176400.0, 200, false } };
-    constexpr Variant variants[] = { { false, false, false }, { true, false, false }, { false, true, false } };
+    constexpr Variant variants[] = { { false, -1.0f, false }, { true, -1.0f, false }, { false, 9.0f, false } };
+    constexpr Variant clock16th { false, 6.0f, false };
     constexpr std::uint64_t kSeeds = 24;
-    int runs = 0;
+    int runs = 0, clockFallbacks = 0;
     for (std::uint64_t seed = 1; seed <= kSeeds; ++seed)
     {
+        const auto& s = setups[seed % std::size (setups)];
+        auto run = [&] (const Variant& variant, RunStats& stats) {
+            return firstMismatch (s.rate, s.block, s.channels, seed, s.rate2, s.block2, s.holdDelay, variant, &stats);
+        };
         RunStats plain;
+        int plainResult = 0;
         for (std::size_t v = 0; v < std::size (variants); ++v)
         {
-            const auto& s = setups[seed % std::size (setups)];
             INFO ("seed " << seed << ", setup " << seed % std::size (setups) << ", variant " << v);
             RunStats stats;
-            CHECK (firstMismatch (s.rate, s.block, s.channels, seed, s.rate2, s.block2, s.holdDelay, variants[v], &stats) == -1);
+            int result = run (variants[v], stats);
             // Each variant plays something other than the plain run, or it adds
-            // nothing (#253: Clock Value at 32nd notes did not change seed 10).
+            // nothing (#253). Compared only when both runs matched throughout:
+            // a mismatch leaves a partial hash.
+            const bool compare = v > 0 && plainResult == -1 && result == -1;
+            if (compare && variants[v].clockPin >= 0.0f && stats.outputHash == plain.outputHash)
+            {
+                // The seed already plays 32nd notes in the window (seed 10):
+                // 16th notes instead, so the pin changes the run.
+                ++clockFallbacks;
+                UNSCOPED_INFO ("seed " << seed << ": Clock Value variant at 16th notes");
+                result = run (clock16th, stats);
+            }
+            CHECK (result == -1);
             if (v == 0)
+            {
                 plain = stats;
-            else
+                plainResult = result;
+            }
+            else if (compare && result == -1)
                 CHECK (stats.outputHash != plain.outputHash);
             ++runs;
         }
     }
     CHECK (runs == 72);
+    // Most seeds keep 32nd notes, where #250 showed up (1 falls back today).
+    CHECK (clockFallbacks <= 3);
 }
 
 TEST_CASE ("Soak rig follows the processor through CC 7, CC 74 and NRPN 167 (#193)", "[plugin][soak]")
