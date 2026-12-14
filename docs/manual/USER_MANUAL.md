@@ -959,14 +959,21 @@ note's Y axis), are not saved, and stay through CC 121, All Notes / Sound Off an
 audio restart, like the mod wheel (CC 121 leaves them, as MIDI RP-015 has it). A new
 instance starts at full volume and no brightness. Volume moves at the audio block
 with a 20 ms glide, as the Master Volume knob; brightness glides like the cutoff knob.
-A CC 7 or 74 you assign with MIDI learn moves that control instead. NRPN 167 sets the
-clock from the next audio block on; CC 96 / 97 do not step it.
+A CC 7 or 74 you assign with MIDI learn moves that control instead. CC 74 counts up
+from 0 (no change): gear or files that send 64 as the neutral value (GM2-style files,
+an MPE controller such as a Seaboard or LinnStrument with MPE off) add 64 semitones
+here, so the filter opens far (I). NRPN 167 sets the clock from the next audio block
+on; CC 96 / 97 do not step it. The received tempo stays for the life of the plug-in
+instance (it is not saved): whenever the host stops reporting a tempo later, the clock
+runs at the last BPM received (I).
+
+Not received, by design: CC 39 (volume LSB; CC 7 alone sets the volume, I) and CC 3
+(BPM in the hardware's CC list: a 0–127 value cannot hold 30–250 and the scaling is
+not documented; use NRPN 167).
 
 **Not received yet (planned):**
 
-- MIDI output of parameter changes (Param Xmit). CC 39 (volume LSB) is ignored: CC 7
-  alone sets the volume. CC 3 (BPM in the hardware's CC list) is not received: a 0–127
-  value cannot hold 30–250 and the scaling is not documented; use NRPN 167.
+- MIDI output of parameter changes (Param Xmit).
 - Program Change and bank select (MIDI): not yet; presets are chosen in the editor
   (see Presets). CC 0 / 32 stay reserved for it.
 - MIDI output (arpeggiator / sequencer notes): [#48](https://github.com/RYUTAONO-lab0929/Nocturne/issues/48),
