@@ -245,6 +245,35 @@ measured for the committed seeds only.
 | CC 121 keeps the pedal | fail | CC 121 fails (both) | 37 (17 seeds) |
 | prepare skips `seq.reset()` | fail (block 202) | pass | 13 (10 seeds) |
 
+#253 (follow-ups from the #252 review) tightened the sweep without touching the committed sections
+(their RNG stream and counts are unchanged):
+
+- **Liveness.** Summed energy rests on a few loud notes (quietest run 0.027, against the old floor
+  of 0.01). Each run must now also be audible (block peak above 1e-4, -80 dBFS) in at least 20 of
+  its 400 blocks; the fewest over the 72 runs is 69 (seed 23, plain), so the margin is 3.45x. The
+  energy floor stays as a backstop, lowered to 0.001 (27x below 0.027). For reference, the fewest
+  non-zero output samples in a run is 15 058 (seed 11 with Clock Value pinned; the count depends on
+  block sizes and tails, so it is not used as the floor). Local engineering numbers, Release, not
+  MEASURED data.
+- **Invariant.** The sweep keeps `resyncs <= deliveredValues`, which holds for every seed.
+- **Clock Value variant.** Seed 10 already has Clock Value at 32nd notes when the sequencer window
+  opens, so pinning 32nd notes played exactly its plain run. The variant now pins 16th notes where
+  the seed already has 32nd notes there (seed 10 only; no random numbers are drawn for it), and the
+  sweep requires each variant's output (an FNV-1a hash of every sample's bits) to differ from the
+  plain run's for the same seed. Seed 7 was not affected: its output changes, by little energy.
+- **CI.** The sweep step has `timeout-minutes: 5` (about 26 s in CI), as the pluginval step has a
+  timeout of its own.
+
+| mutant (test, #253) | sweep result |
+|---|---|
+| output zeroed on both sides (equal, silent) | 72 of 72 runs fail the audible-block floor (0 >= 20); committed sections fail too |
+| output kept in one block of 25 only, both sides | 72 of 72 runs fail the audible-block floor (2-14 blocks) |
+| `resyncs <= deliveredValues` flipped | 72 of 72 runs fail |
+| resyncs over-counted (4 per resync) | 72 of 72 runs fail the invariant |
+| seed 10's 16th-note pin reverted (32nd always) | seed 10's Clock Value variant fails (output equals the plain run) |
+
+The step timeout cannot be tested locally; `actionlint` accepts the workflow.
+
 Reverting the hot patch to the first version is not caught by a test: it still passes `headroom`,
 with less margin (see "Hot probe patch").
 

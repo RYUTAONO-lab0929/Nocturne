@@ -186,8 +186,22 @@ void sequenceNrpn (soak::Rng& seqRng, int pos, juce::MidiBuffer& midi, std::vect
 struct Variant
 {
     bool lfoSyncOff = false; // LFO sync held off, so the parameter stream shifts
-    bool clock32nd = false;  // Clock Value held at 32nd notes in the forced sequencer window
+    // Clock Value held at 32nd notes in the forced sequencer window, or at 16th
+    // notes where the seed already has 32nd notes when the window opens (seed 10
+    // would otherwise play exactly its plain run, #253). Neither consumes the
+    // random stream.
+    bool clock32nd = false;
     bool floors = true;      // the per-path floors, measured for the committed seeds only
+};
+
+/** What a run played, for the sweep's liveness and variant checks (#253). */
+struct RunStats
+{
+    /** A block is audible when its output peak is above this (-80 dBFS). */
+    static constexpr float kAudiblePeak = 1.0e-4f;
+    double energy = 0.0;
+    int audibleBlocks = 0;
+    std::uint64_t outputHash = 14695981039346656037ull; // FNV-1a over the output's bits
 };
 
 bool keepAudible (std::size_t i, const Variant& v)
@@ -288,7 +302,7 @@ struct NoTap : soak::StageTap
 /** Returns the index of the first block whose output differs, or -1. At block
     200 both sides are prepared again at rate2 / maxBlock2. */
 int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, double rate2, int maxBlock2, bool holdDelay,
-                   const Variant& variant = {})
+                   const Variant& variant = {}, RunStats* stats = nullptr)
 {
     NocturneProcessor p;
     soak::Chain c;
@@ -344,7 +358,9 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
 
     NoTap tap;
     juce::AudioBuffer<float> buf (channels, std::max (maxBlock, maxBlock2));
-    double energy = 0.0;
+    RunStats run;
+    auto& energy = run.energy;
+    float clockPin = 9.0f; // 32nd notes (the clock32nd variant)
 
     std::array<std::atomic<float>*, state::kParamCount> raw {};
     for (std::size_t i = 0; i < state::kParamCount; ++i)
@@ -471,6 +487,8 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
         {
             if (b == kSeqFrom)
             {
+                if (c.values[*state::indexOf (pid::clockValue)] == 9.0f)
+                    clockPin = 6.0f; // 16th notes, so the pin changes the run
                 dsp::SeqPattern seq;
                 seq.length = 16;
                 for (int s = 0; s < seq.length; ++s)
@@ -481,8 +499,8 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
             for (const auto& [id, v] : { std::pair { pid::seqOn, 1.0f }, std::pair { pid::seqRecord, 0.0f } })
                 if (c.values[*state::indexOf (id)] != v)
                     setBoth (p, c, *state::indexOf (id), v);
-            if (variant.clock32nd && c.values[*state::indexOf (pid::clockValue)] != 9.0f)
-                setBoth (p, c, *state::indexOf (pid::clockValue), 9.0f); // 32nd notes
+            if (variant.clock32nd && c.values[*state::indexOf (pid::clockValue)] != clockPin)
+                setBoth (p, c, *state::indexOf (pid::clockValue), clockPin);
         }
         juce::MidiBuffer midi;
         std::vector<soak::Event> ev;
@@ -506,6 +524,7 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
             c.process (n, ev.data(), (int) ev.size(), transport, tap);
         }
         head.advance (n, rate);
+        float peak = 0.0f;
         for (int ch = 0; ch < channels; ++ch)
         {
             const float* want = buf.getReadPointer (ch);
@@ -513,8 +532,13 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
             if (std::memcmp (want, got, sizeof (float) * (size_t) n) != 0)
                 return b;
             for (int i = 0; i < n; ++i)
+            {
                 energy += (double) want[i] * want[i];
+                peak = std::max (peak, std::abs (want[i]));
+                run.outputHash = (run.outputHash ^ std::bit_cast<std::uint32_t> (want[i])) * 1099511628211ull;
+            }
         }
+        run.audibleBlocks += peak > RunStats::kAudiblePeak ? 1 : 0;
         // Received values the host side (APVTS / rig values) does not have yet.
         for (std::size_t i = 0; i < state::kParamCount; ++i)
             if (p.getLiveValue (state::kParams[i].id) != raw[i]->load())
@@ -523,10 +547,20 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
                 break;
             }
     }
+    if (stats != nullptr)
+        *stats = run;
     if (! variant.floors)
     {
-        // Something was played (the quietest of the sweep's runs: 0.027).
-        REQUIRE (energy > 0.01);
+        // Something was played. Summed energy depends on a few loud notes (the
+        // quietest of the sweep's 72 runs: 0.027), so the run must also be
+        // audible in many blocks: at least 69 of the 400 in every run of the
+        // sweep (seed 23, plain); a run that is silent, or audible only now
+        // and then, fails (#253). The energy floor is a backstop only.
+        INFO ("audible blocks " << run.audibleBlocks << ", energy " << energy);
+        REQUIRE (run.audibleBlocks >= 20);
+        REQUIRE (energy > 0.001);
+        // The upper bound of the committed sections, which holds for every seed.
+        CHECK (resyncs <= deliveredValues);
         for (std::size_t i = 0; i < state::kParamCount; ++i)
             REQUIRE (c.liveValue (i) == p.getLiveValue (state::kParams[i].id));
         REQUIRE (deliverBoth());
@@ -718,6 +752,10 @@ TEST_CASE ("Soak rig follows the processor through CC 120 / 121 / 123 with the s
     }
     // The case is the one that matters: the pedal is up after CC 120 / 121, so
     // the released key ends; after CC 123 it is still down and holds the key.
+    // Only with the sequencer off: the sequencer's notes (48-57) are held in the
+    // engine too and lie below the played keys, so at block 7 lowestHeldNote
+    // would follow the pattern's step, not whether the pedal held key 64. With
+    // the sequencer playing, the bit-for-bit comparison above still runs.
     if (! seqOn)
         CHECK (lowestAfterRelease == (code == 123 ? 64 : -1));
 }
@@ -747,13 +785,23 @@ TEST_CASE ("Soak rig equivalence holds over a seed sweep (#250)", "[.][soak-swee
     constexpr std::uint64_t kSeeds = 24;
     int runs = 0;
     for (std::uint64_t seed = 1; seed <= kSeeds; ++seed)
+    {
+        RunStats plain;
         for (std::size_t v = 0; v < std::size (variants); ++v)
         {
             const auto& s = setups[seed % std::size (setups)];
             INFO ("seed " << seed << ", setup " << seed % std::size (setups) << ", variant " << v);
-            CHECK (firstMismatch (s.rate, s.block, s.channels, seed, s.rate2, s.block2, s.holdDelay, variants[v]) == -1);
+            RunStats stats;
+            CHECK (firstMismatch (s.rate, s.block, s.channels, seed, s.rate2, s.block2, s.holdDelay, variants[v], &stats) == -1);
+            // Each variant plays something other than the plain run, or it adds
+            // nothing (#253: Clock Value at 32nd notes did not change seed 10).
+            if (v == 0)
+                plain = stats;
+            else
+                CHECK (stats.outputHash != plain.outputHash);
             ++runs;
         }
+    }
     CHECK (runs == 72);
 }
 

@@ -102,6 +102,8 @@ jobs:
           cmake --build --preset release --target nocturne_plugin_tests
           ./build/release/nocturne_plugin_tests_artefacts/Release/nocturne_plugin_tests
       - name: Soak equivalence seed sweep (#250, hidden from the default run)
+        # About 26 s in CI; the step timeout bounds a hang well below the job limit (#253).
+        timeout-minutes: 5
         run: ./build/release/nocturne_plugin_tests_artefacts/Release/nocturne_plugin_tests "[soak-sweep]"
       - name: Upload GUI snapshot diffs (on failure)
         if: failure()
