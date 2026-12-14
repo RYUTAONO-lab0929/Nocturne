@@ -508,6 +508,7 @@ private:
                 seq.allNotesOff (sink);
                 arp.clearKeys (sink);
                 engine.allSoundOff();
+                arp.setPedal (false, sink); // the panic message lifts the pedal (#200); CC 123 does not (#250)
                 break;
             case Event::pitchWheel:
                 pitchWheel = e.value;

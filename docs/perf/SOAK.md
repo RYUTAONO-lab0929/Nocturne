@@ -139,6 +139,7 @@ A failure prints the check, the simulated time and the seed; the same seed repla
 | `stress.soak_detects_dead_engine` | `--inject dropout` (engine output zeroed) must trip `dropout` |
 | `stress.soak_detects_cold_headroom` | `--inject cold` (the probe does not load the hot patch) must trip `headroom` |
 | `stress.soak_detects_warm_headroom` | `--inject warm` (a patch just below full scale: Master Volume peak 0.917-0.956) must trip `headroom`, so a limit set below 1 is caught |
+| `stress.soak_equivalence_sweep` | the `[soak-sweep]` test in `nocturne_plugin_tests` (plug-in builds only): the equivalence test over 72 seeded runs (#250), about 15 s in Release |
 
 Faults are injected by the rig (after Master Volume; `dropout` after the engine; `stuck` and
 `alloff` by dropping a probe event, `cold` by skipping the hot patch, `warm` by replacing it with a
@@ -224,6 +225,25 @@ After #192 (temporary edits, each reverted):
 | `-ffp-contract=fast` | `build.fp_contract_pinned` and the unit test (fusion across statements) fail |
 | `-ffp-contract=off` | `build.fp_contract_pinned` and the unit test (no fusion within an expression) fail |
 | flag removed | `build.fp_contract_pinned` fails; the unit test passes (Apple clang's default is `on`) |
+
+#250: the rig did not lift the sustain pedal at All Sound Off (CC 120), which the processor has
+done since #200 (`arp.setPedal (false, sink)`). With the pedal down at a CC 120, the rig's engine
+kept sustaining, and the next released note (often the sequencer's) sounded on in the rig only. The
+committed seeds never reached that; holding LFO sync off (which only shifts the random stream) or
+Clock Value at 32nd notes in the sequencer window did. The rig now lifts the pedal. Two tests keep
+it in step: "Soak rig follows the processor through CC 120 / 121 / 123 with the sustain pedal down"
+(default run, each message with the sequencer off and playing) and the hidden `[soak-sweep]` test,
+`stress.soak_equivalence_sweep` (seeds 1-24, each in one of the three section setups, plain, with
+LFO sync held off and with Clock Value at 32nd notes in the sequencer window: 72 runs, about 15 s
+in Release). The sweep checks output, live and host values and sequences; the per-path floors are
+measured for the committed seeds only.
+
+| mutant (rig) | committed sections | CC 120 / 121 / 123 test | sweep (runs failing of 72) |
+|---|---|---|---|
+| #250 fix reverted (pedal kept at CC 120) | pass | CC 120 fails (both) | 26 (13 seeds) |
+| CC 123 lifts the pedal | pass | CC 123 fails (both) | 16 (7 seeds) |
+| CC 121 keeps the pedal | fail | CC 121 fails (both) | 37 (17 seeds) |
+| prepare skips `seq.reset()` | fail (block 202) | pass | 13 (10 seeds) |
 
 Reverting the hot patch to the first version is not caught by a test: it still passes `headroom`,
 with less margin (see "Hot probe patch").

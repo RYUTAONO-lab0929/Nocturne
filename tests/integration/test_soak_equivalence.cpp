@@ -21,6 +21,7 @@
 // clock) are compared too. Halfway through, both are prepared again at a new
 // sample rate and maximum block size, as a host does.
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <array>
@@ -142,8 +143,19 @@ void randomEvent (soak::Rng& rng, int pos, juce::MidiBuffer& midi, std::vector<s
     }
 }
 
-bool keepAudible (std::size_t i)
+/** Variations of the run that change only the random stream or pin a setting
+    (#250): the committed sections use none; the sweep below uses them all. */
+struct Variant
 {
+    bool lfoSyncOff = false; // LFO sync held off, so the parameter stream shifts
+    bool clock32nd = false;  // Clock Value held at 32nd notes in the forced sequencer window
+    bool floors = true;      // the per-path floors, measured for the committed seeds only
+};
+
+bool keepAudible (std::size_t i, const Variant& v)
+{
+    if (v.lfoSyncOff && i == *state::indexOf (pid::lfoSync))
+        return true;
     for (const char* id : { pid::osc1Level, pid::lpfCutoff, pid::aenvS, pid::aenvAmount, pid::masterVolume })
         if (i == *state::indexOf (id))
             return true;
@@ -237,7 +249,8 @@ struct NoTap : soak::StageTap
 
 /** Returns the index of the first block whose output differs, or -1. At block
     200 both sides are prepared again at rate2 / maxBlock2. */
-int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, double rate2, int maxBlock2, bool holdDelay)
+int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, double rate2, int maxBlock2, bool holdDelay,
+                   const Variant& variant = {})
 {
     NocturneProcessor p;
     soak::Chain c;
@@ -253,6 +266,8 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
     setBoth (p, c, *state::indexOf (pid::aenvS), 127.0f);
     setBoth (p, c, *state::indexOf (pid::aenvAmount), 127.0f);
     setBoth (p, c, *state::indexOf (pid::masterVolume), 0.8f);
+    if (variant.lfoSyncOff)
+        setBoth (p, c, *state::indexOf (pid::lfoSync), 0.0f);
     if (holdDelay)
     {
         setBoth (p, c, *state::indexOf (pid::fxOn), 1.0f);
@@ -370,7 +385,7 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
         for (int k = rng.intIn (0, 3); k > 0; --k)
         {
             const auto i = (std::size_t) rng.intIn (0, (int) state::kParamCount - 1);
-            if (state::kParams[i].automatable && ! keepAudible (i) && ! (holdDelay && keepSyncedDelay (i)))
+            if (state::kParams[i].automatable && ! keepAudible (i, variant) && ! (holdDelay && keepSyncedDelay (i)))
                 setBoth (p, c, i, randomValue (rng, i));
         }
         // A host write to a parameter MIDI moved: usually back to its value
@@ -424,6 +439,8 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
             for (const auto& [id, v] : { std::pair { pid::seqOn, 1.0f }, std::pair { pid::seqRecord, 0.0f } })
                 if (c.values[*state::indexOf (id)] != v)
                     setBoth (p, c, *state::indexOf (id), v);
+            if (variant.clock32nd && c.values[*state::indexOf (pid::clockValue)] != 9.0f)
+                setBoth (p, c, *state::indexOf (pid::clockValue), 9.0f); // 32nd notes
         }
         juce::MidiBuffer midi;
         std::vector<soak::Event> ev;
@@ -458,6 +475,16 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
                 ++pendingBlocks;
                 break;
             }
+    }
+    if (! variant.floors)
+    {
+        // Something was played (the quietest of the sweep's runs: 0.027).
+        REQUIRE (energy > 0.01);
+        for (std::size_t i = 0; i < state::kParamCount; ++i)
+            REQUIRE (c.liveValue (i) == p.getLiveValue (state::kParams[i].id));
+        REQUIRE (deliverBoth());
+        REQUIRE (c.sequence() == p.getSequence());
+        return -1;
     }
     REQUIRE (energy > 1.0); // something was played, so equality means something
     // Every path ran: values played while pending, deliveries that wrote
@@ -558,4 +585,124 @@ TEST_CASE ("Soak rig host write equals the APVTS after applyMidiParameterChanges
     CHECK (keptOld >= 400);
     CHECK (keptOld <= moved);
     CHECK (moved >= 20); // values that do not survive the round trip exactly
+}
+
+TEST_CASE ("Soak rig follows the processor through CC 120 / 121 / 123 with the sustain pedal down (#250)", "[plugin][soak]")
+{
+    // #250: the rig left the pedal down at All Sound Off, where the processor
+    // lifts it (#200); with the pedal down at CC 120 the two drifted apart at
+    // the next released note, the sequencer's included. The random stream above
+    // only reaches this with some seeds, so the case is spelled out here, for
+    // each channel-mode message, with the sequencer off and playing.
+    JuceSession session;
+    const int code = GENERATE (120, 121, 123);
+    const bool seqOn = GENERATE (false, true);
+    INFO ("CC " << code << (seqOn ? ", sequencer playing" : ", sequencer off"));
+    NocturneProcessor p;
+    soak::Chain c;
+    for (const auto& [id, v] : { std::pair { pid::osc1Level, 110.0f }, std::pair { pid::lpfCutoff, 140.0f },
+                                 std::pair { pid::aenvS, 127.0f }, std::pair { pid::aenvAmount, 127.0f },
+                                 std::pair { pid::masterVolume, 0.8f } })
+        setBoth (p, c, *state::indexOf (id), v);
+    if (seqOn)
+    {
+        dsp::SeqPattern seq;
+        seq.length = 4;
+        for (int s = 0; s < seq.length; ++s)
+            seq.steps[(size_t) s].addNote (48 + 3 * s, 100);
+        p.setSequence (seq);
+        c.loadSequence (seq);
+        setBoth (p, c, *state::indexOf (pid::seqOn), 1.0f);
+    }
+    constexpr double rate = 48000.0;
+    constexpr int n = 256;
+    p.setPlayConfigDetails (0, 2, rate, n);
+    p.prepareToPlay (rate, n);
+    c.prepare (rate, n, false);
+    TestHead head; // playing at 97 BPM
+    p.setPlayHead (&head);
+
+    using E = soak::Event;
+    const auto modeKind = code == 120 ? E::allSoundOff : code == 121 ? E::resetControllers : E::allNotesOff;
+    struct Step
+    {
+        int block;
+        E event;
+    };
+    const Step script[] = {
+        { 0, { 10, E::sustainOn, 0, 0.0f } }, { 0, { 20, E::noteOn, 60, 100.0f / 127.0f } },
+        { 2, { 5, E::noteOff, 60, 0.0f } },   { 4, { 100, modeKind, 0, 0.0f, 1 } },
+        { 5, { 0, E::noteOn, 64, 100.0f / 127.0f } }, { 7, { 30, E::noteOff, 64, 0.0f } },
+    };
+    NoTap tap;
+    juce::AudioBuffer<float> buf (2, n);
+    int lowestAfterRelease = -2;
+    for (int b = 0; b < 60; ++b)
+    {
+        juce::MidiBuffer midi;
+        std::vector<soak::Event> ev;
+        for (const auto& s : script)
+            if (s.block == b)
+            {
+                const auto& e = s.event;
+                ev.push_back (e);
+                const auto v7 = (juce::uint8) std::lround (e.value * 127.0f);
+                midi.addEvent (e.kind == E::sustainOn  ? juce::MidiMessage::controllerEvent (1, 64, 127)
+                               : e.kind == E::noteOn   ? juce::MidiMessage::noteOn (1, e.note, v7)
+                               : e.kind == E::noteOff  ? juce::MidiMessage::noteOff (1, e.note)
+                                                       : juce::MidiMessage::controllerEvent (1, code, 0),
+                               e.pos);
+            }
+        buf.clear();
+        p.processBlock (buf, midi);
+        {
+            const bench::ScopedFlushToZero ftz;
+            c.process (n, ev.data(), (int) ev.size(), head.seen (true), tap);
+        }
+        head.advance (n, rate);
+        INFO ("block " << b);
+        REQUIRE (std::memcmp (buf.getReadPointer (0), c.outLeft(), sizeof (float) * n) == 0);
+        REQUIRE (std::memcmp (buf.getReadPointer (1), c.outRight(), sizeof (float) * n) == 0);
+        if (b == 7)
+            lowestAfterRelease = p.getEngine().lowestHeldNote();
+    }
+    // The case is the one that matters: the pedal is up after CC 120 / 121, so
+    // the released key ends; after CC 123 it is still down and holds the key.
+    if (! seqOn)
+        CHECK (lowestAfterRelease == (code == 123 ? 64 : -1));
+}
+
+TEST_CASE ("Soak rig equivalence holds over a seed sweep (#250)", "[.][soak-sweep]")
+{
+    // Hidden from the default run (about 15 s); ctest runs it under the stress
+    // label (stress.soak_equivalence_sweep). Every seed in each of the three
+    // section setups (in turn), plain and with the two variants that found
+    // #250: LFO sync held off (only the random stream shifts) and Clock Value
+    // at 32nd notes in the forced sequencer window. The per-path floors are
+    // measured for the committed seeds only, so here only the outputs, the
+    // live and host values and the sequences are compared.
+    JuceSession session;
+    struct Setup
+    {
+        double rate;
+        int block, channels;
+        double rate2;
+        int block2;
+        bool holdDelay;
+    };
+    constexpr Setup setups[] = { { 48000.0, 128, 2, 44100.0, 512, true },
+                                 { 96000.0, 333, 2, 192000.0, 64, true },
+                                 { 44100.0, 64, 1, 176400.0, 200, false } };
+    constexpr Variant variants[] = { { false, false, false }, { true, false, false }, { false, true, false } };
+    constexpr std::uint64_t kSeeds = 24;
+    int runs = 0;
+    for (std::uint64_t seed = 1; seed <= kSeeds; ++seed)
+        for (std::size_t v = 0; v < std::size (variants); ++v)
+        {
+            const auto& s = setups[seed % std::size (setups)];
+            INFO ("seed " << seed << ", setup " << seed % std::size (setups) << ", variant " << v);
+            CHECK (firstMismatch (s.rate, s.block, s.channels, seed, s.rate2, s.block2, s.holdDelay, variants[v]) == -1);
+            ++runs;
+        }
+    CHECK (runs == 72);
 }
