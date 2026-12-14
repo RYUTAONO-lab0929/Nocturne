@@ -76,18 +76,22 @@ constexpr double kMinPeakDb = -30.0;
 // The phrase (seconds).
 constexpr double kLowOn = 0.0, kChordOn = 0.8, kChordOff = 2.0, kHighOn = 2.2, kHighOff = 2.6;
 // Silence, note by note. Each of the phrase's three note groups is rendered on its own,
-// from a fresh chain, with its keys held for as long as in the phrase and then
+// from a fresh chain, with its keys held for as long as it sounds alone in the phrase (the
+// low note until the chord joins it, the chord and high note for their whole hold), then
 // kAloneTailSeconds of its own release, so no group hears another's tail (in the phrase
 // the high note's window also holds the chord's release and the reverb). Its own release
-// counts, so a slow swell that has barely opened when a short note ends still sounds.
+// counts, so a slow swell that has barely opened when a short note ends still sounds
+// (Rising Dread and Vapor Trail: 0.25-0.27 s on the high note's 0.4 s without it).
 // It must sound for at least kMinSoundingSeconds: 10 ms frames at or above
 // kAudibleFrameDb and within kAudibleRangeDb of the render's loudest frame.
 // Measured dry, at the distortion's output before the effects: a click into a long,
 // 100% wet hall or delay does not count, the voice itself has to ring or sustain. The
-// effects are still rendered (NaN and clipping are checked on every render).
+// effects are still rendered (NaN and clipping are checked on every render). The
+// distortion counts as part of the voice (measured at the engine's output instead, the
+// sounding times differ by 0.02 s or less).
 // A preset that only clicks at each note-on fails even when the whole phrase averages
-// above -50 dBFS: an amp envelope with decay 65 (~0.11 s) and no sustain stays within
-// 20 dB for 0.21-0.24 s. Scope: this is a floor against silent, click-only and
+// above -50 dBFS: an amp envelope with decay 65 and no sustain stays within 20 dB for
+// 0.07 s (measured, dry, in every group). Scope: this is a floor against silent, click-only and
 // reverb-only presets, not a measure of how long a sound is; the manifest's purposes
 // must not promise shorter sounds than this allows. Measured (dry, alone): the shortest
 // factory sounds, Ticking Clock, Smoky Clav, Toy Harpsichord and Felt Hammer, sound for
@@ -102,13 +106,15 @@ struct NoteGroup
 {
     const char* what;
     std::vector<std::pair<int, float>> notes; // note, velocity
-    double seconds;                           // held for, as in the phrase
-    double span() const { return seconds + kAloneTailSeconds; } // rendered for
+    double on, off;                           // keys down and up in the phrase
+    double seconds;                           // held alone: until its keys go up or the next group starts
+    double span() const { return seconds + kAloneTailSeconds; } // rendered for, alone
 };
+// The phrase is built from these (renderPhrase), so the groups are its notes.
 const NoteGroup kNoteGroups[] = {
-    { "low note", { { 48, 0.8f } }, kChordOn - kLowOn },
-    { "chord", { { 55, 1.0f }, { 60, 1.0f }, { 64, 1.0f }, { 67, 1.0f } }, kChordOff - kChordOn },
-    { "high note", { { 72, 0.9f } }, kHighOff - kHighOn },
+    { "low note", { { 48, 0.8f } }, kLowOn, kHighOn, kChordOn - kLowOn },
+    { "chord", { { 55, 1.0f }, { 60, 1.0f }, { 64, 1.0f }, { 67, 1.0f } }, kChordOn, kChordOff, kChordOff - kChordOn },
+    { "high note", { { 72, 0.9f } }, kHighOn, kHighOff, kHighOff - kHighOn },
 };
 // Stability (§10): every key is up from 2.6 s. The tail must be decaying: the RMS of
 // the last 0.5 s may not exceed that of 2.8-3.3 s by more than kMaxTailGrowthDb (room
@@ -327,18 +333,23 @@ Analysis render (const state::LoadResult& preset, const std::vector<Timed>& time
 /** The test phrase: a low C alone for 0.8 s and held to 2.2 s, a four-note chord on
     top of it from 0.8 s to 2.0 s (five notes at once, chord at full velocity), a high C
     from 2.2 s to 2.6 s, then 1.4 s of release tail. Frames at the output. */
-Analysis renderPhrase (const state::LoadResult& preset)
+std::vector<Timed> phraseEvents()
 {
-    const std::vector<Timed> phrase = {
-        { kLowOn, soak::Event::noteOn, 48, 0.8f },    { kChordOn, soak::Event::noteOn, 55, 1.0f },
-        { kChordOn, soak::Event::noteOn, 60, 1.0f },  { kChordOn, soak::Event::noteOn, 64, 1.0f },
-        { kChordOn, soak::Event::noteOn, 67, 1.0f },  { kChordOff, soak::Event::noteOff, 55, 0.0f },
-        { kChordOff, soak::Event::noteOff, 60, 0.0f }, { kChordOff, soak::Event::noteOff, 64, 0.0f },
-        { kChordOff, soak::Event::noteOff, 67, 0.0f }, { kHighOn, soak::Event::noteOff, 48, 0.0f },
-        { kHighOn, soak::Event::noteOn, 72, 0.9f },    { kHighOff, soak::Event::noteOff, 72, 0.0f },
-    };
-    return render (preset, phrase, kSeconds, soak::stOutput);
+    std::vector<Timed> phrase;
+    for (const auto& g : kNoteGroups)
+        for (const auto& [note, vel] : g.notes)
+        {
+            phrase.push_back ({ g.on, soak::Event::noteOn, note, vel });
+            phrase.push_back ({ g.off, soak::Event::noteOff, note, 0.0f });
+        }
+    // In time order; at the same time a key goes up before the next goes down.
+    std::stable_sort (phrase.begin(), phrase.end(), [] (const Timed& a, const Timed& b) {
+        return a.t != b.t ? a.t < b.t : (a.kind == soak::Event::noteOff && b.kind == soak::Event::noteOn);
+    });
+    return phrase;
 }
+
+Analysis renderPhrase (const state::LoadResult& preset) { return render (preset, phraseEvents(), kSeconds, soak::stOutput); }
 
 /** One note group alone: its keys (and no others) down at 0 and up after g.seconds. */
 std::vector<Timed> aloneEvents (const NoteGroup& g)
@@ -584,7 +595,7 @@ TEST_CASE ("Factory preset checks: a rendered clipping patch and a silent patch 
 TEST_CASE ("Factory preset checks: each note group alone, dry, so tails and reverb do not count", "[presets][factory]")
 {
     using namespace nocturne::pid;
-    // A ~0.1 s click (amp decay 65, no sustain) into a long, 100% wet hall: the whole
+    // A click (amp decay 65, no sustain: 0.07 s within 20 dB, dry) into a long, 100% wet hall: the whole
     // phrase sounds (the hall rings for seconds), each group's output too, but the voice
     // itself only clicks.
     const auto clickIntoHall = loaded (patch ({ { aenvD, 65 }, { aenvS, 0 }, { aenvR, 65 }, { fxOn, 1 },
@@ -602,7 +613,6 @@ TEST_CASE ("Factory preset checks: each note group alone, dry, so tails and reve
     CHECK (presetVerdict (clickIntoHall).find ("silent in the") != std::string::npos);
     // Each group's render plays exactly that group's keys, all of them, and nothing else
     // (no note of another group leaks in), for its whole span.
-    std::multiset<int> phraseNotes;
     for (const auto& g : kNoteGroups)
     {
         INFO (g.what);
@@ -618,10 +628,53 @@ TEST_CASE ("Factory preset checks: each note group alone, dry, so tails and reve
         }
         CHECK (on == off);
         CHECK (on.size() == g.notes.size());
-        phraseNotes.insert (on.begin(), on.end());
         CHECK (renderAlone (loaded (state::defaults()), g).samples == std::lround (g.span() * kRate));
     }
-    CHECK (phraseNotes == std::multiset<int> { 48, 55, 60, 64, 67, 72 }); // the phrase's notes, each once
+    // The phrase is the groups: every key down at its group's time, up at its group's
+    // time, in time order; each group is held alone for as long as it sounds alone there.
+    const auto phrase = phraseEvents();
+    std::size_t keys = 0;
+    for (const auto& g : kNoteGroups)
+    {
+        INFO (g.what);
+        keys += g.notes.size();
+        for (const auto& [note, vel] : g.notes)
+        {
+            CHECK (std::count_if (phrase.begin(), phrase.end(), [&, n = note, v = vel] (const Timed& e) {
+                       return e.kind == soak::Event::noteOn && e.t == g.on && e.note == n && e.vel == v;
+                   }) == 1);
+            CHECK (std::count_if (phrase.begin(), phrase.end(), [&, n = note] (const Timed& e) {
+                       return e.kind == soak::Event::noteOff && e.t == g.off && e.note == n;
+                   }) == 1);
+        }
+        double next = g.off; // the group sounds alone until its keys go up or another group starts
+        for (const auto& o : kNoteGroups)
+            if (o.on > g.on)
+                next = std::min (next, o.on);
+        CHECK (std::abs (g.seconds - (next - g.on)) < 1e-9);
+    }
+    CHECK (phrase.size() == 2 * keys);
+    CHECK (std::is_sorted (phrase.begin(), phrase.end(), [] (const Timed& a, const Timed& b) { return a.t < b.t; }));
+
+    // The group render starts from a fresh chain each time: a long release and noise
+    // (different from render to render if a chain were reused) give the same frames
+    // whatever was rendered in between.
+    const auto pad = loaded (patch ({ { aenvR, 127 }, { noiseLevel, 40 } }));
+    const auto firstHigh = renderAlone (pad, kNoteGroups[2]);
+    (void) renderPhrase (pad);
+    (void) renderAlone (pad, kNoteGroups[1]);
+    CHECK (renderAlone (pad, kNoteGroups[2]).frameSquares == firstHigh.frameSquares);
+
+    // Its own release counts: a slow amp and filter swell (attacks ~2 s, as Rising Dread)
+    // on the high note's 0.4 s has only begun when the key goes up, and sounds long enough
+    // only with its release (measured: 0.24 s held, 0.84 s with it).
+    const auto swell = loaded (patch ({ { aenvA, 100 }, { aenvS, 127 }, { aenvR, 108 }, { lpfCutoff, 90 }, { lpfEnvAmt, 210 },
+                                       { fenvA, 100 }, { fenvS, 127 }, { fenvR, 108 } }));
+    const auto& high = kNoteGroups[2];
+    const auto swellHigh = renderAlone (swell, high);
+    INFO ("swell: " << swellHigh.soundingSeconds (0.0, high.seconds) << " s held, " << swellHigh.soundingSeconds (0.0, high.span()) << " s with its release");
+    CHECK (swellHigh.soundingSeconds (0.0, high.seconds) < kMinSoundingSeconds);
+    CHECK (swellHigh.noteVerdict (high) == "");
     // The same click dry, with no effects: fails on its own.
     CHECK (presetVerdict (loaded (patch ({ { aenvD, 65 }, { aenvS, 0 }, { aenvR, 65 } }))).find ("silent")
            != std::string::npos);
