@@ -248,8 +248,9 @@ public:
           the first change it sees after construction skips this rule and always
           stores the new value. Not modelled: both test cases write every
           parameter before the first write they compare, so they never reach it.
-          In the plug-in it only matters when a parameter's first change ever is
-          a received value within FLT_EPSILON (relative) of the default.
+          In the plug-in it only matters when a parameter's first change after
+          the processor is constructed is a received value within FLT_EPSILON
+          (relative) of the default.
         Mirrors JUCE 9.0.7 (external/JUCE): juce_RangedAudioParameter,
         juce_NormalisableRange and the ParameterAdapter in
         juce_AudioProcessorValueTreeState.cpp.

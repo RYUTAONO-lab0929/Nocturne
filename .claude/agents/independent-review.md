@@ -17,6 +17,6 @@ Rules (all agents):
 
 Protected folders (`~/Library/Audio/Plug-Ins`; the same method for any other folder you must not change):
 - Run tests with `HOME` set to a temp dir; never open a DAW.
-- Before and after, keep the raw listing, sorted, from the system `find` (a `find` wrapper may print in a different order each run, so hashes of unsorted output disagree although nothing changed):
-  `/usr/bin/find ~/Library/Audio/Plug-Ins -maxdepth 3 -print0 | xargs -0 stat -f '%N %m %z' | LC_ALL=C sort > before.txt`
-- Compare with `diff before.txt after.txt`, not only a hash, so a mismatch shows which entry changed. Report the diff (empty = unchanged).
+- Before and after, keep the raw listing, sorted, from the system `find` (a `find` wrapper may print in a different order each run, so hashes of unsorted output disagree although nothing changed). List the whole tree, with no `-maxdepth`, so a file overwritten inside a bundle shows up. Write the listings to an absolute path in your scratch folder, never inside the repository:
+  `/usr/bin/find ~/Library/Audio/Plug-Ins -print0 | xargs -0 stat -f '%N %m %z' | LC_ALL=C sort > "$SCRATCH/plugins_before.txt"`
+- Compare with `diff "$SCRATCH/plugins_before.txt" "$SCRATCH/plugins_after.txt"`, not only a hash, so a mismatch shows which entry changed. Report the diff (empty = unchanged).
