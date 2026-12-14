@@ -731,7 +731,9 @@ Aftertouch sections, next to what they shape.
   your key; on, it waits for the next step of the running clock, and after a host
   stop the arpeggio carries on on the host's beat. While the host plays, the
   arpeggio is always on its bar grid, so the setting changes nothing there. The
-  details are INFERRED (U-ARP-4).
+  details are INFERRED (U-ARP-4). Like Stereo/Mono it is saved with the session and
+  the preset, so loading a factory preset, or a session or preset saved before it
+  existed, sets it back to off.
 
 ### Master
 

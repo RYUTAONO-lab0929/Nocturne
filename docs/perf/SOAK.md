@@ -38,7 +38,11 @@ position, a head with no position and no head at all. The arpeggiator, sequencer
 the host clock; only the effects read its tempo (`fx::Clock`, and of them only the delays), so in two
 of the three sections effect A is held as a tempo-synced digital delay. Each path's blocks at a host
 tempo other than 120 BPM are counted, and each has a floor (arpeggiator 10, sequencer 50, LFO sync with
-a non-zero amount 10, synced delay 15; measured at least 20 / 107 / 24 / 32). At block 200 both sides
+a non-zero amount 10, synced delay 15; measured at least 20 / 127 / 35 / 157 since #202, 20 / 107 / 24 / 32
+before). The workload draws parameters over the whole schema, so appending a parameter shifts the
+random stream and every per-seed count. After `arp_beat_sync` (#202, PR #260) the deliveries count is
+near its floor: at least 86 against 80 (112 / 114 / 86 for seeds 11 / 12 / 13; 101 before). The
+floors are unchanged; whether to move them is an owner decision. At block 200 both sides
 are prepared again at a new sample rate and maximum block (48 -> 44.1 kHz, 96 -> 192 kHz, and
 44.1 -> 176.4 kHz on the mono bus); in blocks 120-199 the sequencer plays a 16-step pattern at
 250 BPM, so the prepare must reset its state on both sides. `Chain::hostValueAfterWrite()` mirrors what the APVTS
