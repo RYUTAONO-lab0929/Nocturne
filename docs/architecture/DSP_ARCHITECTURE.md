@@ -235,7 +235,7 @@ From [MASTER_PLAN.md](../MASTER_PLAN.md) §7 and CLAUDE.md, and how the code kee
 | Audio regression (feature-based, non-circular, seeded) | `tests/regression/` → `nocturne_regression_tests` ([README](../../tests/regression/README.md)) | same job, ctest prefix `regression:` |
 | CPU guard (relative cost vs a reference workload) | `tests/performance/test_cpu_guard.cpp` → `perf.cpu_guard_48k_128_6voices` ([BENCHMARK.md](../perf/BENCHMARK.md#cpu-guard-ctest)) | same job, plus a direct run that logs the relative cost |
 | Plug-in integration (real processor, state, effects, GUI snapshots) | `tests/integration/` → `nocturne_plugin_tests` | plug-in job |
-| pluginval strictness 10 | `scripts/validate.sh` | plug-in job (headless, `--skip-gui`; #181) |
+| pluginval strictness 10 | `scripts/validate.sh` | plug-in job, with the editor opened (pluginval's GUI tests; #181) |
 | Install / update / packaging scripts | `tests/scripts/` | plug-in job (temporary HOME, no network) |
 | Python toolkit and doc checks (pytest) | `tools/analysis/tests/` (incl. `test_user_manual.py`, `test_reference_decisions.py`) | analysis-toolkit job |
 | Stress and long-run soak (offline copy of the processor's audio path, held bit-identical to it) | `tools/stress/nocturne_soak`, ctest label `stress` ([SOAK.md](../perf/SOAK.md)); equivalence test `tests/integration/test_soak_equivalence.cpp` | short runs in the DSP job (dsp-only and ASan); long soaks manual |

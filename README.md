@@ -35,7 +35,7 @@ cmake --preset dsp-only && cmake --build --preset dsp-only && ctest --preset dsp
 ```bash
 ./scripts/test.sh            # JUCE-free unit + audio regression tests + CPU guard (dsp-only)
 ./scripts/test.sh --asan     # the same, plus an ASan/UBSan build
-./scripts/validate.sh        # pluginval strictness 10 on the built VST3
+./scripts/validate.sh        # pluginval strictness 10 on the built VST3, editor opened (as in CI)
 cmake --build --preset release --target nocturne_plugin_tests   # plug-in integration tests
 ./build/release/nocturne_plugin_tests_artefacts/Release/nocturne_plugin_tests
 tests/scripts/test_install.sh && tests/scripts/test_update.sh   # script tests (temporary HOME)
