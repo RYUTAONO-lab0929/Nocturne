@@ -39,10 +39,26 @@ jobs:
         run: ./scripts/test.sh
       - name: Build release and package
         run: ./scripts/package.sh --out build/dist
-      - name: pluginval (strictness 10, headless)
+      - name: Window server probe (diagnostic)
+        # Same macos-15 runner as ci.yml, which has a window server for the editor tests.
+        # Informational only: the pluginval step below fails by itself if the editor
+        # was not opened (#181, #240).
+        run: |
+          pgrep -lx WindowServer || echo "no WindowServer process"
+          echo "launchd session: $(launchctl managername)"
+      - name: pluginval (strictness 10, editor opened)
+        # The same validate.sh run as ci.yml: no --skip-gui, so pluginval opens and closes
+        # the editor, and validate.sh fails unless the log shows it (#240).
+        timeout-minutes: 10
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./scripts/validate.sh --skip-gui build/release/Nocturne_artefacts/Release/VST3/Nocturne.vst3
+        run: ./scripts/validate.sh build/release/Nocturne_artefacts/Release/VST3/Nocturne.vst3
+      - name: pluginval log (on failure)
+        # validate.sh prints the log only when pluginval itself fails; a step timeout
+        # kills it first, so print whatever was written (#240). Never fails by itself.
+        if: failure()
+        continue-on-error: true
+        run: cat build/pluginval.log || true
       - name: Plug-in integration tests
         run: |
           cmake --build --preset release --target nocturne_plugin_tests
