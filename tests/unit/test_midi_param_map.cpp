@@ -313,7 +313,7 @@ TEST_CASE ("MIDI map: unmapped NRPNs change nothing", "[midi][nrpn]")
         mapped.insert (row.number);
     Rig r;
     for (int n = 0; n < 1100; ++n)
-        if (! mapped.count (n))
+        if (! mapped.count (n) && n != midi::kSeqPlayStopNrpn) // 1088 below (#205)
         {
             INFO ("NRPN " << n);
             CHECK (r.nrpn (n, 1) == -1.0f);
@@ -334,6 +334,44 @@ TEST_CASE ("MIDI map: unmapped NRPNs change nothing", "[midi][nrpn]")
     CHECK (*seq.rbegin() == 1023);
 }
 
+TEST_CASE ("NRPN 1088 Seq Play/Stop sets Play; 170 / 171 Seq Mode / Play Mode change nothing (#205)", "[midi][nrpn][seq]")
+{
+    // 1088 (OM p.81, a control NRPN): 0 = stop, 1 = play, larger values clamp
+    // to 1, as every NRPN value clamps to its parameter's range (INFERRED).
+    CHECK (midi::kSeqPlayStopNrpn == 1088);
+    Rig r;
+    CHECK (r.nrpn (1088, 1) == 1.0f);
+    CHECK (r.lastParam() == idx (pid::seqOn));
+    CHECK (r.nrpn (1088, 0) == 0.0f);
+    CHECK (r.nrpn (1088, 16383) == 1.0f);
+    CHECK (r.rx.nrpnParam (1088) == idx (pid::seqOn));
+    // CC 96 / 97 step it like any parameter NRPN (from the value played now).
+    CHECK (r.cc (97, 0));
+    CHECK (r.changes.back().value == 0.0f);
+    CHECK (r.cc (96, 0));
+    CHECK (r.changes.back().value == 1.0f);
+    // Not a row of the printed program / global table.
+    for (const auto& row : midi::kNrpnMap)
+        CHECK (row.number != 1088);
+    // 170 / 171: no parameter, no data, at any value, and they leave the
+    // selection usable (running data entry on them still does nothing).
+    Rig q;
+    for (int n : { 170, 171 })
+        for (int v : { 0, 1, 2, 127, 16383 })
+        {
+            INFO ("NRPN " << n << " = " << v);
+            CHECK (q.nrpn (n, v) == -1.0f);
+            CHECK_FALSE (q.cc (96, 0));
+            CHECK_FALSE (q.cc (97, 0));
+            CHECK_FALSE (q.cc (38, 1));
+            CHECK (q.rx.nrpnParam (n) == -1);
+        }
+    CHECK (q.changes.empty());
+    CHECK (q.sequenceData.empty());
+    for (int n : midi::kUnimplementedSeqNrpns)
+        CHECK ((n == 170 || n == 171));
+}
+
 TEST_CASE ("NRPN parser: sequence data goes to the sequencer, whole 14-bit values, no stepping (#205)", "[midi][nrpn][seq]")
 {
     Rig r;
@@ -350,7 +388,9 @@ TEST_CASE ("NRPN parser: sequence data goes to the sequencer, whole 14-bit value
     CHECK (r.sequenceData[0] == std::pair { 169, 63 });
     CHECK (r.sequenceData[1] == std::pair { 256, 60 });
     CHECK (r.sequenceData[2] == std::pair { 1023, 16383 });
-    CHECK (r.changes.size() == 1); // only NRPN 168 (Play) is a parameter
+    CHECK (r.changes.size() == 2); // only NRPN 168 and 1088 (Play, #205) are a parameter
+    for (const auto& c : r.changes)
+        CHECK (c.index == idx (pid::seqOn));
     // CC 6 alone applies nothing; running data entry repeats; 96 / 97 do not step sequence data.
     r.sequenceData.clear();
     r.cc (99, 2);

@@ -22,6 +22,9 @@
 //    All Controllers) clears it too (resetChannel; MIDI RP-015, INFERRED).
 //  - Data entry with nothing selected, or for an unmapped number (including
 //    1027 / 1033, REFERENCES #6), changes nothing.
+//  - 1088 Seq Play/Stop (a control NRPN, OM p.81) sets the Play switch,
+//    seq_on, like 168 (INFERRED, #205; kSeqPlayStopNrpn). 170 / 171 (Seq Mode /
+//    Seq Play Mode, U-SEQ-5) are unmapped: they change nothing.
 //  - Sequence data (169 Seq Length, 256-1023 steps, #205) and BPM (167,
 //    #193), isDataNrpn, are no parameter change. Only CC 38 completes them:
 //    the 14-bit value (MSB * 128 + LSB) then goes to the caller's data
@@ -106,6 +109,8 @@ public:
     /** The parameter an NRPN number maps to, or -1. */
     int nrpnParam (int number) const noexcept
     {
+        if (number == kSeqPlayStopNrpn)
+            return seqOnParam; // the control NRPN (#205)
         const auto* end = nrpns.begin() + nrpnCount;
         const auto* it = std::lower_bound (nrpns.begin(), end, number,
                                            [] (const NrpnSlot& s, int n) { return s.number < n; });
@@ -259,6 +264,8 @@ private:
     std::array<int16_t, 128> ccTarget {};
     std::array<NrpnSlot, std::size (kNrpnMap)> nrpns {};
     std::size_t nrpnCount = 0;
+    static constexpr int16_t seqOnParam = static_cast<int16_t> (paramIndex (pid::seqOn));
+    static_assert (seqOnParam >= 0);
     std::array<Channel, 16> channels {};
     Mode mode = Mode::all;
     int receiveChannel = 0;

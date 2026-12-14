@@ -805,6 +805,7 @@ TEST_CASE ("Plug-in sequencer: NRPN 169 and 256-1023 write the sequence, which p
     h.p.getMessageTimer().timerCallback();
     CHECK (h.p.getSequence() == want);
     CHECK (listener.changes == 1);
+    CHECK (h.get (pid::seqOn) == 1.0f); // 1088 is the Play switch (#205), not sequence data
     // It plays as loaded: step 1 sounds C and E.
     h.set (pid::seqOn, 1.0f);
     h.block (64);
@@ -840,4 +841,169 @@ TEST_CASE ("Plug-in sequencer: an NRPN edit made before a newer load never overw
     const auto got = h.p.getSequence();
     CHECK (got.length == 64);
     CHECK (got.steps[0] == step ({ { 12, 127 } }));
+}
+
+// ------------------------------------------------- MIDI Start / Stop, 1088, 170 / 171 (#205)
+
+namespace
+{
+juce::MidiBuffer one (const juce::MidiMessage& m, int at)
+{
+    juce::MidiBuffer b;
+    b.addEvent (m, at);
+    return b;
+}
+} // namespace
+
+TEST_CASE ("Plug-in sequencer: MIDI Start / Stop press Play at the message's sample, also with MPE on (#205)", "[plugin][seq][midi]")
+{
+    for (bool mpeOn : { false, true })
+    {
+        INFO ("MPE " << mpeOn);
+        Host h;
+        h.head.playing = false; // free-running
+        midi::MpeConfig c;
+        c.on = mpeOn;
+        h.p.setMpeConfig (c);
+        h.p.setSequence (demo());
+        h.block (64);
+        h.block (100, one (juce::MidiMessage::midiStart(), 40));
+        CHECK (h.p.getLiveValue (pid::seqOn) == 1.0f);
+        CHECK (h.gatedNotes() == std::set<int> { 60, 64, 67 }); // step 1 at once
+        CHECK (h.get (pid::seqOn) == 0.0f);                    // the host hears it at the timer
+        h.p.getMessageTimer().timerCallback();
+        CHECK (h.get (pid::seqOn) == 1.0f);
+        h.block (100, one (juce::MidiMessage::midiStop(), 10));
+        CHECK (h.p.getLiveValue (pid::seqOn) == 0.0f);
+        CHECK (! h.p.getSequencer().isPlaying());
+        CHECK (h.gatedNotes().empty());
+        h.p.getMessageTimer().timerCallback();
+        CHECK (h.get (pid::seqOn) == 0.0f);
+        h.block (100, one (juce::MidiMessage::midiContinue(), 0));
+        CHECK (h.p.getLiveValue (pid::seqOn) == 1.0f);
+        CHECK (h.gatedNotes() == std::set<int> { 60, 64, 67 });
+        // The arpeggiator is not switched: only Play moved.
+        CHECK (h.p.getLiveValue (pid::arpOn) == 0.0f);
+    }
+}
+
+namespace
+{
+/** Step 1 of demo() played as MIDI notes at `at` (or ended, on = false). */
+juce::MidiBuffer demoStep1 (int at, bool on)
+{
+    juce::MidiBuffer m;
+    for (auto [n, v] : { std::pair { 60, 100 }, { 64, 90 }, { 67, 80 } })
+        m.addEvent (on ? juce::MidiMessage::noteOn (1, n, (juce::uint8) v) : juce::MidiMessage::noteOff (1, n), at);
+    return m;
+}
+} // namespace
+
+TEST_CASE ("Plug-in sequencer: Start, Stop and 1088 act at the event's sample, sample for sample (#205)", "[plugin][seq][midi]")
+{
+    // The sequencer's step 1 sounds exactly like its notes played as MIDI at
+    // the same sample (the sequencer plays through the engine's note path),
+    // so a twin that plays those notes must match sample for sample: a Start
+    // or 1088 one sample early or late would differ.
+    for (bool viaNrpn : { false, true })
+    {
+        INFO ("1088 " << viaNrpn);
+        Host a, b;
+        for (Host* h : { &a, &b })
+        {
+            h->head.playing = false;
+            h->block (64);
+        }
+        a.p.setSequence (demo());
+        a.block (64); // the sequence reaches the audio thread
+        b.block (64);
+        // NRPN 1088's data LSB (CC 38) lands at sample 13; Start at 40.
+        const int at = viaNrpn ? 13 : 40;
+        const auto x = a.block (100, viaNrpn ? nrpn (1088, 1, 10) : one (juce::MidiMessage::midiStart(), at));
+        const auto y = b.block (100, demoStep1 (at, true));
+        CHECK (x == y);
+        // Stop (or 1088 = 0) at sample 17 ends the notes as their note-offs would.
+        const auto x2 = a.block (100, viaNrpn ? nrpn (1088, 0, 14) : one (juce::MidiMessage::midiStop(), 17));
+        const auto y2 = b.block (100, demoStep1 (17, false));
+        CHECK (x2 == y2);
+        CHECK (a.p.getLiveValue (pid::seqOn) == 0.0f);
+    }
+}
+
+TEST_CASE ("Plug-in sequencer: Start while playing restarts free-running, not while the host plays (#205)", "[plugin][seq][midi]")
+{
+    // Free-running: steps every 6000 samples; after 20000 the sequence is at
+    // step 4 (index 3, note 62). A Start at sample 30 of the next block
+    // returns to step 1 (the chord) at once.
+    {
+        Host h;
+        h.head.playing = false;
+        h.p.setSequence (demo());
+        h.set (pid::seqOn, 1.0f);
+        for (int i = 0; i < 40; ++i)
+            h.block (500);
+        REQUIRE (h.p.getSequencer().currentStep() == 3);
+        h.block (64, one (juce::MidiMessage::midiStart(), 30));
+        CHECK (h.p.getSequencer().currentStep() == 0);
+        CHECK (h.gatedNotes() == std::set<int> { 60, 64, 67 });
+    }
+    // Following the host: a Start (or Continue) changes nothing, sample for sample.
+    for (const auto& msg : { juce::MidiMessage::midiStart(), juce::MidiMessage::midiContinue() })
+    {
+        Host a, b;
+        for (Host* h : { &a, &b })
+        {
+            h->p.setSequence (demo());
+            h->set (pid::seqOn, 1.0f);
+        }
+        bool same = true;
+        for (int i = 0; i < 80; ++i)
+        {
+            const auto x = a.block (500, i == 40 ? one (msg, 30) : juce::MidiBuffer {});
+            const auto y = b.block (500);
+            same = same && x == y;
+        }
+        CHECK (same);
+        CHECK (a.p.getSequencer().currentStep() == b.p.getSequencer().currentStep());
+    }
+}
+
+TEST_CASE ("Plug-in sequencer: NRPN 1088 switches Play at the event's sample (#205)", "[plugin][seq][midi]")
+{
+    Host h;
+    h.head.playing = false;
+    h.p.setSequence (demo());
+    h.block (64);
+    h.block (100, nrpn (1088, 1, 10));
+    CHECK (h.p.getLiveValue (pid::seqOn) == 1.0f);
+    CHECK (h.gatedNotes() == std::set<int> { 60, 64, 67 });
+    h.block (100, nrpn (1088, 0));
+    CHECK (h.gatedNotes().empty());
+    h.p.getMessageTimer().timerCallback();
+    CHECK (h.get (pid::seqOn) == 0.0f);
+}
+
+TEST_CASE ("Plug-in sequencer: NRPN 170 / 171 (Seq Mode / Play Mode) change nothing, sample for sample (#205, U-SEQ-5)",
+           "[plugin][seq][midi]")
+{
+    Host a, b;
+    for (Host* h : { &a, &b })
+    {
+        h->p.setSequence (demo());
+        h->set (pid::seqOn, 1.0f);
+    }
+    bool same = true;
+    for (int i = 0; i < 60; ++i)
+    {
+        juce::MidiBuffer m;
+        if (i % 3 == 0)
+            m = nrpns ({ { 170, i % 2 }, { 171, (i / 3) % 2 }, { 170, 16383 }, { 171, 127 } });
+        const auto x = a.block (512, m);
+        const auto y = b.block (512);
+        same = same && x == y;
+    }
+    CHECK (same);
+    for (std::size_t i = 0; i < state::kParamCount; ++i)
+        CHECK (a.p.getLiveValue (state::kParams[i].id) == b.p.getLiveValue (state::kParams[i].id));
+    CHECK (a.p.getSequence() == b.p.getSequence());
 }

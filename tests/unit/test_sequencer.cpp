@@ -16,6 +16,7 @@
 #include <map>
 #include <random>
 #include <set>
+#include <string_view>
 #include <thread>
 #include <tuple>
 #include <vector>
@@ -23,6 +24,7 @@
 #include "dsp/sequencing/SequenceExchange.h"
 #include "dsp/sequencing/Sequencer.h"
 #include "dsp/voices/SynthEngine.h"
+#include "midi/SeqTransport.h"
 
 using namespace nocturne::dsp;
 
@@ -64,7 +66,10 @@ struct In
         keyOff,
         settings,
         clear,
-        load
+        load,
+        midiStart,
+        midiContinue,
+        midiStop
     } kind;
     int note = 0;
     float velocity = 1.0f;
@@ -125,6 +130,9 @@ struct Rig
     }
     void set (std::int64_t at, SeqSettings s) { inputs.push_back ({ at, In::settings, 0, 0.0f, s }); }
     void load (std::int64_t at, const SeqPattern& p) { inputs.push_back ({ at, In::load, 0, 0.0f, {}, p }); }
+    /** A MIDI Start / Continue / Stop (In::midiStart ...). */
+    void realtime (std::int64_t at, decltype (In::kind) k) { inputs.push_back ({ at, k }); }
+    int realtimeMessages = 0;
 
     void run (std::int64_t total)
     {
@@ -171,6 +179,25 @@ struct Rig
                         seq.setSettings (settings, off, rec);
                         break;
                     case In::load: break;
+                    case In::midiStart:
+                    case In::midiContinue:
+                    case In::midiStop:
+                    {
+                        // As the processor: the message may press Play, then
+                        // the settings are applied at the event (#205).
+                        const auto r = e.kind == In::midiStart      ? nocturne::midi::Realtime::start
+                                       : e.kind == In::midiContinue ? nocturne::midi::Realtime::continuePlay
+                                                                    : nocturne::midi::Realtime::stop;
+                        nocturne::midi::ParamChange c;
+                        if (nocturne::midi::applyRealtime (r, settings.play, seq, off, rec, c))
+                        {
+                            CHECK (c.index == nocturne::midi::kSeqOnParam);
+                            settings.play = c.value >= 0.5f;
+                        }
+                        seq.setSettings (settings, off, rec);
+                        ++realtimeMessages;
+                        break;
+                    }
                 }
             }
             drain (n);
@@ -584,6 +611,133 @@ TEST_CASE ("Seq transport: a seek between steps ends a tied note at the jump, no
         { 16500, true, 60, 100 }, // host 24000: step 1 again
     };
     CHECK (r.sorted() == want);
+}
+
+// ------------------------------------------------- MIDI Start / Stop (#205)
+
+TEST_CASE ("Seq MIDI Start / Stop: free-running, Start plays step 1 at its sample, Stop ends at its sample (#205)", "[seq][midi-transport]")
+{
+    for (int bs : { 1, 37, 1000 })
+    {
+        INFO ("block " << bs);
+        Rig r;
+        r.stopped();
+        r.blockSize = [bs] { return bs; };
+        r.settings = play (2);
+        r.settings.play = false; // Play off: the message switches it on
+        r.load (0, pattern ({ note (60), note (62), note (64) }));
+        r.realtime (5003, In::midiStart);
+        r.realtime (5003 + 15000, In::midiStop); // inside step 2's gate
+        r.run (60000);
+        // 8th at 120 BPM = 12000 samples, gate 6000; the grid starts at the Start.
+        const std::vector<Out> want { { 5003, true, 60, 100 }, { 5003 + 6000, false, 60, 0 },
+                                      { 5003 + 12000, true, 62, 100 }, { 5003 + 15000, false, 62, 0 } };
+        CHECK (r.sorted() == want);
+        CHECK (! r.settings.play);
+        CHECK (r.realtimeMessages == 2);
+    }
+}
+
+TEST_CASE ("Seq MIDI Start while playing free-running restarts from step 1; Continue changes nothing (#205)", "[seq][midi-transport]")
+{
+    auto run = [] (decltype (In::kind) k) {
+        Rig r;
+        r.stopped();
+        r.blockSize = [] { return 333; };
+        r.settings = play (2);
+        r.settings.unison = true; // keys transpose the playing sequence
+        r.load (0, pattern ({ note (60), note (62), note (64) }));
+        r.key (20000, 67, 21000); // +7 from the next step (24000)
+        r.realtime (40000, k);
+        r.run (52001);
+        return std::pair { r.sorted(), r.seq.transposition() };
+    };
+    // Free from the first block: steps at 0, 12000, 24000 (+7), 36000 (+7), ...
+    const auto [cont, contTranspose] = run (In::midiContinue);
+    const std::vector<Out> wantContinue { { 0, true, 60, 100 },     { 6000, false, 60, 0 },  { 12000, true, 62, 100 },
+                                          { 18000, false, 62, 0 },  { 24000, true, 71, 100 }, { 30000, false, 71, 0 },
+                                          { 36000, true, 67, 100 }, { 42000, false, 67, 0 },  { 48000, true, 69, 100 } };
+    CHECK (cont == wantContinue);
+    CHECK (contTranspose == 7);
+    // Start at 40000: the sounding note ends there, step 1 starts there untransposed.
+    const auto [start, startTranspose] = run (In::midiStart);
+    const std::vector<Out> wantStart { { 0, true, 60, 100 },     { 6000, false, 60, 0 },  { 12000, true, 62, 100 },
+                                       { 18000, false, 62, 0 },  { 24000, true, 71, 100 }, { 30000, false, 71, 0 },
+                                       { 36000, true, 67, 100 }, { 40000, false, 67, 0 },  { 40000, true, 60, 100 },
+                                       { 46000, false, 60, 0 },  { 52000, true, 62, 100 } };
+    CHECK (start == wantStart);
+    CHECK (startTranspose == 0);
+}
+
+TEST_CASE ("Seq MIDI Start / Continue / Stop following the host: the host grid wins (#205)", "[seq][midi-transport]")
+{
+    auto run = [] (std::vector<std::pair<std::int64_t, decltype (In::kind)>> msgs, bool playing) {
+        Rig r; // host playing from PPQ 0 at 120 BPM
+        r.blockSize = [] { return 500; };
+        r.settings = play (2);
+        r.settings.play = playing;
+        r.load (0, pattern ({ note (60), note (62), note (64), note (65) }));
+        for (auto [at, k] : msgs)
+            r.realtime (at, k);
+        r.run (50001);
+        return r.sorted();
+    };
+    // Playing: Start mid-step does not restart, Continue does nothing either.
+    const auto plain = run ({}, true);
+    CHECK (run ({ { 14000, In::midiStart } }, true) == plain);
+    CHECK (run ({ { 14000, In::midiContinue } }, true) == plain);
+    CHECK (plain.size() == 9u); // 5 steps on, 4 off (the 5th ends after the run)
+    // Not playing: Start joins the host grid, as Play on mid-bar: grid step 2
+    // (24000) is sequence step 3.
+    const std::vector<Out> joined { { 24000, true, 64, 100 }, { 30000, false, 64, 0 }, { 36000, true, 65, 100 },
+                                    { 42000, false, 65, 0 },  { 48000, true, 60, 100 } };
+    CHECK (run ({ { 14000, In::midiStart } }, false) == joined);
+    CHECK (run ({ { 14000, In::midiContinue } }, false) == joined);
+    // Stop ends the note at its sample; nothing plays after it.
+    const std::vector<Out> stopped { { 0, true, 60, 100 }, { 6000, false, 60, 0 }, { 12000, true, 62, 100 },
+                                     { 14000, false, 62, 0 } };
+    CHECK (run ({ { 14000, In::midiStop } }, true) == stopped);
+}
+
+TEST_CASE ("Seq MIDI Continue after Stop starts as Play on: Nocturne keeps no stopped position (#205)", "[seq][midi-transport]")
+{
+    Rig r;
+    r.stopped();
+    r.blockSize = [] { return 256; };
+    r.settings = play (2);
+    r.load (0, pattern ({ note (60), note (62), note (64) }));
+    r.realtime (15000, In::midiStop);
+    r.realtime (30001, In::midiContinue);
+    r.run (42002);
+    const std::vector<Out> want { { 0, true, 60, 100 },     { 6000, false, 60, 0 },  { 12000, true, 62, 100 },
+                                  { 15000, false, 62, 0 },  { 30001, true, 60, 100 }, { 36001, false, 60, 0 },
+                                  { 42001, true, 62, 100 } };
+    CHECK (r.sorted() == want);
+}
+
+TEST_CASE ("applyRealtime: which messages change Play (#205)", "[seq][midi-transport]")
+{
+    using nocturne::midi::Realtime;
+    Sequencer seq;
+    struct NullSink
+    {
+        void noteOn (int, float) {}
+        void noteOff (int) {}
+    } sink;
+    nocturne::midi::ParamChange c;
+    CHECK (nocturne::midi::applyRealtime (Realtime::start, false, seq, 0, sink, c));
+    CHECK (c.index == nocturne::midi::kSeqOnParam);
+    CHECK (c.value == 1.0f);
+    c = {};
+    CHECK (nocturne::midi::applyRealtime (Realtime::continuePlay, false, seq, 0, sink, c));
+    CHECK (c.value == 1.0f);
+    CHECK (nocturne::midi::applyRealtime (Realtime::stop, true, seq, 0, sink, c));
+    CHECK (c.index == nocturne::midi::kSeqOnParam);
+    CHECK (c.value == 0.0f);
+    for (auto [r, on] : { std::pair { Realtime::start, true }, std::pair { Realtime::continuePlay, true },
+                          std::pair { Realtime::stop, false } })
+        CHECK (! nocturne::midi::applyRealtime (r, on, seq, 0, sink, c)); // already so: no change
+    CHECK (std::string_view (nocturne::state::kParams[(size_t) nocturne::midi::kSeqOnParam].id) == "seq_on");
 }
 
 TEST_CASE ("Seq switching: Play off, All Notes Off and a sequence load end the notes at once", "[seq][switch]")

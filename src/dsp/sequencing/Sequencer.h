@@ -287,6 +287,22 @@ public:
         regenerateTicks (0);
     }
 
+    /** MIDI Start while the sequence plays (#205, INFERRED): free-running, a
+        new run from step 1 at `offset`, as Play off and on at that sample (the
+        notes end, the transposition returns to 0, the grid starts here).
+        Following the host it does nothing: the host transport wins, and the
+        steps stay on its bar grid. Not playing: nothing (Play on starts it). */
+    template <typename Sink>
+    void restart (int offset, Sink& sink) noexcept
+    {
+        if (! settings.play || following)
+            return;
+        releaseSounding (sink);
+        transposeBy = 0;
+        currentPos = -1;
+        startPlayback (offset, true);
+    }
+
     /** Settings changed inside a block (a CC / NRPN at `offset`). */
     template <typename Sink>
     void setSettings (const SeqSettings& s, int offset, Sink& sink) noexcept

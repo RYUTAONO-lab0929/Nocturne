@@ -22,6 +22,7 @@
 #include "midi/Mpe.h"
 #include "midi/ParamMailbox.h"
 #include "midi/ParamReceiver.h"
+#include "midi/SeqTransport.h"
 
 namespace nocturne
 {

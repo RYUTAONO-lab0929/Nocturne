@@ -72,6 +72,7 @@
 #include "midi/LiveParams.h"
 #include "midi/ParamMailbox.h"
 #include "midi/ParamReceiver.h"
+#include "midi/SeqTransport.h"
 #include "state/ParameterSchema.h"
 
 namespace nocturne::soak
@@ -180,7 +181,9 @@ struct Event
     // controller: a CC the processor passes to the CC / NRPN receiver (not 1,
     // 64, 120, 121, 123), or CC 7 / 74, which it gives the engine (#193);
     // note = controller number, value = 7-bit data.
-    enum Kind { noteOn, noteOff, sustainOn, sustainOff, allSoundOff, resetControllers, allNotesOff, pitchWheel, modWheel, pressure, controller };
+    // midiStart / midiContinue / midiStop: system real-time messages (#205).
+    enum Kind { noteOn, noteOff, sustainOn, sustainOff, allSoundOff, resetControllers, allNotesOff, pitchWheel, modWheel, pressure, controller,
+                midiStart, midiContinue, midiStop };
     int pos = 0; // sample offset in the block
     Kind kind = noteOn;
     int note = 0;
@@ -550,6 +553,22 @@ private:
                     live.set ((std::size_t) change.index, change.value);
                     mailbox.post ((std::size_t) change.index, change.value);
                     pitchBendSemis = pitchWheel * pitchBendRange();
+                }
+                break;
+            }
+            case Event::midiStart:
+            case Event::midiContinue:
+            case Event::midiStop:
+            {
+                // MIDI Start / Continue / Stop press Play (#205), as handleMidi.
+                const auto r = e.kind == Event::midiStart      ? midi::Realtime::start
+                               : e.kind == Event::midiContinue ? midi::Realtime::continuePlay
+                                                               : midi::Realtime::stop;
+                midi::ParamChange change;
+                if (midi::applyRealtime (r, live.value ((std::size_t) midi::kSeqOnParam) >= 0.5f, seq, pos, sink, change))
+                {
+                    live.set ((std::size_t) change.index, change.value);
+                    mailbox.post ((std::size_t) change.index, change.value);
                 }
                 break;
             }
