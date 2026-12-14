@@ -100,6 +100,10 @@ void NocturneProcessor::applyMpeSettings (EngineSink& sink) noexcept
         mpeZone.reset();
         if (mpeActive.on && mpeZone.members() != before)
         {
+            // Engine only, as for an MCM below: the arpeggiator and the
+            // sequencer keep their keys and notes (known asymmetry, follow-up;
+            // only master-channel notes pass through them, and the master
+            // channel never leaves the zone).
             engine.allNotesOff();
             engine.resetAllChannels();
         }
@@ -205,9 +209,12 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m, int sampleOffset
         arp.setPedal (false, sink);
     else if (m.isAllNotesOff())
     {
-        // The sustain pedal stays down (#200, INFERRED after the MIDI 1.0 rule
-        // that All Notes Off does not override the hold pedal): notes played
-        // while it is still down are held until a pedal-up, CC 121 or CC 120.
+        // #200, INFERRED, a hybrid: every note ends, also those the pedal
+        // holds, which departs from MIDI 1.0 (it leaves them sounding until
+        // pedal-up; a Nocturne choice, so a host stop leaves no drone). Only
+        // the pedal state follows the MIDI 1.0 rule that All Notes Off does not
+        // override the hold pedal: it stays down, so notes played while it is
+        // still down are held until a pedal-up, CC 121 or CC 120.
         seq.allNotesOff (sink); // its notes end; playback goes on
         arp.clearKeys (sink); // latched keys too, and the arpeggiated note
         engine.allNotesOff();
@@ -662,6 +669,10 @@ void NocturneProcessor::setStateInformation (const void* data, int sizeInBytes)
         }
         mpeStore.store (c.sanitized()); // the restored setting is the saved state: not reported as a change
         // The zone is the audio thread's: it resets it at its next block.
+        // Known window: an MCM the audio thread takes in a block running
+        // while this load happens on another thread is wiped at the next
+        // block (the sender must announce the zone again). Until a block runs,
+        // getMpeZoneMembers() (the menu label) still shows the old zone.
         mpeZoneResetPending.store (true, std::memory_order_release);
     }
     // The restored mappings are the saved state, not a change to it: the timer

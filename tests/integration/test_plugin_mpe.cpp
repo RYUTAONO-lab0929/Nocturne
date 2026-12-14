@@ -425,6 +425,13 @@ TEST_CASE ("Plug-in MPE: the editor's background menu switches MPE and sets its 
     e.reset();
 }
 
+static midi::MpeConfig withMpeConfig()
+{
+    midi::MpeConfig c;
+    c.on = true;
+    return c;
+}
+
 TEST_CASE ("Plug-in MPE: a session loaded into a running instance starts from the default zone (#222)", "[plugin][mpe][state]")
 {
     JuceSession session;
@@ -460,6 +467,42 @@ TEST_CASE ("Plug-in MPE: a session loaded into a running instance starts from th
     p.setStateInformation (withoutMpe.getData(), (int) withoutMpe.getSize());
     render (p, kBlock);
     CHECK (p.getMpeZoneMembers() == 15);
+
+    // The reset happens once per load, not at every block: a zone announced
+    // after the load stays, and its notes keep sounding.
+    p.setMpeConfig (withMpeConfig());
+    p.setStateInformation (withMpe.getData(), (int) withMpe.getSize());
+    render (p, kBlock);
+    render (p, kBlock, { { 0, cc (1, 101, 0) }, { 1, cc (1, 100, 6) }, { 2, cc (1, 6, 4) } });
+    render (p, kBlock, { { 0, on (3, 60) } });
+    render (p, kBlock);
+    render (p, kBlock);
+    CHECK (p.getMpeZoneMembers() == 4);
+    CHECK (gateOn (p) == 1);
+    render (p, kBlock, { { 0, off (3, 60) } });
+    p.setMpeConfig (midi::MpeConfig {});
+    render (p, kBlock);
+
+    // A load that leaves the zone as it is ends no note: MPE off ...
+    render (p, kBlock, { { 0, on (1, 60) } });
+    REQUIRE (gateOn (p) == 1);
+    p.setStateInformation (withoutMpe.getData(), (int) withoutMpe.getSize());
+    render (p, kBlock);
+    CHECK (gateOn (p) == 1);
+    render (p, kBlock, { { 0, off (1, 60) } });
+    // ... and MPE on with the default zone.
+    p.setStateInformation (withMpe.getData(), (int) withMpe.getSize());
+    render (p, kBlock);
+    REQUIRE (p.getMpeConfig().on);
+    render (p, kBlock, { { 0, on (2, 62) } });
+    REQUIRE (gateOn (p) == 1);
+    p.setStateInformation (withMpe.getData(), (int) withMpe.getSize());
+    render (p, kBlock);
+    CHECK (p.getMpeZoneMembers() == 15);
+    CHECK (gateOn (p) == 1);
+    render (p, kBlock, { { 0, off (2, 62) } });
+    p.setMpeConfig (midi::MpeConfig {});
+    render (p, kBlock);
 
     // A half-sent RPN selection does not survive the load either: a lone CC 6
     // afterwards changes nothing.
@@ -508,6 +551,11 @@ TEST_CASE ("Plug-in editor: Shift+F10 is ignored over the preset browser and ope
         CHECK (ed->keyboardMenuArea (knob) != panel.getScreenBounds());
         CHECK (ed->keyboardMenuArea (ed).getCentre() == centre); // the editor itself: the centre
         CHECK (ed->keyboardMenuArea (nullptr).getCentre() == centre);
+        juce::Component outside; // focused but not on the panel, and off-centre
+        outside.setBounds (3, 5, 20, 10);
+        REQUIRE (outside.getScreenBounds().getCentre() != centre);
+        CHECK (ed->keyboardMenuArea (&outside).getCentre() == centre);
+        CHECK (ed->keyboardMenuArea (&outside).getWidth() <= 1);
         e.reset();
     }
     root.deleteRecursively();

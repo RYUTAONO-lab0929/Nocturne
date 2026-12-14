@@ -296,6 +296,14 @@ TEST_CASE ("Plug-in sustain pedal: All Notes Off keeps it down; All Sound Off an
         h.block (256, ccs ({ { 64, 0 } }));
         CHECK_FALSE (h.anyGate());
     }
+    SECTION ("prepareToPlay (re-activation): the pedal comes up")
+    {
+        Host h;
+        h.block (256, ccs ({ { 64, 127 } }));
+        h.p.prepareToPlay (h.sr, 2048);
+        pressAndRelease (h, 64);
+        CHECK_FALSE (h.anyGate());
+    }
     SECTION ("CC 121: the pedal comes up")
     {
         Host h;

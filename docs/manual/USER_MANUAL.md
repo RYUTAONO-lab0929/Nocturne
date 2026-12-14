@@ -893,9 +893,9 @@ hardware-only globals are out of scope for a plug-in; the host handles MIDI rout
 | Pitch Bend | bends all oscillators by up to Bend Range semitones |
 | CC 1 (mod wheel) | adds LFO depth on top of Initial Amt [OM p.58] |
 | Channel pressure | aftertouch, through the Aftertouch section and its Curve |
-| CC 64 (sustain) | holds released notes while down (≥ 64); with the arpeggiator on, keeps released keys in the pattern. CC 120, CC 121 and reloading the plug-in lift it; CC 123 does not (I) |
+| CC 64 (sustain) | holds released notes while down (≥ 64); with the arpeggiator on, keeps released keys in the pattern. CC 120, CC 121 and re-activating the plug-in lift it; CC 123 and loading a project into the running plug-in do not (I) |
 | CC 120 (All Sound Off) | silences every voice at once, clears held pressure, lifts the sustain pedal (Hold stays on) and stops the arpeggiator (held and latched keys are cleared); the sequencer's notes end, playback goes on (what it resets is INFERRED) |
-| CC 123 (All Notes Off) | releases every note, also those the sustain pedal holds (release stages play out), and stops the arpeggiator (held and latched keys are cleared); the sequencer's notes end, playback goes on. The pedal itself stays down, as the MIDI specification asks: a note played while it is still down is held until the pedal comes up (INFERRED) |
+| CC 123 (All Notes Off) | releases every note, also those the sustain pedal holds (release stages play out), and stops the arpeggiator (held and latched keys are cleared); the sequencer's notes end, playback goes on. Ending the notes the pedal holds departs from MIDI 1.0, which leaves them sounding until the pedal comes up: a Nocturne choice, so a host stop leaves no drone (INFERRED). Only the pedal state follows the specification: it stays down, so a note played while it is still down is held until the pedal comes up (INFERRED) |
 | CC 121 (Reset All Controllers) | mod wheel and pressure to 0 (5 ms glide), pitch bend centred, sustain released, and the channel's NRPN selection cleared (what it resets is INFERRED) |
 | Parameter CCs (37 numbers between CC 5 and CC 109) | move the control listed with that CC in the "HW CC / NRPN" column |
 | Learned CCs | move the control you assigned them to with MIDI learn ([Using the panel](#using-the-panel)); a learned CC replaces the fixed one of the same number |

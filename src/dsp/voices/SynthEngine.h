@@ -373,9 +373,11 @@ public:
 
         Sustain (#200, INFERRED): neither All Notes Off nor All Sound Off
         changes the engine's sustain input. All Notes Off ends the notes the
-        pedal holds too, but the pedal stays down: the MIDI 1.0 rule that All
-        Notes Off does not override the hold pedal, so a note played while
-        the pedal is still down is held until it comes up. The sustain input
+        pedal holds too: this departs from MIDI 1.0, which leaves them
+        sounding until pedal-up (a Nocturne choice, so a host stop leaves no
+        drone). Only the pedal state follows the MIDI 1.0 rule that All Notes
+        Off does not override the hold pedal: it stays down, so a note played
+        while it is still down is held until it comes up. The sustain input
         is the caller's (the plug-in's arpeggiator: pedal or Hold), which
         lifts the pedal on All Sound Off and Reset All Controllers; prepare()
         lifts it here. */

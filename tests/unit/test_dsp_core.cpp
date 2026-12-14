@@ -322,6 +322,18 @@ TEST_CASE ("All Notes Off and All Sound Off leave the engine's sustain input dow
     }
 }
 
+TEST_CASE ("prepare lifts the engine's sustain input (#200)", "[voice][midi]")
+{
+    SynthEngine e;
+    e.prepare (48000.0, 256);
+    e.setSustain (true);
+    e.prepare (48000.0, 256); // re-activation: the pedal-up may never arrive
+    e.noteOn (60, 1.0f);
+    e.noteOff (60);
+    for (int v = 0; v < SynthEngine::kNumVoices; ++v)
+        CHECK_FALSE (e.getVoice (v).isGateOn());
+}
+
 TEST_CASE ("All Sound Off silences immediately", "[voice][midi]")
 {
     SynthEngine e;
