@@ -543,7 +543,8 @@ in [ARPEGGIATOR.md](../specs/ARPEGGIATOR.md).
   after you let go of the keys; the next chord you play after letting go of all keys
   replaces it, and keys added while one is still held join it [OM p.38-41]. With the
   arpeggiator off, Hold keeps notes sounding like a held sustain pedal until you
-  switch it off [OM p.49]. Behaviour details INFERRED (U-ARP-3).
+  switch it off [OM p.49]; the keys it keeps (up to 16) are what the arpeggiator
+  plays if you then switch it on. Behaviour details INFERRED (U-ARP-3).
 
 ### Sequencer
 
