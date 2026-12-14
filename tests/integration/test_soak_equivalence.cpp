@@ -21,7 +21,10 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <limits>
+#include <string>
 #include <vector>
 
 #include "../../tools/stress/SoakRig.h"
@@ -136,6 +139,14 @@ bool keepAudible (std::size_t i)
         if (i == *state::indexOf (id))
             return true;
     return false;
+}
+
+/** A float at full precision and as its bits, so a failure shows an ulp difference. */
+std::string exact (float x)
+{
+    char text[48];
+    std::snprintf (text, sizeof text, "%.9g (0x%08x)", (double) x, (unsigned) std::bit_cast<std::uint32_t> (x));
+    return text;
 }
 
 struct NoTap : soak::StageTap
@@ -283,11 +294,17 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed)
     }
     REQUIRE (energy > 1.0); // something was played, so equality means something
     // Every path ran: values played while pending, deliveries that wrote
-    // received values to the host, and host writes after a delivery.
-    CHECK (pendingBlocks >= 20);
-    CHECK (deliveries >= 50);
-    CHECK (deliveredValues >= 20);
-    CHECK (resyncs >= 10);
+    // received values to the host, and host writes after a delivery. The seeds
+    // above give at least 248 / 101 / 163 / 101; these limits keep a margin
+    // and still catch a path that runs several times less often (#243).
+    // Re-measure the per-seed counts if the loop's RNG consumption changes.
+    CHECK (pendingBlocks >= 100);
+    CHECK (deliveries >= 80);
+    CHECK (deliveredValues >= 80);
+    CHECK (resyncs >= 50);
+    // An upper bound that always holds, so an over-count fails too: each resync
+    // takes a parameter that a delivery changed (counted in deliveredValues).
+    CHECK (resyncs <= deliveredValues);
     for (std::size_t i = 0; i < state::kParamCount; ++i)
         REQUIRE (c.liveValue (i) == p.getLiveValue (state::kParams[i].id));
     REQUIRE (deliverBoth()); // what is still pending, then every host value agrees
@@ -339,12 +356,23 @@ TEST_CASE ("Soak rig host write equals the APVTS after applyMidiParameterChanges
             const float old = raw->load();
             write (v);
             const float got = raw->load();
-            INFO ("parameter " << s.id << ", v " << v << ", old " << old);
+            INFO ("parameter " << s.id << ", v " << exact (v) << ", old " << exact (old) << ", got " << exact (got));
             REQUIRE (std::bit_cast<std::uint32_t> (got) == std::bit_cast<std::uint32_t> (soak::Chain::hostValueAfterWrite (i, v, old)));
-            keptOld += got == old && got != v ? 1 : 0;
+            // The value the write stores when the keep-old rule does not apply
+            // (an old value that is NaN is never approximatelyEqual to it).
+            const float roundTrip = soak::Chain::hostValueAfterWrite (i, v, std::numeric_limits<float>::quiet_NaN());
+            // The same value from a finite old value far from every range, so
+            // the counter below cannot rest on the non-finite branch alone.
+            REQUIRE (std::bit_cast<std::uint32_t> (roundTrip)
+                     == std::bit_cast<std::uint32_t> (soak::Chain::hostValueAfterWrite (i, v, std::numeric_limits<float>::max())));
+            keptOld += got == old && old != roundTrip ? 1 : 0; // the APVTS kept a different old value
             moved += got != v ? 1 : 0;
         }
     }
-    CHECK (keptOld >= 20); // the approximatelyEqual branch ran
-    CHECK (moved >= 20);   // values that do not survive the round trip exactly
+    // The approximatelyEqual branch ran: 925 times with seed 21, out of 1032
+    // writes whose stored value is not v (with this seed no kept old value
+    // equals v, so the count cannot exceed them; an inverted counter does).
+    CHECK (keptOld >= 400);
+    CHECK (keptOld <= moved);
+    CHECK (moved >= 20); // values that do not survive the round trip exactly
 }

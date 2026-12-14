@@ -244,6 +244,23 @@ public:
           copy stays literal if a range ever changes.)
         - AudioParameterBool: setValue keeps the normalised value; one round trip.
         - The adapter keeps `old` when the new value is approximatelyEqual to it.
+          Exception: JUCE's ParameterAdapter::listenersNeedCalling starts true, so
+          the first change it sees after construction skips this rule and always
+          stores the new value. Not modelled: both test cases write every
+          parameter before the first write they compare, so they never reach it.
+          In the plug-in it only matters when a parameter's first change after
+          the processor is constructed is a received value within FLT_EPSILON
+          (relative) of the default.
+        Mirrors JUCE 9.0.7 (external/JUCE): juce_RangedAudioParameter,
+        juce_NormalisableRange and the ParameterAdapter in
+        juce_AudioProcessorValueTreeState.cpp.
+        Not modelled: NormalisableRange skew and symmetricSkew (the round trip
+        above is the linear one; every range in Parameters.cpp is linear today),
+        nor custom convertFrom0To1 / convertTo0To1 / snapToLegalValue functions.
+        The guard is the test case "Soak rig host write equals the APVTS after
+        applyMidiParameterChanges", which compares this function with the real
+        parameters for every parameter: a skewed range, or a JUCE update that
+        changes any of the above, fails it until this copy follows.
         test_soak_equivalence compares the result with the processor's APVTS bit
         for bit after every delivery. */
     static float hostValueAfterWrite (std::size_t i, float v, float old) noexcept
