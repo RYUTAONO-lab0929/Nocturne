@@ -19,6 +19,7 @@
 #include "dsp/voices/SynthEngine.h"
 #include "midi/LiveParams.h"
 #include "midi/MidiLearn.h"
+#include "midi/MidiSettings.h"
 #include "midi/Mpe.h"
 #include "midi/ParamMailbox.h"
 #include "midi/ParamReceiver.h"
@@ -125,6 +126,15 @@ public:
         state resets it to the default at the next block (#222). */
     int getMpeZoneMembers() const noexcept { return mpeZone.members(); }
 
+    /** Global MIDI settings (#193 item 3): the hardware's MIDI Channel (All,
+        1-16) and Param Rcv (OM p.13-14), see midi/MidiSettings.h. A plug-in
+        setting saved with the session (MIDI element), not a parameter and not
+        in presets, like MPE. Message thread (the editor's menu); the audio
+        thread takes it at its next block. A channel change while MPE is off
+        ends the notes and resets the controllers (as CC 123 + CC 121). */
+    midi::MidiSettings getMidiSettings() const noexcept { return midiSettingsStore.load(); }
+    void setMidiSettings (const midi::MidiSettings&);
+
     /** The preset slot and library (NOC-GUI-006, #55; message thread, see PresetManager.h). */
     PresetManager& getPresetManager() noexcept { return presets; }
     /** Every parameter's current value in schema order (any thread). */
@@ -154,6 +164,8 @@ private:
     void endNotesForZoneChange (EngineSink& sink) noexcept;
     /** Takes the MPE settings the message thread stored (block start). */
     void applyMpeSettings (EngineSink& sink) noexcept;
+    /** Takes the MIDI settings the message thread stored (block start). */
+    void applyMidiSettings (EngineSink& sink) noexcept;
     /** Semitones of a full pitch wheel on the master channel: the program's
         Pitch Wheel Range, or the MPE master range while MPE is on (ADD p.3). */
     float wheelRange() const noexcept;
@@ -203,6 +215,9 @@ private:
     midi::MpeConfig mpeActive;
     midi::MpeZone mpeZone;                            // audio thread (members() any thread)
     std::atomic<bool> mpeZoneResetPending { false }; // set by a state restore on any thread
+    // Global MIDI settings (#193): from the message thread; the audio thread's copy.
+    midi::MidiSettingsStore midiSettingsStore;
+    midi::MidiSettings midiActive;
     float pitchWheel = 0.0f;     // -1..1, last pitch wheel position
     float pitchBendSemis = 0.0f; // pitchWheel x the program's Pitch Wheel Range
     double receivedBpm = 0.0;    // NRPN 167 (#193), 30-250; 0 = none received. The tempo while the host reports none

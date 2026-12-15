@@ -64,6 +64,9 @@ public:
         firstMpeYDestItem = 41, // + midi::MpeConfig::YDest (41-44)
         mpeYUniItem = 45,
         mpeYBiItem = 46,
+        // MIDI submenu (#193 item 3; the hardware's MIDI Channel and Param Rcv, OM p.13-14)
+        firstParamRcvItem = 50,  // + midi::ParamReceiver::Mode (50-53)
+        firstMidiChannelItem = 300, // + channel, 0 = All (300-316)
         firstMpeMasterRangeItem = 100, // + semitones (101-196)
         firstMpeNoteRangeItem = 200    // + semitones (201-296)
     };
@@ -72,7 +75,7 @@ public:
     /** The menu of a control: MIDI learn, forget, cancel. */
     juce::PopupMenu createControlMenu (const juce::String& paramId) const;
     void handleControlMenu (const juce::String& paramId, int result);
-    /** The menu of the panel background: undo, redo, size, MPE. */
+    /** The menu of the panel background: undo, redo, size, MPE, MIDI. */
     juce::PopupMenu createBackgroundMenu() const;
     void handleBackgroundMenu (int result);
 

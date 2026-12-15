@@ -32,12 +32,12 @@
 //    not step them (INFERRED: sequence data has no single present value to
 //    step from, and the tempo in use may be the host's, not a received one).
 //
-// Param Rcv (OM p.13-14): Off / CC / NRPN. A plug-in has no global settings
-// page yet, so the processor receives both (Mode::all, INFERRED: the CC and
-// NRPN numbers do not collide, so both can be live). The MIDI channel setting
-// (All, 1-16) is likewise left to the host: the processor listens on every
-// channel (receiveChannel 0, like the hardware's All), but each channel keeps
-// its own NRPN selection, as the MIDI spec requires.
+// Param Rcv (OM p.13-14): Off / CC / NRPN, plus Nocturne's CC + NRPN
+// (Mode::all, the default, INFERRED: the CC and NRPN numbers do not collide,
+// so both can be live). The processor sets the mode from its global MIDI
+// settings (midi/MidiSettings.h, #193) and filters the MIDI Channel itself,
+// before any message reaches this receiver, so it leaves receiveChannel at 0
+// (All). Each channel keeps its own NRPN selection, as the MIDI spec requires.
 #pragma once
 
 #include <algorithm>

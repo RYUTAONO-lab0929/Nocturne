@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "midi/LiveParams.h"
+#include "midi/MidiSettings.h"
 #include "midi/ParamMailbox.h"
 #include "midi/ParamReceiver.h"
 
@@ -795,4 +796,41 @@ TEST_CASE ("Live parameters: MIDI plays at once, host changes win at the next bl
     live.sync (isPending);
     CHECK (live.value (2) == 30.0f);
     CHECK (live.value (0) == 12.0f);
+}
+
+TEST_CASE ("MIDI settings: pack / unpack, sanitize and the state names (#193)", "[midi][settings]")
+{
+    using midi::MidiSettings;
+    using Mode = ParamReceiver::Mode;
+    const MidiSettings def;
+    CHECK (def.channel == MidiSettings::kAllChannels);
+    CHECK (def.paramRcv == Mode::all);
+    for (int ch = 0; ch <= 16; ++ch)
+        for (auto m : { Mode::off, Mode::cc, Mode::nrpn, Mode::all })
+        {
+            const MidiSettings s { ch, m };
+            CHECK (MidiSettings::unpack (s.pack()) == s);
+            midi::MidiSettingsStore store;
+            store.store (s);
+            CHECK (store.load() == s);
+        }
+    // Out of range: the defaults.
+    CHECK (MidiSettings { 17, Mode::cc }.sanitized() == MidiSettings { 0, Mode::cc });
+    CHECK (MidiSettings { -1, Mode::nrpn }.sanitized() == MidiSettings { 0, Mode::nrpn });
+    CHECK (MidiSettings::unpack (31u).channel == 0);
+    // accepts: All takes every channel, a set channel only its own.
+    for (int ch = 1; ch <= 16; ++ch)
+    {
+        CHECK (def.accepts (ch));
+        CHECK (MidiSettings { 7, Mode::all }.accepts (ch) == (ch == 7));
+    }
+    // State names.
+    CHECK (midi::paramRcvName (Mode::off) == "off");
+    CHECK (midi::paramRcvName (Mode::cc) == "cc");
+    CHECK (midi::paramRcvName (Mode::nrpn) == "nrpn");
+    CHECK (midi::paramRcvName (Mode::all) == "all");
+    for (auto m : { Mode::off, Mode::cc, Mode::nrpn, Mode::all })
+        CHECK (midi::paramRcvFromName (midi::paramRcvName (m), Mode::cc) == m);
+    CHECK (midi::paramRcvFromName ("both", Mode::nrpn) == Mode::nrpn);
+    CHECK (midi::paramRcvFromName ("", Mode::off) == Mode::off);
 }
