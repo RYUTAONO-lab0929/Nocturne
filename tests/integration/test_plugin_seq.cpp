@@ -765,6 +765,131 @@ TEST_CASE ("Plug-in sequencer: a load after a save collected a recording reports
 
 namespace
 {
+/** Counts every host notification, whatever its details: each
+    updateHostDisplay call (audioProcessorChanged) and each parameter change a
+    host could take as an edit. DirtyListener counts only the dirty flag;
+    this one also catches a call made with other details. */
+struct AnyChangeListener final : juce::AudioProcessorListener
+{
+    void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override { ++params; }
+    void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d) override
+    {
+        ++calls;
+        if (d.nonParameterStateChanged)
+            ++dirty;
+    }
+    void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int) override { ++params; }
+    void audioProcessorParameterChangeGestureEnd (juce::AudioProcessor*, int) override { ++params; }
+    int calls = 0, dirty = 0, params = 0;
+};
+
+juce::MemoryBlock savedBytes (NocturneProcessor& p)
+{
+    juce::MemoryBlock mb;
+    p.getStateInformation (mb);
+    REQUIRE (mb.getSize() > 0);
+    return mb;
+}
+
+/** The sequence a saved state holds, read back by a fresh processor. */
+dsp::SeqPattern sequenceIn (const juce::MemoryBlock& mb)
+{
+    NocturneProcessor q;
+    q.setStateInformation (mb.getData(), (int) mb.getSize());
+    return q.getSequence();
+}
+} // namespace
+
+TEST_CASE ("Plug-in sequencer: repeated saves with nothing new write the same bytes and tell the host nothing (#205, P5)",
+           "[plugin][seq][record][dirty]")
+{
+    Host h;
+    h.head.playing = false;
+    const auto p = demo();
+    h.p.setSequence (p);
+    h.block (64);
+    h.p.getMessageTimer().timerCallback();
+    AnyChangeListener listener;
+    h.p.addListener (&listener);
+    const auto first = savedBytes (h.p);
+    SECTION ("nothing recorded")
+    {
+        for (int i = 0; i < 4; ++i)
+        {
+            CHECK (savedBytes (h.p) == first);
+            if (i % 2 == 1)
+                h.p.getMessageTimer().timerCallback();
+            h.block (64);
+        }
+    }
+    SECTION ("a take identical to the saved sequence, collected by a save")
+    {
+        // Arm and disarm Record outside the count: those are parameter changes.
+        h.p.removeListener (&listener);
+        dsp::SeqPattern one;
+        one.length = 1;
+        one.steps[0] = step ({ { 60, 100 }, { 64, 100 }, { 67, 100 } });
+        h.p.setSequence (one);
+        h.set (pid::seqRecord, 1.0f);
+        h.block (64);
+        h.block (64, keys ({ 60, 64, 67 }));
+        h.block (64, keys ({ 60, 64, 67 }, false));
+        h.set (pid::seqRecord, 0.0f);
+        h.block (64);
+        h.p.addListener (&listener);
+        const auto loaded = savedBytes (h.p); // collects the unchanged take
+        for (int i = 0; i < 3; ++i)
+        {
+            CHECK (savedBytes (h.p) == loaded);
+            h.p.getMessageTimer().timerCallback();
+        }
+        CHECK (sequenceIn (loaded) == one);
+    }
+    CHECK (listener.calls == 0); // no updateHostDisplay, with any details
+    CHECK (listener.dirty == 0);
+    CHECK (listener.params == 0);
+    h.p.removeListener (&listener);
+}
+
+TEST_CASE ("Plug-in sequencer: a save that collects a recording keeps it and the host is told once, by the timer (#205)",
+           "[plugin][seq][record][dirty]")
+{
+    Host h;
+    h.head.playing = false;
+    h.set (pid::seqRecord, 1.0f);
+    h.block (64);
+    h.p.getMessageTimer().timerCallback();
+    AnyChangeListener listener;
+    h.p.addListener (&listener);
+    const auto before = savedBytes (h.p);
+    h.block (64, keys ({ 50 }));
+    h.block (64, keys ({ 50 }, false));
+    // The save takes the recording, without a notification of its own.
+    const auto taken = savedBytes (h.p);
+    CHECK (taken != before);
+    dsp::SeqPattern want;
+    want.length = 1;
+    want.steps[0] = step ({ { 50, 100 } });
+    CHECK (sequenceIn (taken) == want);
+    CHECK (savedBytes (h.p) == taken); // a second collect finds nothing new
+    CHECK (listener.calls == 0);
+    // The next tick reports the change: once, as a non-parameter change.
+    h.p.getMessageTimer().timerCallback();
+    CHECK (listener.calls == 1);
+    CHECK (listener.dirty == 1);
+    for (int i = 0; i < 3; ++i)
+    {
+        CHECK (savedBytes (h.p) == taken);
+        h.p.getMessageTimer().timerCallback();
+    }
+    CHECK (listener.calls == 1);
+    CHECK (listener.dirty == 1);
+    CHECK (listener.params == 0);
+    h.p.removeListener (&listener);
+}
+
+namespace
+{
 /** Several NRPNs in one buffer, in order. */
 juce::MidiBuffer nrpns (std::initializer_list<std::pair<int, int>> numberValue)
 {
