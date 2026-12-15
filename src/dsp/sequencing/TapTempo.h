@@ -1,7 +1,8 @@
 // Nocturne — tap tempo (#202 item 2, #205 item 6).
 //
-// The Prophet-6's Tap Tempo button sets the tempo from 30 to 250 BPM, and it
-// takes at least 4 taps (OM p.39, p.45, DOCUMENTED). How the taps become a
+// On the hardware, tapping sets the arpeggiator / sequencer tempo within the
+// 30-250 BPM range, and a tempo needs 4 taps or more (OM p.39, p.45,
+// DOCUMENTED). How the taps become a
 // tempo is not documented; Nocturne's rule (INFERRED, U-CLK-1):
 //  - the tempo is 60000 / the mean of the intervals between the last 4 taps
 //    (3 intervals), rounded to a whole BPM (the BPM parameter's step) and
@@ -13,8 +14,11 @@
 //  - fewer than 4 taps in a series set nothing.
 //
 // JUCE-free, allocation-free and clock-free: the caller passes each tap's
-// time in milliseconds from any monotonic clock (the GUI uses the mouse
-// event's time), so tests inject the times.
+// time in milliseconds from any monotonic clock, so tests inject the times.
+// The GUI (gui::TapTempoButton::clicked) reads the message thread's
+// millisecond counter when it handles the press, not the input event's own
+// time: mouse taps are timed at the mouse-down callback, and keyboard or
+// accessibility taps carry the message loop's jitter too.
 #pragma once
 
 #include <array>

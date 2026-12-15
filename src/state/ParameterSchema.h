@@ -324,8 +324,10 @@ inline constexpr ParamSpec kParams[] = {
     // state here. Off by default, so older states and presets load with it off.
     { pid::arpBeatSync, "Arp Beat Sync", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (arpBeatSync) },
     // BPM (#202 item 2): the internal clock's tempo, used while the host reports
-    // none. A program parameter on the hardware (NRPN 167 in the program table,
-    // OM p.79-80), so saved with the program here. Default 120, the tempo the
+    // none. Saved with the program here (INFERRED, U-CLK-1: the OM p.79-80 NRPN
+    // table also lists globals 1024-1044, so it does not prove this; 167 sits
+    // among the 160-171 arp / seq program NRPNs, and 168 Seq On/Off is saved
+    // the same way). Default 120, the tempo the
     // clock free-ran at before it existed, so older states and presets keep it.
     { pid::bpm, "BPM", 30, 250, Kind::stepped, nullptr, NOCTURNE_FIELD (bpm) },
 };

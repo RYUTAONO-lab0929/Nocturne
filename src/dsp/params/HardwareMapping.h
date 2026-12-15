@@ -181,7 +181,7 @@ struct HardwareValues
     // so states saved before it existed play as before. Read by toArpSettings.
     bool arpBeatSync = false;
     // #202 item 2: the internal clock's tempo, 30-250 BPM (OM p.39-40, NRPN
-    // 167, a program parameter). 120 = HostClock::kDefaultBpm, the tempo the
+    // 167; saved with the program, INFERRED, U-CLK-1). 120 = HostClock::kDefaultBpm, the tempo the
     // clock free-ran at before it existed. Read by the processor's clock (the
     // tempo while the host reports none), not by toSynthParams.
     float bpm = 120.0f;

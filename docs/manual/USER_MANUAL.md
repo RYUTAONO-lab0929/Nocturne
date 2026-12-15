@@ -714,8 +714,10 @@ external MIDI clock on the hardware (INFERRED).
 | BPM | `bpm` | 30–250 BPM, whole numbers | 120 | Yes | NRPN 167 (CC 3 is not received) |
 
 - **BPM** (`bpm`) — "BPM". The tempo in beats per minute when the host gives none.
-  It is part of the program on the hardware (NRPN 167 is a program parameter,
-  OM p.79-80), so Nocturne saves it with the session and the preset; the factory
+  Nocturne treats it as part of the program and saves it with the session and the
+  preset (INFERRED: the hardware's documents do not say whether BPM is stored per
+  program; its NRPN 167 sits among the arpeggiator and sequencer program settings,
+  next to Seq On/Off 168, which is saved the same way; U-CLK-1); the factory
   presets use 120. A change takes effect at the next audio block. NRPN 167 sets it
   like any other NRPN control (CC 96 / 97 step it); CC 3, BPM in the hardware's CC
   list, is not received, because 0–127 cannot hold 30–250.

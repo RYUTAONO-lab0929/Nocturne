@@ -2,8 +2,10 @@
 //
 // A momentary switch, not a parameter: the hardware's Tap Tempo button has no
 // CC or NRPN and is not stored (OM p.39, p.45, p.78-80). Each press (mouse
-// down, the space / return key, or an accessibility press) is one tap at the
-// message thread's millisecond clock; dsp::TapTempo turns the taps into a
+// down, the Return key while focused, or an accessibility press; juce::Button
+// does not take Space) is one tap at the message thread's millisecond clock.
+// A held Return auto-repeats, and each repeat is a tap (not filtered: the
+// result is a tempo at the key-repeat rate, as if tapped that fast); dsp::TapTempo turns the taps into a
 // tempo (at least 4 taps, INFERRED rule there), which this button writes to
 // the bpm parameter as one host gesture, as if the BPM knob were moved. It is
 // drawn as a panel switch whose LED stays dark: the hardware's LED flashing

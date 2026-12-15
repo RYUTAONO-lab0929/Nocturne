@@ -229,7 +229,8 @@ constexpr bool isSequenceDataNrpn (int number) noexcept
     printed range 30-250 are DOCUMENTED. Since #202 it is the bpm parameter's
     row in kNrpnMap: the 14-bit value is the tempo itself, clamped to 30-250
     like any NRPN value (INFERRED). The processor's clock uses the parameter
-    while the host reports no tempo (docs/specs/CLOCK.md). */
+    while the host reports no tempo (docs/specs/CLOCK.md); it reads it at each
+    block start, so a received 167 takes effect from the next block. */
 inline constexpr int kBpmNrpn = 167;
 
 /** Control NRPN 1088 Seq Play/Stop (OM p.81, DOCUMENTED: number, range 0-1,

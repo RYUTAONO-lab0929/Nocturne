@@ -97,7 +97,7 @@ No tagged release exists, so ranges under version hint 1 may still change (CLAUD
 
 | Matrix ID | Plug-in ID | Hardware range | Default | Engine value | Notes |
 |---|---|---|---|---|---|
-| bpm | bpm | 30–250 (stepped, 1 BPM) | 120 | `HostClock::setInternalBpm`: the tempo of blocks whose host reports none | range DOCUMENTED (OM p.39-40, p.45; NRPN 167 OM p.80, a program parameter, so saved with the program); default 120 (the free-running tempo before #202) and the precedence (host tempo wins) INFERRED; CC 3 not received |
+| bpm | bpm | 30–250 (stepped, 1 BPM) | 120 | `HostClock::setInternalBpm`: the tempo of blocks whose host reports none | range DOCUMENTED (OM p.39-40, p.45; NRPN 167 OM p.80); saved with the program INFERRED (U-CLK-1: the p.79-80 table also lists globals 1024-1044, so table membership proves nothing; 167 sits among the 160-171 arp / seq program NRPNs, and 168 Seq On/Off is saved the same way); default 120 (the free-running tempo before #202) and the precedence (host tempo wins) INFERRED; CC 3 not received |
 
 Tap Tempo is a panel button (`TapTempoButton`, `dsp::TapTempo`), not a parameter: it writes `bpm`. Behaviour: [CLOCK.md](CLOCK.md).
 
