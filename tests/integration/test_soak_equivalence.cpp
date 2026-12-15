@@ -694,10 +694,11 @@ int firstMismatch (double rate, int maxBlock, int channels, uint64_t seed, doubl
     if (! variant.floors)
     {
         // Something was played. Summed energy depends on a few loud notes (the
-        // quietest of the sweep's 72 runs: 1.64, seed 11 with Clock Value
-        // pinned; 0.14 without #256's second window), so the run must also be
-        // audible in many blocks: at least 79 of the 400 in every run of the
-        // sweep (seed 20 with Clock Value pinned; 71 without the second
+        // quietest of the sweep's 72 runs: 1.63, seed 11 with Clock Value
+        // pinned (1.64 before #202's bpm in the side stream); 0.14 without
+        // #256's second window), so the run must also be audible in many
+        // blocks: at least 80 of the 400 in every run of the sweep (seed 20
+        // with Clock Value pinned; 79 before bpm; 71 without the second
         // window); a run that is silent, or audible only now and then, fails
         // (#253). The energy floor is a backstop only.
         INFO ("audible blocks " << run.audibleBlocks << ", energy " << energy);
