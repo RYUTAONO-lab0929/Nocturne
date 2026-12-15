@@ -105,6 +105,8 @@ Some matrix rows are program data stored in the plug-in state outside the APVTS 
 - `g_mpe_voice_pb`⇒`MPE.note_bend_range` — per-note bend range 1–96, default 48 (ADD p.3)
 - `g_mpe_y_dest`⇒`MPE.y_axis` — Y axis (CC 74) destination `lpf` / `pw1` / `pw2` / `pwa` (ADD p.4)
 - `g_mpe_y_mode`⇒`MPE.y_mode` — Y axis mode `uni` / `bi` (ADD p.4)
+- `g_midi_channel`⇒`MIDI.channel` — MIDI Channel `all` or 1–16, default `all` (OM p.13; #193, `src/midi/MidiSettings.h`). Global on the hardware: session state only, not in presets; MPE on overrides it
+- `g_param_rcv`⇒`MIDI.param_rcv` — Param Rcv `off` / `cc` / `nrpn` / `all` (CC + NRPN, the default; OM p.14)
 
 ## Not yet mapped
 BPM / tap tempo, program volume, master tune / transpose, alternative tunings and pedal parameters — added with their features.

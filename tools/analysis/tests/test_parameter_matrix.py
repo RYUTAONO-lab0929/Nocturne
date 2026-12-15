@@ -44,6 +44,7 @@ PROCESSOR = ROOT / "src" / "plugin" / "PluginProcessor.cpp"
 STATE_KEY_SOURCES = {
     "SEQUENCE": ROOT / "src" / "state" / "SequenceFormat.h",
     "MPE": ROOT / "src" / "midi" / "Mpe.h",  # the MPE settings' attributes (#58)
+    "MIDI": ROOT / "src" / "midi" / "MidiSettings.h",  # MIDI Channel and Param Rcv (#193)
 }
 STATE_DATA_SECTION = "## State data (not parameters)"
 # Matrix rows that are program data stored outside the APVTS: matrix ID ->
@@ -59,6 +60,9 @@ STATE_DATA = {
     "g_mpe_voice_pb": ("MPE", "note_bend_range"),
     "g_mpe_y_dest": ("MPE", "y_axis"),
     "g_mpe_y_mode": ("MPE", "y_mode"),
+    # MIDI Channel and Param Rcv (#193): global settings saved with the session, not parameters.
+    "g_midi_channel": ("MIDI", "channel"),
+    "g_param_rcv": ("MIDI", "param_rcv"),
 }
 
 COLUMNS = 23
