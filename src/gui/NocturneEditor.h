@@ -64,11 +64,13 @@ public:
         firstMpeYDestItem = 41, // + midi::MpeConfig::YDest (41-44)
         mpeYUniItem = 45,
         mpeYBiItem = 46,
-        // MIDI submenu (#193 item 3; the hardware's MIDI Channel and Param Rcv, OM p.13-14)
-        firstParamRcvItem = 50,  // + midi::ParamReceiver::Mode (50-53)
-        firstMidiChannelItem = 300, // + channel, 0 = All (300-316)
+        // MIDI submenu, Param Rcv (#193 item 3; OM p.14)
+        firstParamRcvItem = 50, // + midi::ParamReceiver::Mode (50-53)
+        // MPE submenu, bend ranges
         firstMpeMasterRangeItem = 100, // + semitones (101-196)
-        firstMpeNoteRangeItem = 200    // + semitones (201-296)
+        firstMpeNoteRangeItem = 200,   // + semitones (201-296)
+        // MIDI submenu, MIDI Channel (#193 item 3; OM p.13)
+        firstMidiChannelItem = 300 // + channel, 0 = All (300-316)
     };
     /** Bend ranges the MPE menu lists (the current one is added if it is not here). */
     static constexpr int mpeMenuRanges[] = { 1, 2, 3, 4, 5, 7, 12, 24, 36, 48, 60, 72, 84, 96 };

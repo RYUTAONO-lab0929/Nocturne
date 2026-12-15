@@ -130,28 +130,34 @@ void NocturneProcessor::setMidiSettings (const midi::MidiSettings& s)
     updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
 }
 
-void NocturneProcessor::applyMidiSettings (EngineSink& sink) noexcept
+void NocturneProcessor::applyMidiSettings (EngineSink& sink, bool mpeWasOn) noexcept
 {
     const auto s = midiSettingsStore.load();
-    if (s == midiActive)
-        return;
-    if (s.channel != midiActive.channel && ! mpeActive.on)
+    // Which channels play is the effective input filter: the MPE zone while
+    // MPE is on, else the MIDI Channel setting. #193 review, INFERRED: a note,
+    // the pedal or a wheel held on a channel the new filter drops (or reads
+    // differently: a member channel's pedal is ignored under MPE) could never
+    // be released, so any change of the filter (MPE switched on or off, or
+    // the channel changed with MPE off) acts as All Notes Off (CC 123) plus
+    // Reset All Controllers (CC 121): the notes end (also the sequencer's and
+    // the arpeggiator's latched keys), the pedal comes up, the wheels and
+    // pressure go to rest and every channel's NRPN selection is cleared.
+    // CC 7 / 74 stay, as after CC 121. A channel change while MPE is on
+    // changes no filter: nothing ends.
+    if (mpeActive.on != mpeWasOn || (! mpeActive.on && s.channel != midiActive.channel))
     {
-        // #193, INFERRED: a note, the pedal or a wheel held on a channel that
-        // no longer passes could never be released, so a channel change acts
-        // as All Notes Off (CC 123) plus Reset All Controllers (CC 121): the
-        // notes end (also the sequencer's and the arpeggiator's latched
-        // keys), the pedal comes up, the wheels and pressure go to rest and
-        // every channel's NRPN selection is cleared. CC 7 / 74 stay, as after
-        // CC 121. With MPE on the channel setting does not apply: nothing ends.
         endNotesAsAllNotesOff (sink);
         engine.resetControllers();
+        if (mpeActive.on)
+            engine.resetAllChannels(); // as CC 121 on the master channel
         arp.setPedal (false, sink);
         pitchWheel = 0.0f;
         pitchBendSemis = 0.0f;
         midiParams.reset();
     }
-    midiParams.setMode (s.paramRcv); // Param Rcv (OM p.14)
+    if (s == midiActive)
+        return;
+    midiParams.setMode (s.paramRcv); // Param Rcv (OM p.14); a new mode clears the NRPN selections
     midiActive = s;
 }
 
@@ -401,8 +407,9 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     chordCapture.setLearning (snapshot.chordLearn());
     // MPE settings from the message thread first: the wheel range depends on them.
     EngineSink sink { engine };
+    const bool mpeWasOn = mpeActive.on;
     applyMpeSettings (sink);
-    applyMidiSettings (sink);
+    applyMidiSettings (sink, mpeWasOn); // after MPE: a switch changes the input filter
     pitchBendSemis = pitchWheel * wheelRange(); // the range may have changed
     engine.setParams (snapshot.read (pitchBendSemis));
 

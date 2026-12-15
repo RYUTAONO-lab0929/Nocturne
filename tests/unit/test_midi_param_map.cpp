@@ -834,3 +834,17 @@ TEST_CASE ("MIDI settings: pack / unpack, sanitize and the state names (#193)", 
     CHECK (midi::paramRcvFromName ("both", Mode::nrpn) == Mode::nrpn);
     CHECK (midi::paramRcvFromName ("", Mode::off) == Mode::off);
 }
+
+TEST_CASE ("NRPN parser: a Param Rcv mode change clears the selection, the same mode keeps it (#193)", "[midi][nrpn][settings]")
+{
+    Rig r;
+    REQUIRE (r.nrpn (2, 20) == 20.0f); // NRPN 2 selected on channel 1
+    r.rx.setMode (ParamReceiver::Mode::all); // the same mode
+    CHECK (r.cc (38, 21));
+    CHECK (r.values[idx (pid::osc1Level)] == 21.0f);
+    REQUIRE (r.rx.nrpnSelected (1));
+    r.rx.setMode (ParamReceiver::Mode::nrpn); // a new mode
+    CHECK_FALSE (r.rx.nrpnSelected (1));
+    CHECK_FALSE (r.cc (38, 22));
+    CHECK (r.values[idx (pid::osc1Level)] == 21.0f);
+}

@@ -60,6 +60,12 @@ int gateOn (const NocturneProcessor& p)
     return c;
 }
 
+void setParam (NocturneProcessor& p, const char* id, float v)
+{
+    auto* prm = p.getState().getParameter (id);
+    prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+}
+
 void setChannel (NocturneProcessor& p, int ch)
 {
     auto s = p.getMidiSettings();
@@ -166,8 +172,8 @@ TEST_CASE ("Plug-in MIDI settings: a channel change ends the notes and resets th
     JuceSession session;
     NocturneProcessor p;
     prepare (p);
-    // A note held by the pedal and an NRPN selection on channel 1, with All.
-    block (p, { on (1, 60), cc (1, 64, 127), juce::MidiMessage::pitchWheel (1, 16383), cc (1, 99, 0), cc (1, 98, 46) });
+    // A note held by the pedal, with All.
+    block (p, { on (1, 60), cc (1, 64, 127) });
     block (p, { juce::MidiMessage::noteOff (1, 60) });
     REQUIRE (gateOn (p) == 1); // held by the pedal
 
@@ -175,10 +181,18 @@ TEST_CASE ("Plug-in MIDI settings: a channel change ends the notes and resets th
     setRcv (p, Mode::nrpn);
     block (p);
     CHECK (gateOn (p) == 1);
+    // Then an NRPN selection, a held key, bend and pressure on channel 1.
+    block (p, { cc (1, 99, 0), cc (1, 98, 46), on (1, 64), juce::MidiMessage::pitchWheel (1, 16383),
+                juce::MidiMessage::channelPressureChange (1, 127) });
+    REQUIRE (gateOn (p) == 2);
+    REQUIRE (p.getEngine().getParams().pitchBendSemis > 1.9f);
+    REQUIRE (p.getEngine().getPressure() == 1.0f);
 
     setChannel (p, 2);
     block (p);
-    CHECK (gateOn (p) == 0); // channel 1's pedal-up could never arrive now
+    CHECK (gateOn (p) == 0); // the held key and channel 1's pedal-up could never arrive now
+    CHECK (p.getEngine().getParams().pitchBendSemis == 0.0f);
+    CHECK (p.getEngine().getPressure() == 0.0f);
     // The pedal is up: a note on channel 2 ends at its note-off.
     block (p, { on (2, 62) });
     CHECK (gateOn (p) == 1);
@@ -190,6 +204,198 @@ TEST_CASE ("Plug-in MIDI settings: a channel change ends the notes and resets th
     const float res = p.getLiveValue (pid::lpfRes);
     block (p, { cc (1, 6, 0), cc (1, 38, res == 9.0f ? 10 : 9) });
     CHECK (p.getLiveValue (pid::lpfRes) == res);
+}
+
+TEST_CASE ("Plug-in MIDI settings: a channel change ends a latched arpeggio", "[plugin][midi][settings][arp]")
+{
+    JuceSession session;
+    NocturneProcessor p;
+    setParam (p, pid::arpOn, 1.0f);
+    setParam (p, pid::hold, 1.0f);
+    prepare (p);
+    block (p, { on (1, 60), on (1, 64) });
+    block (p, { juce::MidiMessage::noteOff (1, 60), juce::MidiMessage::noteOff (1, 64) });
+    int played = 0;
+    for (int i = 0; i < 400; ++i) // about 2 s: the latched arpeggio keeps playing
+    {
+        block (p);
+        played += gateOn (p) > 0 ? 1 : 0;
+    }
+    REQUIRE (played > 0);
+    setChannel (p, 3);
+    int after = 0;
+    for (int i = 0; i < 400; ++i)
+    {
+        block (p);
+        after += gateOn (p) > 0 ? 1 : 0;
+    }
+    CHECK (after == 0); // the latched keys went with the channel (Hold is still on)
+    CHECK (p.getLiveValue (pid::hold) == 1.0f);
+}
+
+TEST_CASE ("Plug-in MIDI settings: wheels, pressure and channel-mode messages on another channel are ignored", "[plugin][midi][settings]")
+{
+    JuceSession session;
+    NocturneProcessor p;
+    prepare (p);
+    setChannel (p, 5);
+    block (p);
+    block (p, { juce::MidiMessage::pitchWheel (1, 16383), juce::MidiMessage::channelPressureChange (2, 127), cc (3, 1, 127) });
+    CHECK (p.getEngine().getParams().pitchBendSemis == 0.0f);
+    CHECK (p.getEngine().getPressure() == 0.0f);
+    CHECK (p.getEngine().getModWheel() == 0.0f);
+    block (p, { juce::MidiMessage::pitchWheel (5, 16383), juce::MidiMessage::channelPressureChange (5, 127), cc (5, 1, 127) });
+    CHECK (p.getEngine().getParams().pitchBendSemis > 1.9f);
+    CHECK (p.getEngine().getPressure() == 1.0f);
+    CHECK (p.getEngine().getModWheel() == 1.0f);
+    // All Notes Off / All Sound Off on another channel: the channel-5 note plays on.
+    block (p, { on (5, 60) });
+    block (p, { cc (1, 123, 0), cc (9, 120, 0) });
+    CHECK (gateOn (p) == 1);
+    block (p, { cc (5, 123, 0) });
+    CHECK (gateOn (p) == 0);
+}
+
+TEST_CASE ("Plug-in MIDI settings: Start / Stop and the MPE Configuration Message pass a set channel", "[plugin][midi][settings]")
+{
+    JuceSession session;
+    NocturneProcessor p;
+    prepare (p);
+    setChannel (p, 5);
+    block (p);
+    block (p, { juce::MidiMessage::midiStart() });
+    CHECK (p.getLiveValue (pid::seqOn) == 1.0f);
+    block (p, { juce::MidiMessage::midiStop() });
+    CHECK (p.getLiveValue (pid::seqOn) == 0.0f);
+    const int want = p.getMpeZoneMembers() == 3 ? 4 : 3;
+    block (p, { cc (1, 101, 0), cc (1, 100, 6), cc (1, 6, want) });
+    CHECK (p.getMpeZoneMembers() == want);
+}
+
+TEST_CASE ("Plug-in MIDI settings: switching MPE off with a set channel leaves no pedal or bend stuck", "[plugin][midi][settings][mpe]")
+{
+    JuceSession session;
+    NocturneProcessor p;
+    prepare (p);
+    midi::MpeConfig c;
+    c.on = true;
+    p.setMpeConfig (c);
+    setChannel (p, 5);
+    block (p);
+    // On the master channel (1): pedal down, bend up.
+    block (p, { cc (1, 64, 127), juce::MidiMessage::pitchWheel (1, 16383) });
+    REQUIRE (p.getEngine().getParams().pitchBendSemis > 1.9f);
+    c.on = false;
+    p.setMpeConfig (c);
+    block (p);
+    CHECK (p.getEngine().getParams().pitchBendSemis == 0.0f);
+    // Channel 1's pedal-up and bend reset can never arrive now (channel 5 only).
+    block (p, { cc (1, 64, 0), juce::MidiMessage::pitchWheel (1, 8192) });
+    block (p, { on (5, 62) });
+    REQUIRE (gateOn (p) == 1);
+    block (p, { juce::MidiMessage::noteOff (5, 62) });
+    CHECK (gateOn (p) == 0); // the pedal came up with the switch
+    CHECK (p.getEngine().getParams().pitchBendSemis == 0.0f);
+}
+
+TEST_CASE ("Plug-in MIDI settings: switching MPE on leaves no pedal or bend stuck from a member channel", "[plugin][midi][settings][mpe]")
+{
+    JuceSession session;
+    NocturneProcessor p;
+    prepare (p);
+    // MPE off, All: pedal down and bend up on channel 3, a member channel once MPE is on.
+    block (p, { cc (3, 64, 127), juce::MidiMessage::pitchWheel (3, 16383) });
+    REQUIRE (p.getEngine().getParams().pitchBendSemis > 1.9f);
+    midi::MpeConfig c;
+    c.on = true;
+    p.setMpeConfig (c);
+    block (p);
+    CHECK (p.getEngine().getParams().pitchBendSemis == 0.0f);
+    // Under MPE a member channel's pedal is ignored: its pedal-up cannot lift it.
+    block (p, { cc (3, 64, 0) });
+    block (p, { on (1, 62) }); // the master channel
+    REQUIRE (gateOn (p) == 1);
+    block (p, { juce::MidiMessage::noteOff (1, 62) });
+    CHECK (gateOn (p) == 0);
+}
+
+TEST_CASE ("Plug-in MIDI settings: a Param Rcv change clears the NRPN selection", "[plugin][midi][settings]")
+{
+    JuceSession session;
+    NocturneProcessor p;
+    prepare (p);
+    block (p, nrpn (1, 46, 20));
+    REQUIRE (p.getLiveValue (pid::lpfRes) == 20.0f);
+    setRcv (p, Mode::nrpn);
+    block (p);
+    block (p, { cc (1, 6, 0), cc (1, 38, 21) }); // the old selection is gone
+    CHECK (p.getLiveValue (pid::lpfRes) == 20.0f);
+    block (p, nrpn (1, 46, 22));
+    CHECK (p.getLiveValue (pid::lpfRes) == 22.0f);
+}
+
+TEST_CASE ("Plug-in MIDI settings: a set channel plays exactly as All fed that channel's messages only", "[plugin][midi][settings]")
+{
+    JuceSession session;
+    for (int seed : { 1, 2, 3, 4 })
+    {
+        INFO ("seed " << seed);
+        NocturneProcessor a, b;
+        prepare (a);
+        prepare (b);
+        a.getMidiLearn().assign (20, (int) *state::indexOf (pid::noiseLevel));
+        b.getMidiLearn().assign (20, (int) *state::indexOf (pid::noiseLevel));
+        setChannel (a, 5);
+        juce::Random rng (seed);
+        bool same = true;
+        int kept = 0, dropped = 0;
+        for (int blk = 0; blk < 300 && same; ++blk)
+        {
+            juce::MidiBuffer ma, mb;
+            const int n = rng.nextInt (6);
+            for (int e = 0; e < n; ++e)
+            {
+                const int ch = rng.nextBool() ? 5 : 1 + rng.nextInt (8);
+                const int pos = rng.nextInt (kBlock);
+                std::vector<juce::MidiMessage> ev;
+                switch (rng.nextInt (11))
+                {
+                    case 0: ev.push_back (juce::MidiMessage::noteOn (ch, 48 + rng.nextInt (24), (juce::uint8) (1 + rng.nextInt (127)))); break;
+                    case 1: ev.push_back (juce::MidiMessage::noteOff (ch, 48 + rng.nextInt (24))); break;
+                    case 2: ev.push_back (juce::MidiMessage::pitchWheel (ch, rng.nextInt (16384))); break;
+                    case 3: ev.push_back (juce::MidiMessage::channelPressureChange (ch, rng.nextInt (128))); break;
+                    case 4: ev.push_back (cc (ch, 64, rng.nextBool() ? 127 : 0)); break;
+                    case 5: ev.push_back (cc (ch, rng.nextBool() ? 102 : 103, rng.nextInt (128))); break;
+                    case 6:
+                        for (auto& m : nrpn (ch, 46, rng.nextInt (128)))
+                            ev.push_back (m);
+                        break;
+                    case 7: ev.push_back (cc (ch, rng.nextBool() ? 96 : 97, 0)); break;
+                    case 8: ev.push_back (cc (ch, rng.nextBool() ? 7 : 74, rng.nextInt (128))); break;
+                    case 9: ev.push_back (cc (ch, 20, rng.nextInt (128))); break; // learned
+                    default: ev.push_back (cc (ch, rng.nextBool() ? 121 : 123, 0)); break;
+                }
+                for (auto& m : ev)
+                {
+                    ma.addEvent (m, pos);
+                    if (ch == 5)
+                        mb.addEvent (m, pos);
+                }
+                (ch == 5 ? kept : dropped) += 1;
+            }
+            juce::AudioBuffer<float> ba (2, kBlock), bb (2, kBlock);
+            ba.clear();
+            bb.clear();
+            a.processBlock (ba, ma);
+            b.processBlock (bb, mb);
+            for (int c2 = 0; c2 < 2; ++c2)
+                for (int i = 0; i < kBlock; ++i)
+                    same = same && ba.getSample (c2, i) == bb.getSample (c2, i);
+        }
+        CHECK (same);
+        CHECK (kept > 100);
+        CHECK (dropped > 50);
+    }
 }
 
 TEST_CASE ("Plug-in MIDI settings: with MPE on the zone decides, not the channel", "[plugin][midi][settings][mpe]")

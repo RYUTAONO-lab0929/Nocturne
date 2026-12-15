@@ -1016,15 +1016,16 @@ loading a preset leaves them as they are (I).
 
 | Setting (MIDI menu) | Choices, default | What it does |
 |---|---|---|
-| Channel | All channels, Channel 1 … 16; All channels | With a channel set, Nocturne ignores every message on the other channels: notes, pitch bend, pressure, the sustain pedal, all CCs (learned CCs and CC 7 / 74 too). MIDI Start / Stop have no channel and always work (I) |
-| Param Rcv | Off, CC, NRPN, CC + NRPN; CC + NRPN | Which messages move the controls listed in the "HW CC / NRPN" columns: the parameter CCs, the NRPNs, both, or none. The mod wheel, pitch bend, pressure, the pedal, CC 7 / 74 and your learned CCs work in every setting (I) |
+| Channel | All channels, Channel 1 … 16; All channels | With a channel set, Nocturne ignores every message on the other channels: notes, pitch bend, pressure, the sustain pedal, all CCs (learned CCs and CC 7 / 74 too), All Notes Off and All Sound Off. MIDI Start / Stop have no channel and always work (I) |
+| Param Rcv | Off, CC, NRPN, CC + NRPN; CC + NRPN | Which messages move the controls listed in the "HW CC / NRPN" columns: the parameter CCs, the NRPNs, both, or none. NRPN covers every NRPN, so with CC or Off the sequence data (NRPN 169, 256–1023), BPM (167) and Seq Play/Stop (1088) are not received either. The mod wheel, pitch bend, pressure, the pedal, CC 7 / 74 and your learned CCs work in every setting (I) |
 
 - **Why All by default.** A host sends each track's MIDI on whatever channel the clip
   or controller uses; with a fixed channel, notes on any other channel would be silently
   ignored. The hardware's factory default is not documented (U).
-- **Changing the channel** ends the notes sounding, lifts the sustain pedal and centres
-  the wheels (as All Notes Off plus Reset All Controllers): a note-off or pedal-up on the
-  old channel could never arrive any more (I).
+- **Changing the channel** (or switching MPE on or off) ends the notes sounding, also
+  the arpeggiator's latched notes, lifts the sustain pedal and centres the wheels (as All
+  Notes Off plus Reset All Controllers): a note-off or pedal-up on a channel that is no
+  longer listened to could never arrive (I).
 - **With MPE on** the MPE zone decides which channels play and the Channel setting does
   not apply (on the hardware "mpe" is the last value of the same setting) (I); the menu
   says so.
@@ -1046,7 +1047,8 @@ DOCUMENTED [ADD p.2-4], `I` INFERRED (a Nocturne choice), `U` UNVERIFIED.
 hardware this is the last value of the global MIDI Channel setting, "mpe" [ADD p.2] (D).
 In Nocturne it is a plug-in setting saved with your project, not a parameter: it
 cannot be automated, and loading a preset leaves it as it is (it is global on the
-hardware) (I). Switching it on or off ends the notes sounding (I).
+hardware) (I). Switching it on or off ends the notes sounding, lifts the sustain pedal
+and centres the wheels (I).
 
 | Setting (MPE menu) | Range, default | What it does |
 |---|---|---|

@@ -27,12 +27,20 @@
 //    parameter: global on the hardware, so presets leave it alone and a host
 //    cannot automate it (as MPE, #58).
 //  - The channel filters every channel message: notes, pitch bend, pressure,
-//    CCs (also learned CCs and CC 7 / 74). Realtime messages (Start / Stop)
+//    CCs (also learned CCs and CC 7 / 74) and the channel-mode messages (All
+//    Notes Off / All Sound Off on another channel are dropped too; with MPE on
+//    they pass from any channel, Mpe.h). Realtime messages (Start / Stop)
 //    have no channel and always pass; so does the MPE Configuration Message
 //    on channel 1 (Mpe.h: taken whether MPE is on or off).
-//  - Param Rcv gates the parameter CCs and NRPNs only (ParamReceiver::Mode):
-//    learned CCs (the user's own assignment), the wheels, the pedal and the
-//    performance controllers CC 7 / 74 are not parameter changes.
+//  - A change of the input filter (the channel with MPE off, or MPE switched
+//    on or off) acts as CC 123 + CC 121, since a note-off or pedal-up on a
+//    channel the new filter drops could never arrive.
+//  - Param Rcv gates the parameter CCs and every NRPN (ParamReceiver::Mode),
+//    so with CC or Off the data NRPNs are dropped too: sequence data (169,
+//    256-1023), BPM (167) and Seq Play/Stop (1088). Learned CCs (the user's
+//    own assignment), the wheels, the pedal and the performance controllers
+//    CC 7 / 74 are not parameter changes and always pass. A mode change
+//    clears the NRPN selections.
 //  - The global NRPNs 1026 (MIDI Channel) and 1029 / 1030 (Param Send /
 //    Receive) stay ignored on receive: a message could otherwise switch
 //    receive off or move the channel away from the sender for good.

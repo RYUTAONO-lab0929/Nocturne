@@ -79,7 +79,15 @@ public:
         reset();
     }
 
-    void setMode (Mode m) noexcept { mode = m; }
+    /** A different mode clears every channel's NRPN selection (#193 review):
+        a number selected under the old mode is not resumed by a later data
+        entry. Setting the same mode keeps it. */
+    void setMode (Mode m) noexcept
+    {
+        if (m != mode)
+            reset();
+        mode = m;
+    }
     Mode getMode() const noexcept { return mode; }
     /** 0 = all channels (default), 1-16 = only that channel. */
     void setReceiveChannel (int ch) noexcept { receiveChannel = std::clamp (ch, 0, 16); }

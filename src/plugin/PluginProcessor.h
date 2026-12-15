@@ -118,7 +118,8 @@ public:
         Globals page 3 (ADD p.2-4). A plug-in setting, saved with the session
         (MPE element) but not in presets: it is global on the hardware.
         Message thread (the editor's menu); the audio thread takes it at its
-        next block. Switching MPE on or off releases the notes sounding. */
+        next block. Switching MPE on or off releases the notes sounding, lifts
+        the pedal and rests the wheels (as CC 123 + CC 121, #193). */
     midi::MpeConfig getMpeConfig() const noexcept { return mpeStore.load(); }
     void setMpeConfig (const midi::MpeConfig&);
     /** Member channels of the lower zone the audio thread uses now (2..1+N).
@@ -130,8 +131,9 @@ public:
         1-16) and Param Rcv (OM p.13-14), see midi/MidiSettings.h. A plug-in
         setting saved with the session (MIDI element), not a parameter and not
         in presets, like MPE. Message thread (the editor's menu); the audio
-        thread takes it at its next block. A channel change while MPE is off
-        ends the notes and resets the controllers (as CC 123 + CC 121). */
+        thread takes it at its next block. A change of the input filter (the
+        channel with MPE off, or MPE switched) ends the notes and resets the
+        controllers (as CC 123 + CC 121). */
     midi::MidiSettings getMidiSettings() const noexcept { return midiSettingsStore.load(); }
     void setMidiSettings (const midi::MidiSettings&);
 
@@ -164,8 +166,10 @@ private:
     void endNotesForZoneChange (EngineSink& sink) noexcept;
     /** Takes the MPE settings the message thread stored (block start). */
     void applyMpeSettings (EngineSink& sink) noexcept;
-    /** Takes the MIDI settings the message thread stored (block start). */
-    void applyMidiSettings (EngineSink& sink) noexcept;
+    /** Takes the MIDI settings the message thread stored (block start, after
+        applyMpeSettings; `mpeWasOn` is MPE before it). A change of the input
+        filter (MPE on / off, or the channel with MPE off) resets as CC 123 + CC 121. */
+    void applyMidiSettings (EngineSink& sink, bool mpeWasOn) noexcept;
     /** Semitones of a full pitch wheel on the master channel: the program's
         Pitch Wheel Range, or the MPE master range while MPE is on (ADD p.3). */
     float wheelRange() const noexcept;
