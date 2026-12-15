@@ -234,6 +234,11 @@ juce::Rectangle<float> NocturneLookAndFeel::switchCaptionArea (juce::Rectangle<f
 
 void NocturneLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool highlighted, bool down)
 {
+    drawSwitch (g, b, ! (bool) b.getProperties().getWithDefault (externalLedProperty, false), highlighted, down);
+}
+
+void NocturneLookAndFeel::drawSwitch (juce::Graphics& g, juce::Button& b, bool drawOwnLed, bool highlighted, bool down)
+{
     using namespace palette;
     const auto bounds = b.getLocalBounds().toFloat();
     const float alpha = b.isEnabled() ? 1.0f : 0.4f;
@@ -243,7 +248,7 @@ void NocturneLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButto
     const auto captionTop = bounds.getBottom() - (float) metrics::labelHeight;
     const auto band = bounds.withBottom (captionTop);
 
-    if (! (bool) b.getProperties().getWithDefault (externalLedProperty, false))
+    if (drawOwnLed)
         drawLed (g, switchLedArea (bounds), b.getToggleState());
 
     auto cap = juce::Rectangle<float> (26.0f, 14.0f).withCentre ({ cx, band.getY() + band.getHeight() * 0.62f });

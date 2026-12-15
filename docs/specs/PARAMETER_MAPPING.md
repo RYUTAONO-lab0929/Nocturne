@@ -93,6 +93,14 @@ No tagged release exists, so ranges under version hint 1 may still change (CLAUD
 
 `hw::toSeqSettings` takes Clock Value from `toArpSettings` (shared, OM p.46) and Unison from `unison_on`. The sequence length and steps (NRPN 169, 256-1023) are sequence data saved with the program, not parameters (received into the sequence, #205); Seq Mode / Play Mode (170 / 171) are received and ignored: the manual gives no meaning (U-SEQ-5, #205). Behaviour: [SEQUENCER.md](SEQUENCER.md).
 
+## Clock (#202 item 2, #205 item 6)
+
+| Matrix ID | Plug-in ID | Hardware range | Default | Engine value | Notes |
+|---|---|---|---|---|---|
+| bpm | bpm | 30–250 (stepped, 1 BPM) | 120 | `HostClock::setInternalBpm`: the tempo of blocks whose host reports none | range DOCUMENTED (OM p.39-40, p.45; NRPN 167 OM p.80); saved with the program INFERRED (U-CLK-1: the p.79-80 table also lists globals 1024-1044, so table membership proves nothing; 167 sits among the 160-171 arp / seq program NRPNs, and 168 Seq On/Off is saved the same way); default 120 (the free-running tempo before #202) and the precedence (host tempo wins) INFERRED; CC 3 not received |
+
+Tap Tempo is a panel button (`TapTempoButton`, `dsp::TapTempo`), not a parameter: it writes `bpm`. Behaviour: [CLOCK.md](CLOCK.md).
+
 ## State data (not parameters)
 
 Some matrix rows are program data stored in the plug-in state outside the APVTS parameters, so they have no plug-in parameter ID. Each is listed here with the state element and the key of its data that carries it; `tools/analysis/tests/test_parameter_matrix.py` keeps the same list, checks that the processor writes and reads the element and that the key is defined in the element's format, and exempts only these rows from being a plug-in ID (a listed row may not be NOT_STARTED, a plug-in ID or an alias):
@@ -109,4 +117,4 @@ Some matrix rows are program data stored in the plug-in state outside the APVTS 
 - `g_param_rcv`⇒`MIDI.param_rcv` — Param Rcv `off` / `cc` / `nrpn` / `all` (CC + NRPN, the default; OM p.14)
 
 ## Not yet mapped
-BPM / tap tempo, program volume, master tune / transpose, alternative tunings and pedal parameters — added with their features.
+Program volume, master tune / transpose, alternative tunings and pedal parameters — added with their features.

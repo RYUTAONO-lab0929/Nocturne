@@ -23,6 +23,13 @@
 // integer sample counter (#202): nothing accumulates per block there either,
 // so block sizes do not matter. The anchor moves only when free-running
 // starts or the tempo changes.
+//
+// Tempo precedence (#202 item 2, INFERRED): a tempo the host reports wins,
+// playing or stopped; for a block whose transport has none, the internal
+// tempo (setInternalBpm, the BPM parameter: the hardware's BPM knob, which has
+// no effect under external clock, OM p.39-40) is used. A change of either
+// re-anchors the free-running position like any tempo change. With no
+// internal tempo set (0) the last known tempo stays, as before #202.
 #pragma once
 
 #include <cmath>
@@ -67,6 +74,13 @@ public:
         serial = 0;
     }
 
+    /** The tempo for blocks whose transport reports none (the BPM parameter,
+        #202); clamped to 30-250 when used. 0 (the default) or a non-finite
+        value keeps the last known tempo instead. Takes effect at the next
+        beginBlock(); reset() keeps it (it is a setting, not clock state). */
+    void setInternalBpm (double b) noexcept { internalBpm = b; }
+    double getInternalBpm() const noexcept { return internalBpm; }
+
     /** Per-consumer step state (one per step size, e.g. one for the LFO, one for the arp). */
     struct StepTracker
     {
@@ -88,6 +102,8 @@ public:
     {
         if (t.hasTempo && std::isfinite (t.bpm) && t.bpm > 0.0)
             bpm = clamp (t.bpm, kMinBpm, kMaxBpm);
+        else if (std::isfinite (internalBpm) && internalBpm > 0.0)
+            bpm = clamp (internalBpm, kMinBpm, kMaxBpm);
         following = t.playing && t.hasPosition && std::isfinite (t.ppq);
         const double predicted = nextFreePpq;
         const double previousStart = blockPpq;
@@ -203,6 +219,7 @@ private:
 
     double sampleRate = 48000.0;
     double bpm = kDefaultBpm;
+    double internalBpm = 0.0; // setInternalBpm; 0 = none
     double blockPpq = 0.0, nextFreePpq = 0.0;
     // Free-running position = freeAnchorPpq + freeSamples * ppqPerSample() (#202).
     double freeAnchorPpq = 0.0, freeAnchorBpm = kDefaultBpm;

@@ -142,7 +142,7 @@ The concept (`assets/design/nocturne-concept-approved.webp`) shows about 35 cont
 | 3 | LFO · Env (Filter) · Env (Amplifier) | row 2, left |
 | 4 | Aftertouch · Arpeggiator · Sequencer | Aftertouch from row 2; the rest is not in the concept |
 | 5 | Effects · Vintage | not in the concept |
-| 6 | Chord · Globals · Master | not in the concept |
+| 6 | Chord · Clock · Globals · Master | not in the concept; Clock (BPM + Tap Tempo button, #202) |
 | footer | Glide · Voice, the value read-out, BANK / PROGRAM / preset name (#55), the logotype | the performance strip (GLIDE, UNISON, BANK / PROGRAM displays, logotype) |
 
 - **Velocity** is the concept's VEL section: the LPF, HPF and amp velocity switches and the velocity curve, which used to sit in Filter, HP Filter, Env (Amplifier) and Globals. The aftertouch curve moved from Globals to Aftertouch for the same reason.

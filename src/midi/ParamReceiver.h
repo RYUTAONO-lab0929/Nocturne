@@ -25,12 +25,12 @@
 //  - 1088 Seq Play/Stop (a control NRPN, OM p.81) sets the Play switch,
 //    seq_on, like 168 (INFERRED, #205; kSeqPlayStopNrpn). 170 / 171 (Seq Mode /
 //    Seq Play Mode, U-SEQ-5) are unmapped: they change nothing.
-//  - Sequence data (169 Seq Length, 256-1023 steps, #205) and BPM (167,
-//    #193), isDataNrpn, are no parameter change. Only CC 38 completes them:
-//    the 14-bit value (MSB * 128 + LSB) then goes to the caller's data
-//    callback. A lone CC 6 does nothing, as for parameters, and CC 96 / 97 do
-//    not step them (INFERRED: sequence data has no single present value to
-//    step from, and the tempo in use may be the host's, not a received one).
+//  - Sequence data (169 Seq Length, 256-1023 steps, #205), isDataNrpn, is no
+//    parameter change. Only CC 38 completes it: the 14-bit value (MSB * 128 +
+//    LSB) then goes to the caller's data callback. A lone CC 6 does nothing,
+//    as for parameters, and CC 96 / 97 do not step it (INFERRED: sequence
+//    data has no single present value to step from). BPM (167) is a parameter
+//    since #202 (it was data in #193), so it is received and stepped like one.
 //
 // Param Rcv (OM p.13-14): Off / CC / NRPN, plus Nocturne's CC + NRPN
 // (Mode::all, the default, INFERRED: the CC and NRPN numbers do not collide,
@@ -150,14 +150,14 @@ public:
 
     /** One controller message. Returns true and fills `out` when it changes a
         parameter. `current (index)` returns a parameter's present value; it is
-        called only for CC 96 / 97. Sequence data and BPM are dropped. */
+        called only for CC 96 / 97. Sequence data is dropped. */
     template <typename CurrentFn>
     bool controller (int channel, int cc, int value, CurrentFn&& current, ParamChange& out) noexcept
     {
         return controller (channel, cc, value, current, out, [] (int, int) noexcept {});
     }
 
-    /** As above; a completed data NRPN (sequence data or BPM, isDataNrpn)
+    /** As above; a completed data NRPN (sequence data, isDataNrpn)
         calls `dataNrpn (number, value)` (value 0-16383, unclamped) and
         returns false. */
     template <typename CurrentFn, typename DataFn>

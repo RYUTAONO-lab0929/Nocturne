@@ -368,8 +368,9 @@ checked unchanged against main with temporary logging). Numbers below are on mai
   9 after (seed 19, plain; 0 in 3 runs with no second window), so a margin of 2.25x each. A first
   version used 5, with fewest 16 / 31 before #260; #260's stream shift brought both to 9, so 5 kept
   only 1.8x. A floor of 4 still fails a silent half by a wide distance (0 against 4). The whole-run
-  fewest is now 79 (seed 20, Clock Value pinned; 71 with no second window) and the quietest energy
-  1.64 (seed 11, Clock Value pinned; 0.14). No seed falls back to 16th notes since #260 (seed 10 did
+  fewest is now 80 (seed 20, Clock Value pinned; 71 with no second window) and the quietest energy
+  1.63 (seed 11, Clock Value pinned; 0.14); 79 and 1.64 before #202 appended `bpm`, whose side
+  stream moves the output while the per-half minima (9 / 9) and the per-path counts stay put. No seed falls back to 16th notes since #260 (seed 10 did
   before); `clockFallbacks <= 3` remains an upper bound. An appended parameter no longer shifts the
   stream (#261, "Stream domain" above), but it can still move the output: re-measure the audible
   minima if the output changes. Local engineering numbers,

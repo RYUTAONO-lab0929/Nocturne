@@ -218,6 +218,26 @@ void NocturnePanel::addControl (Section& section, juce::AudioProcessorValueTreeS
     section.cells.push_back (std::move (cell));
 }
 
+void NocturnePanel::addTapTempo (Section& section, juce::AudioProcessorValueTreeState& apvts)
+{
+    auto* param = apvts.getParameter (pid::bpm);
+    jassert (param != nullptr);
+    if (param == nullptr)
+        return;
+    constexpr const char* caption = "Tap";
+    Cell cell;
+    auto b = std::make_unique<TapTempoButton> (*param);
+    b->setComponentID (juce::String (pid::bpm) + TapTempoButton::idSuffix);
+    b->setTitle ("Tap Tempo");
+    b->setDescription (section.group->getText() + ": " + caption);
+    b->setHelpText ("Tap at least 4 times at the tempo you want: sets BPM.");
+    tapTempo = b.get();
+    cell.control = std::move (b);
+    cell.width = cellWidthFor (state::Kind::toggle, Widget::standard, caption);
+    section.group->addAndMakeVisible (*cell.control);
+    section.cells.push_back (std::move (cell));
+}
+
 NocturnePanel::NocturnePanel (juce::AudioProcessor& owner,
                                 juce::AudioProcessorValueTreeState& apvts,
                                 const std::vector<PanelSection>& layout,
@@ -250,6 +270,8 @@ NocturnePanel::NocturnePanel (juce::AudioProcessor& owner,
             if (fresh)
                 addControl (section, apvts, ctl);
         }
+        if (spec.tapTempo)
+            addTapTempo (section, apvts);
     }
 
     if (showUnlisted)

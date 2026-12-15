@@ -474,8 +474,11 @@ TEST_CASE ("Plug-in: with MPE on, CC 74 on the master channel is brightness, on 
     CHECK (p.getEngine().getMidiVolume() == 10.0f / 127.0f);
 }
 
-TEST_CASE ("Plug-in: NRPN 167 sets the tempo while the host reports none; a host tempo wins (#193)", "[plugin][midi][bpm]")
+TEST_CASE ("Plug-in: the BPM parameter is the tempo while the host reports none; NRPN 167 sets it; a host tempo wins (#202)", "[plugin][midi][bpm]")
 {
+    // #193 kept a received BPM outside the parameters; since #202 NRPN 167 is
+    // the bpm parameter's row, so it plays at once (live), reaches the host
+    // parameter on the message timer and is saved like any received value.
     JuceSession session;
     struct Head final : juce::AudioPlayHead
     {
@@ -491,27 +494,41 @@ TEST_CASE ("Plug-in: NRPN 167 sets the tempo while the host reports none; a host
     } head;
     NocturneProcessor p;
     prepare (p);
-    const auto before = allValues (p);
-    // No play head (Standalone): the default 120, then the received tempo from the next block.
+    // No play head (Standalone): the parameter's default 120, as before #202.
+    block (p, {});
+    CHECK (p.getClock().getBpm() == 120.0);
+    // NRPN 167: the live value at once, the clock from the next block, the host on the timer.
     block (p, nrpn (167, 90));
+    CHECK (p.getLiveValue (pid::bpm) == 90.0f);
     CHECK (p.getClock().getBpm() == 120.0); // this block began before it arrived
+    CHECK (value (p, pid::bpm) == 120.0f);
     block (p, {});
     CHECK (p.getClock().getBpm() == 90.0);
     tick (p);
-    CHECK (allValues (p) == before); // no parameter
-    // The printed range clamps; CC 96 / 97 do not step it.
+    CHECK (value (p, pid::bpm) == 90.0f);
+    // The printed range clamps; CC 96 / 97 step it like any NRPN parameter.
     block (p, nrpn (167, 5));
-    block (p, { { 1, 96, 0 } });
+    block (p, {});
     CHECK (p.getClock().getBpm() == 30.0);
+    block (p, { { 1, 96, 0 } });
+    block (p, {});
+    CHECK (p.getClock().getBpm() == 31.0);
     block (p, nrpn (167, 1000));
     block (p, {});
     CHECK (p.getClock().getBpm() == 250.0);
+    // The host or editor moving the parameter: from the next block.
+    auto* bpm = p.getState().getParameter (pid::bpm);
+    tick (p);
+    bpm->setValueNotifyingHost (bpm->convertTo0to1 (77.0f));
+    block (p, {});
+    CHECK (p.getClock().getBpm() == 77.0);
     // A host tempo wins whenever it is reported, playing or stopped.
     p.setPlayHead (&head);
     block (p, nrpn (167, 140));
     block (p, {});
     CHECK (p.getClock().getBpm() == 100.0);
-    // A head without tempo: the received one again.
+    CHECK (p.getLiveValue (pid::bpm) == 140.0f);
+    // A head without tempo: the parameter again.
     head.hasBpm = false;
     block (p, {});
     CHECK (p.getClock().getBpm() == 140.0);
@@ -519,5 +536,6 @@ TEST_CASE ("Plug-in: NRPN 167 sets the tempo while the host reports none; a host
     block (p, { { 1, 3, 100 } });
     block (p, {});
     CHECK (p.getClock().getBpm() == 140.0);
+    CHECK (p.getLiveValue (pid::bpm) == 140.0f);
     p.setPlayHead (nullptr);
 }

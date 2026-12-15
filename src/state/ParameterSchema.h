@@ -140,6 +140,8 @@ inline constexpr const char* seqRestTie = "seq_rest_tie";
 inline constexpr const char* seqStepBack = "seq_step_back";
 // #202 item 3: Arp Beat Sync (OM p.39, global), appended
 inline constexpr const char* arpBeatSync = "arp_beat_sync";
+// #202 item 2 / #205 item 6: the clock's BPM (OM p.39-40, NRPN 167), appended
+inline constexpr const char* bpm = "bpm";
 inline constexpr const char* chordNotes[] = { chordNote1, chordNote2, chordNote3, chordNote4, chordNote5, chordNote6 };
 } // namespace pid
 
@@ -321,6 +323,13 @@ inline constexpr ParamSpec kParams[] = {
     // Arp Beat Sync (#202): global on the hardware (OM p.39), like Stereo/Mono; saved with the
     // state here. Off by default, so older states and presets load with it off.
     { pid::arpBeatSync, "Arp Beat Sync", 0, 1, Kind::toggle, nullptr, NOCTURNE_FIELD (arpBeatSync) },
+    // BPM (#202 item 2): the internal clock's tempo, used while the host reports
+    // none. Saved with the program here (INFERRED, U-CLK-1: the OM p.79-80 NRPN
+    // table also lists globals 1024-1044, so it does not prove this; 167 sits
+    // among the 160-171 arp / seq program NRPNs, and 168 Seq On/Off is saved
+    // the same way). Default 120, the tempo the
+    // clock free-ran at before it existed, so older states and presets keep it.
+    { pid::bpm, "BPM", 30, 250, Kind::stepped, nullptr, NOCTURNE_FIELD (bpm) },
 };
 #undef NOCTURNE_FIELD
 

@@ -28,6 +28,9 @@ public:
                            float rotaryStartAngle, float rotaryEndAngle, juce::Slider&) override;
 
     void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool highlighted, bool down) override;
+    /** A panel switch: cap, caption and (with drawOwnLed) its LED, lit by the
+        button's toggle state. drawToggleButton and the Tap Tempo button (#202) use it. */
+    void drawSwitch (juce::Graphics&, juce::Button&, bool drawOwnLed, bool highlighted, bool down);
 
     void drawGroupComponentOutline (juce::Graphics&, int width, int height, const juce::String& text,
                                     const juce::Justification&, juce::GroupComponent&) override;

@@ -104,7 +104,7 @@ ParameterSnapshot::ParameterSnapshot (const Source& src)
       arpOn (src (pid::arpOn)), arpMode (src (pid::arpMode)), arpOctaves (src (pid::arpOctaves)),
       clockValue (src (pid::clockValue)), hold (src (pid::hold)), arpBeatSync (src (pid::arpBeatSync)),
       seqOn (src (pid::seqOn)), seqRecord (src (pid::seqRecord)), seqRestTie (src (pid::seqRestTie)),
-      seqStepBack (src (pid::seqStepBack))
+      seqStepBack (src (pid::seqStepBack)), bpmValue (src (pid::bpm))
 {
     for (std::size_t i = 0; i < chordNotes.size(); ++i)
         chordNotes[i] = src (pid::chordNotes[i]);
