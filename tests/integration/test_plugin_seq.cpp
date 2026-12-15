@@ -1181,27 +1181,29 @@ TEST_CASE ("Plug-in sequencer: a panel edit changes what plays, is saved and mar
     h.p.removeListener (&listener);
 }
 
-TEST_CASE ("Plug-in sequencer: a panel edit sounds sample for sample like the same sequence loaded (#205)", "[plugin][seq][edit]")
+TEST_CASE ("Plug-in sequencer: a panel edit is merged into the sequence playing, which goes on (#205 review S1, N2)", "[plugin][seq][edit]")
 {
-    // An edit is handed over exactly as a load: rendering after it equals
-    // rendering after loading the edited sequence.
-    auto render = [] (bool byEdit) {
+    // An edit is merged, not loaded: made during step 1 to the steps not yet
+    // played, it sounds sample for sample as if the edited sequence had been
+    // loaded from the start (the chord sounding is not cut, the position
+    // goes on). A load at the same moment would cut the chord.
+    auto render = [] (int how) {
         Host h;
         h.head.playing = false;
-        h.p.setSequence (demo());
-        h.set (pid::seqOn, 1.0f);
-        h.block (512);
         auto edited = demo();
         dsp::seqedit::setNote (edited, 3, 50);
         dsp::seqedit::toggleNote (edited, 3, 57);
         dsp::seqedit::setLength (edited, 4);
-        if (byEdit)
+        h.p.setSequence (how == 1 ? edited : demo());
+        h.set (pid::seqOn, 1.0f);
+        h.block (512);
+        if (how == 0)
             REQUIRE (h.p.editSequence ([] (dsp::SeqPattern& p) {
                 dsp::seqedit::setNote (p, 3, 50);
                 dsp::seqedit::toggleNote (p, 3, 57);
                 dsp::seqedit::setLength (p, 4);
             }));
-        else
+        else if (how == 2)
             h.p.setSequence (edited);
         std::vector<float> out;
         for (int b = 0; b < 40; ++b)
@@ -1209,11 +1211,13 @@ TEST_CASE ("Plug-in sequencer: a panel edit sounds sample for sample like the sa
             auto x = h.block (1000);
             out.insert (out.end(), x.begin(), x.end());
         }
+        CHECK (h.p.getSequence() == edited);
         return out;
     };
-    const auto a = render (true), b = render (false);
-    CHECK (a == b);
-    CHECK (std::any_of (a.begin(), a.end(), [] (float v) { return std::abs (v) > 1.0e-3f; }));
+    const auto byEdit = render (0), fromStart = render (1), byLoad = render (2);
+    CHECK (byEdit == fromStart);
+    CHECK_FALSE (byEdit == byLoad);
+    CHECK (std::any_of (byEdit.begin(), byEdit.end(), [] (float v) { return std::abs (v) > 1.0e-3f; }));
 }
 
 TEST_CASE ("Plug-in sequencer: panel edits are refused while step entry owns the sequence (#205)", "[plugin][seq][edit][record]")

@@ -13,7 +13,10 @@
 //   click             selects a step (and takes the keyboard focus)
 //   double-click      a note step becomes a rest; any other step a note step
 //                     (the note of the nearest note step before it, else C4)
-//   mouse wheel       moves the step's notes a semitone
+//   mouse wheel       moves the notes of the step under the pointer (which it
+//                     selects) a semitone per notch; trackpad movement
+//                     accumulates, a semitone per kWheelStep, and its inertia
+//                     is ignored
 //   right-click       the step's menu: Note, Add / Remove Note, Rest, Tie,
 //                     End Sequence Here
 //   keys              Left / Right select; Up / Down move the notes a
@@ -26,8 +29,9 @@
 // Threads: the editor runs on the message thread only. It reads the saved
 // sequence and the playing step (an atomic the audio thread writes) through
 // its Source, polled by its own timer, and edits through Source::edit, which
-// in the plug-in is NocturneProcessor::editSequence (the lock-free hand-over
-// a load uses; the host is told by the processor's timer).
+// in the plug-in is NocturneProcessor::editSequence (a lock-free hand-over
+// that the audio thread merges into the sequence it plays; the host is told
+// by the processor's timer).
 //
 // Accessibility: the editor is one keyboard focus stop (a list); each step is
 // a list item titled "Step N" whose value is its notes ("C4 E4 G4"), "Rest",
@@ -99,6 +103,8 @@ public:
     static juce::String describeStep (const dsp::SeqPattern&, int step);
     /** The short text drawn in a step's cell: its first note's name; empty otherwise. */
     static juce::String cellText (const dsp::SeqPattern&, int step);
+    /** The font of a cell's note name (the widest, "C#-1", fits a cell at 1x). */
+    juce::Font cellFont();
     /** The caption under the cells. */
     juce::String captionText() const;
 
@@ -117,6 +123,8 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     bool keyPressed (const juce::KeyPress&) override;
+    /** Trackpad (smooth) travel per semitone, in JUCE's deltaY units. */
+    static constexpr float kWheelStep = 0.25f;
     void focusGained (FocusChangeType) override;
     void focusLost (FocusChangeType) override;
     void enablementChanged() override { repaint(); }
@@ -132,6 +140,7 @@ private:
     class GridValue;
 
     void timerCallback() override { refresh(); }
+    void repaintStep (int step);
     void announce();
 
     Source source;
@@ -140,6 +149,8 @@ private:
     bool shownEditable = true;
     int selected = 0;
     bool keyboardFocusShown = false;
+    float wheelTravel = 0.0f; // wheel / trackpad movement not yet turned into semitones
+    int wheelStep = -1;       // the step it was gathered on
     std::vector<std::unique_ptr<StepCell>> cells;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StepEditor)

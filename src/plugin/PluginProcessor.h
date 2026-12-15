@@ -76,12 +76,14 @@ public:
         made of it since (any thread but the audio thread). */
     dsp::SeqPattern getSequence();
     /** The panel's step editor (#205, message thread): applies `change` to the
-        saved sequence and hands the result to the audio thread as a load is
-        (dsp::SequenceStore::edit; the notes sounding end, the transposition
-        returns to 0). A change marks the project as modified through the
-        message timer, as a recording does. Refused (false) while Record is
-        on and Play off: step entry owns the sequence then, as for the
-        sequence NRPNs. True when the sequence changed. */
+        saved sequence and hands the steps it changed to the audio thread,
+        which merges them into the sequence it plays at its next block
+        (dsp::SequenceStore::edit / deliver: a concurrent NRPN change survives;
+        the notes sounding, the step position and the transposition go on).
+        A change marks the project as modified through the message timer, as
+        a recording does. Refused (false) while Record is on and Play off:
+        step entry owns the sequence then, as for the sequence NRPNs. True
+        when the sequence changed. */
     bool editSequence (const std::function<void (dsp::SeqPattern&)>& change);
     /** False while step entry (Record on, Play off) owns the sequence. */
     bool isSequenceEditable() const noexcept;

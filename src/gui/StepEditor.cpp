@@ -82,8 +82,12 @@ public:
     bool isReadOnly() const override { return true; }
     juce::String getCurrentValueAsString() const override
     {
-        return "Step " + juce::String (editor.selected + 1) + " of " + juce::String (editor.shown.length) + ": "
-               + editor.cells[(size_t) editor.selected]->valueText();
+        const int len = editor.shown.length;
+        const auto step = "Step " + juce::String (editor.selected + 1);
+        const auto where = len == 0 ? juce::String (" (the sequence is empty)")
+                         : editor.selected < len ? " of " + juce::String (len)
+                                                 : " (sequence length " + juce::String (len) + ")";
+        return step + where + ": " + editor.cells[(size_t) editor.selected]->valueText();
     }
     void setValueAsString (const juce::String&) override {}
 
@@ -125,18 +129,33 @@ void StepEditor::refresh()
     const bool editable = isEditable();
     if (pattern == shown && playing == shownPlaying && editable == shownEditable)
         return;
-    const bool contentChanged = ! (pattern == shown);
+    const bool patternChanged = ! (pattern == shown);
+    const bool contentChanged = patternChanged || editable != shownEditable;
+    const int wasPlaying = shownPlaying;
     shown = pattern;
     shownPlaying = playing;
     shownEditable = editable;
-    repaint();
     if (contentChanged)
-        announce();
+        repaint();
+    else
+    {
+        // Only the playing step moved: repaint its old and new cell.
+        repaintStep (wasPlaying);
+        repaintStep (playing);
+    }
+    if (patternChanged)
+        announce(); // screen readers hear a change made elsewhere (recording, NRPN, a load)
 }
 
 void StepEditor::announce()
 {
     a11y::notify (*this, juce::AccessibilityEvent::valueChanged);
+}
+
+void StepEditor::repaintStep (int step)
+{
+    if (step >= 0 && step < dsp::kSeqMaxSteps)
+        repaint (cellArea (step).expanded (2));
 }
 
 void StepEditor::selectStep (int step)
@@ -339,6 +358,12 @@ void StepEditor::resized()
         cells[(size_t) i]->setBounds (cellArea (i));
 }
 
+juce::Font StepEditor::cellFont()
+{
+    auto* lnf = dynamic_cast<NocturneLookAndFeel*> (&getLookAndFeel());
+    return lnf != nullptr ? lnf->labelFont (type::legendHeight, 0.0f) : juce::Font (juce::FontOptions {}.withHeight (type::legendHeight));
+}
+
 void StepEditor::paint (juce::Graphics& g)
 {
     const float alpha = shownEditable ? 1.0f : 0.55f;
@@ -346,7 +371,7 @@ void StepEditor::paint (juce::Graphics& g)
     const auto font = [lnf] (float h, float tracking) {
         return lnf != nullptr ? lnf->labelFont (h, tracking) : juce::Font (juce::FontOptions {}.withHeight (h));
     };
-    const auto noteFont = font (type::legendHeight, 0.0f);
+    const auto noteFont = cellFont();
     for (int i = 0; i < dsp::kSeqMaxSteps; ++i)
     {
         const auto r = cellArea (i).toFloat().reduced (1.0f);
@@ -425,10 +450,31 @@ void StepEditor::mouseDoubleClick (const juce::MouseEvent& e)
 void StepEditor::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
 {
     const int step = stepAt (e.getPosition());
-    if (step < 0 || wheel.deltaY == 0.0f)
+    if (step < 0 || wheel.isInertial) // a trackpad's coasting would run on by itself
         return;
+    auto delta = wheel.isReversed ? -wheel.deltaY : wheel.deltaY;
+    if (delta == 0.0f)
+        return;
+    if (step != wheelStep)
+        wheelTravel = 0.0f; // travel gathered on another step does not carry over
+    wheelStep = step;
     selectStep (step);
-    transpose ((wheel.deltaY > 0.0f) != wheel.isReversed ? 1 : -1);
+    int semitones = 0;
+    if (! wheel.isSmooth)
+    {
+        semitones = delta > 0.0f ? 1 : -1; // a mouse notch: one semitone
+        wheelTravel = 0.0f;
+    }
+    else
+    {
+        if ((wheelTravel > 0.0f) != (delta > 0.0f))
+            wheelTravel = 0.0f; // a change of direction starts again
+        wheelTravel += delta;
+        semitones = (int) (wheelTravel / kWheelStep);
+        wheelTravel -= (float) semitones * kWheelStep;
+    }
+    if (semitones != 0)
+        transpose (semitones);
 }
 
 bool StepEditor::keyPressed (const juce::KeyPress& key)

@@ -429,8 +429,8 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     // notes start and end at their own ticks between the events; events at a
     // sample are applied before a tick at that sample (NOC-SEQ-001).
     // A sequence loaded on the message thread takes over at the block start (NOC-SEQ-002).
-    if (const auto* loaded = seqStore.receive())
-        seq.setPattern (loaded->pattern, sink);
+    // A panel edit made meanwhile is merged into it (#205).
+    seqStore.deliver (seq, sink);
     // The sequencer, then the arpeggiator; while the sequencer plays or
     // records, the arpeggiator acts as off (they exclude each other, OM p.41).
     auto seqSettings = snapshot.seqSettings();
@@ -654,6 +654,10 @@ bool NocturneProcessor::isSequenceEditable() const noexcept
 
 bool NocturneProcessor::editSequence (const std::function<void (dsp::SeqPattern&)>& change)
 {
+    // Checked here, on the parameters: the audio thread may switch step entry
+    // on before it takes the edit. That gap is closed there: an edit that
+    // arrives during step entry restarts the recording on the edited sequence,
+    // as a load does (Sequencer::applyEdit), so both sides stay the same.
     if (! isSequenceEditable())
         return false;
     // The timer reports the change to the host (collectRecordedSequence), so

@@ -203,6 +203,40 @@ public:
             beginRecordingState();
     }
 
+    /** Merges a panel edit (#205, handed over by SequenceStore::deliver): the
+        steps whose last edit is newer than `applied` (the last edit already
+        merged) take the edit's value, and so does the length when it was
+        edited since; the other steps keep what the sequence holds (an NRPN
+        change made meanwhile survives). Unlike a load, nothing else changes:
+        the notes sounding go on to their gate end, the step position and the
+        transposition stay (the position shows none until the next step when
+        the sequence was cut short before it), and an edited step plays from
+        its next turn. The
+        NRPN slots of the edited steps start again from them. A recording in
+        progress starts over on the edited sequence, as on a load (the panel
+        refuses edits during step entry; this closes the gap of an edit made
+        just before Record went on). INFERRED (U-SEQ-7). */
+    void applyEdit (const SeqPattern& edited,
+                    const std::array<std::uint32_t, kSeqMaxSteps>& stepEdit,
+                    std::uint32_t lengthEdit,
+                    std::uint32_t applied) noexcept
+    {
+        for (int i = 0; i < kSeqMaxSteps; ++i)
+            if (stepEdit[(size_t) i] > applied)
+                seq.steps[(size_t) i] = edited.steps[(size_t) i];
+        if (lengthEdit > applied)
+            seq.length = edited.length;
+        seq.sanitize();
+        if (currentPos >= seq.length)
+            currentPos = -1; // cut short: no step is playing until the next one
+        if (! stagingStale)
+            for (int i = 0; i < kSeqMaxSteps; ++i)
+                if (stepEdit[(size_t) i] > applied)
+                    syncStagedStep (i);
+        if (recordingActive)
+            beginRecordingState();
+    }
+
     // ------------------------------------------- sequence data over NRPN (#205)
     // The NRPN numbering and printed ranges are DOCUMENTED (OM p.80,
     // midi::applySequenceNrpn decodes them); what the values mean is INFERRED
@@ -619,18 +653,22 @@ private:
             return;
         stagingStale = false;
         for (int i = 0; i < kSeqMaxSteps; ++i)
-        {
-            const SeqStep& st = seq.steps[(size_t) i];
-            auto& sl = staging[(size_t) i];
-            sl.notes.fill (static_cast<std::uint8_t> (kMiddleC));
-            sl.velocities.fill (0);
-            if (i < seq.length && st.kind == SeqStepKind::note)
-                for (int k = 0; k < st.count; ++k)
-                {
-                    sl.notes[(size_t) k] = st.notes[(size_t) k];
-                    sl.velocities[(size_t) k] = st.velocities[(size_t) k];
-                }
-        }
+            syncStagedStep (i);
+    }
+
+    /** One step's slots from the sequence (syncStaging; a panel edit of the step). */
+    void syncStagedStep (int i) noexcept
+    {
+        const SeqStep& st = seq.steps[(size_t) i];
+        auto& sl = staging[(size_t) i];
+        sl.notes.fill (static_cast<std::uint8_t> (kMiddleC));
+        sl.velocities.fill (0);
+        if (i < seq.length && st.kind == SeqStepKind::note)
+            for (int k = 0; k < st.count; ++k)
+            {
+                sl.notes[(size_t) k] = st.notes[(size_t) k];
+                sl.velocities[(size_t) k] = st.velocities[(size_t) k];
+            }
     }
 
     /** The step the slots make: their notes with velocity 1-127 (a repeated
