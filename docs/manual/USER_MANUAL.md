@@ -614,7 +614,9 @@ mouse or, with the steps focused (click a cell, or Tab to it), the keyboard:
 
 - **Click** selects a step. **Double-click** turns a note step into a rest, and any
   other step into a note step (the first note of the nearest note step before it,
-  or C4). The **mouse wheel** moves a step's notes up or down a semitone.
+  or C4). The **mouse wheel** over a step selects it and moves its notes a
+  semitone per notch (a trackpad: a semitone per short swipe; its coasting after a
+  swipe is ignored).
 - **Right-click** a step for its menu: **Note** (the step plays that note alone),
   **Add / Remove Note** (build a chord of up to six notes), **Rest**, **Tie** and
   **End Sequence Here**.
@@ -625,8 +627,10 @@ mouse or, with the steps focused (click a cell, or Tab to it), the keyboard:
 
 Editing a step past the end makes the sequence longer, with rests in between. A note
 entered here has velocity 100 (or the velocity of the step's first note). An edit
-plays from the next audio block like a loaded sequence: notes still sounding stop
-and a transposition returns to 0. It is saved with your project and marks it as
+is merged into the sequence playing at the next audio block: the sequence goes on
+from the same step, notes still sounding run to their end, a transposition stays,
+and an edited step sounds from its next turn (a note change arriving over MIDI
+meanwhile is kept). It is saved with your project and marks it as
 changed. While Record is on and Play off (step entry), the steps cannot be edited.
 Edits are not panel undo steps. The hardware has no on-screen editor, so all of this
 is Nocturne's own (INFERRED, U-SEQ-7, see [SEQUENCER.md](../specs/SEQUENCER.md)).

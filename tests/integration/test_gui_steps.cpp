@@ -7,6 +7,7 @@
 #include <set>
 
 #include "LiveAccessibility.h"
+#include "gui/AccessibilityEvents.h"
 #include "dsp/sequencing/SequenceEdit.h"
 #include "gui/DesignSystem.h"
 #include "gui/NocturnePanel.h"
@@ -408,4 +409,227 @@ TEST_CASE ("Step editor: every step is announced with its notes; the editor is o
     steps.refresh();
     CHECK (steps.getStepComponent (0).createAccessibilityHandler()->getValueInterface()->getCurrentValueAsString()
            == "C4 E4 G4, playing");
+}
+
+TEST_CASE ("Step editor: the wheel moves the hovered step a semitone per notch; trackpad travel accumulates (#205 review S3)", "[gui][steps][edit][wheel]")
+{
+    Rig r;
+    auto& steps = r.steps;
+    auto want = demo();
+    const auto wheel = [&] (int step, float dy, bool reversed = false, bool smooth = false, bool inertial = false) {
+        juce::MouseWheelDetails d {};
+        d.deltaY = dy;
+        d.isReversed = reversed;
+        d.isSmooth = smooth;
+        d.isInertial = inertial;
+        steps.mouseWheelMove (mouseAt (steps, steps.cellArea (step).getCentre()), d);
+    };
+    const auto noteAt = [&] (int step) { return r.p.getSequence().steps[(size_t) step].notes[0]; };
+
+    // G12: the wheel over a step that is not selected selects that step and edits it alone.
+    REQUIRE (steps.getSelectedStep() == 0);
+    wheel (3, 0.5f);
+    CHECK (steps.getSelectedStep() == 3);
+    want.steps[3] = chord ({ 63 });
+    CHECK (r.p.getSequence() == want);
+    // A mouse notch: one semitone whatever its size; a reversed wheel goes the other way.
+    wheel (3, 1.0f);
+    CHECK (noteAt (3) == 64);
+    wheel (3, 0.5f, true);
+    CHECK (noteAt (3) == 63);
+    wheel (3, -0.5f);
+    CHECK (noteAt (3) == 62);
+
+    // A trackpad: twenty small events of 0.02 (0.4 in all) make one semitone, not twenty.
+    for (int i = 0; i < 20; ++i)
+        wheel (3, 0.02f, false, true);
+    CHECK (noteAt (3) == 63);
+    // The rest carries on: 0.15 more (0.30 of travel since the last semitone) makes another.
+    for (int i = 0; i < 5; ++i)
+        wheel (3, 0.03f, false, true);
+    CHECK (noteAt (3) == 64);
+    // A reversed trackpad (natural scrolling) goes the other way; a change of direction starts again.
+    for (int i = 0; i < 10; ++i)
+        wheel (3, 0.03f, true, true);
+    CHECK (noteAt (3) == 63);
+    // One big swipe: a semitone per 0.25.
+    wheel (3, 0.76f, false, true);
+    CHECK (noteAt (3) == 66);
+    // A change of direction starts the travel again: back 0.1 then 0.2 more is a semitone down.
+    wheel (3, 0.2f, false, true);
+    wheel (3, -0.1f, false, true);
+    wheel (3, -0.2f, false, true);
+    CHECK (noteAt (3) == 65);
+    wheel (3, 0.26f, false, true);
+    CHECK (noteAt (3) == 66);
+    // The coasting after a swipe (inertial events) moves nothing.
+    for (int i = 0; i < 30; ++i)
+        wheel (3, 0.2f, false, true, true);
+    CHECK (noteAt (3) == 66);
+    // Travel gathered on one step does not move another.
+    wheel (3, 0.2f, false, true);
+    wheel (4, 0.1f, false, true);
+    CHECK (noteAt (3) == 66);
+    CHECK (noteAt (4) == 49);
+    CHECK (steps.getSelectedStep() == 4);
+    // Outside the cells, or with no vertical travel, nothing happens.
+    const auto before = r.p.getSequence();
+    steps.mouseWheelMove (mouseAt (steps, { 0, steps.getHeight() - 1 }), juce::MouseWheelDetails { 0.0f, 1.0f, false, false, false });
+    wheel (4, 0.0f);
+    CHECK (r.p.getSequence() == before);
+}
+
+TEST_CASE ("Step editor: every menu item does what it says, and is enabled only where it can (#205 review N1)", "[gui][steps][edit][menu]")
+{
+    Rig r;
+    auto& steps = r.steps;
+    const auto itemEnabled = [&] (int id) {
+        const auto menu = steps.createStepMenu();
+        int found = 0;
+        bool enabled = false;
+        for (juce::PopupMenu::MenuItemIterator it (menu, true); it.next();)
+            if (it.getItem().itemID == id)
+            {
+                ++found;
+                enabled = it.getItem().isEnabled;
+            }
+        CHECK (found == 1);
+        return enabled;
+    };
+
+    // Every Note item: the step becomes that one note (velocity kept), 0..127 alike (D4).
+    steps.selectStep (0);
+    for (int n = 0; n < 128; ++n)
+    {
+        INFO ("note " << n);
+        steps.handleStepMenu (gui::StepEditor::firstNoteItem + n);
+        CHECK (r.p.getSequence().steps[0] == chord ({ n }));
+        CHECK (steps.getShownPattern().steps[0] == chord ({ n }));
+    }
+    // Every Add / Remove item: adds the note to the step, and again removes it.
+    steps.selectStep (3);
+    for (int n = 0; n < 128; ++n)
+    {
+        INFO ("note " << n);
+        steps.handleStepMenu (gui::StepEditor::firstNoteItem + 62);
+        steps.handleStepMenu (gui::StepEditor::firstToggleItem + n);
+        if (n == 62)
+        {
+            CHECK (r.p.getSequence().steps[3] == dsp::SeqStep::makeRest()); // its only note removed
+            r.p.setSequence (demo()); // back to the chord of velocity 90 (a rest's new note gets 100)
+            steps.refresh();
+            continue;
+        }
+        CHECK (r.p.getSequence().steps[3] == chord ({ 62, n }));
+        steps.handleStepMenu (gui::StepEditor::firstToggleItem + n);
+        CHECK (r.p.getSequence().steps[3] == chord ({ 62 }));
+    }
+
+    // G6: on a full chord (six notes) Add is disabled for the other notes; Remove and Note stay.
+    steps.selectStep (1);
+    for (int n : { 60, 62, 64, 65, 67, 69 })
+        steps.handleStepMenu (gui::StepEditor::firstToggleItem + n);
+    REQUIRE (r.p.getSequence().steps[1].count == dsp::kSeqMaxNotes);
+    CHECK_FALSE (itemEnabled (gui::StepEditor::firstToggleItem + 71));
+    CHECK_FALSE (itemEnabled (gui::StepEditor::firstToggleItem + 0));
+    CHECK (itemEnabled (gui::StepEditor::firstToggleItem + 64));
+    CHECK (itemEnabled (gui::StepEditor::firstNoteItem + 71));
+    const auto full = r.p.getSequence();
+    steps.handleStepMenu (gui::StepEditor::firstToggleItem + 71); // refused all the same
+    CHECK (r.p.getSequence() == full);
+    // With five notes Add is enabled again.
+    steps.handleStepMenu (gui::StepEditor::firstToggleItem + 64);
+    CHECK (itemEnabled (gui::StepEditor::firstToggleItem + 71));
+
+    // G14: End Sequence Here is disabled on the step that already ends it.
+    steps.selectStep (4);
+    CHECK_FALSE (itemEnabled (gui::StepEditor::endHereItem));
+    steps.selectStep (3);
+    CHECK (itemEnabled (gui::StepEditor::endHereItem));
+    steps.selectStep (9);
+    CHECK (itemEnabled (gui::StepEditor::endHereItem)); // past the end: lengthens
+    steps.handleStepMenu (gui::StepEditor::endHereItem);
+    CHECK (r.p.getSequence().length == 10);
+    CHECK_FALSE (itemEnabled (gui::StepEditor::endHereItem));
+}
+
+TEST_CASE ("Step editor: its spoken value never reads past the length, and a change made elsewhere is announced (#205 review N4, N5)", "[gui][steps][a11y]")
+{
+    Rig r;
+    auto& steps = r.steps;
+    testing::OnDesktop onDesktop (r.panel);
+    const bool live = onDesktop.liveOrWarn();
+    auto handler = steps.createAccessibilityHandler();
+    REQUIRE (handler != nullptr);
+    const auto value = [&] { return handler->getValueInterface()->getCurrentValueAsString(); };
+
+    steps.selectStep (4);
+    CHECK (value() == "Step 5 of 5: C#3");
+    steps.selectStep (19);
+    CHECK (value() == "Step 20 (sequence length 5): Not in the sequence");
+    r.p.setSequence ({});
+    steps.refresh();
+    steps.selectStep (0);
+    CHECK (value() == "Step 1 (the sequence is empty): Not in the sequence");
+
+    // G13: a sequence changed elsewhere (a load, recording, an NRPN) is announced once.
+    gui::a11y::ScopedEventRecorder rec;
+    auto other = demo();
+    other.steps[2] = chord ({ 70 });
+    r.p.setSequence (other);
+    steps.refresh();
+    steps.refresh(); // nothing new: nothing more
+    if (live)
+    {
+        CHECK (rec.count (steps, juce::AccessibilityEvent::valueChanged) == 1);
+        CHECK (rec.lastValue (steps) == "Step 1 of 5: C4 E4 G4");
+    }
+    CHECK (steps.getShownPattern() == other);
+    // Only the playing step moving is not a change of the sequence: not announced.
+    rec.clear();
+    r.set (pid::seqOn, 1.0f);
+    r.block (6000);
+    steps.refresh();
+    CHECK (steps.getShownPlayingStep() == 0);
+    if (live)
+        CHECK (rec.count (steps, juce::AccessibilityEvent::valueChanged) == 0);
+}
+
+TEST_CASE ("Step editor: the widest note name fits a cell at 1x (#205 review N6)", "[gui][steps][layout]")
+{
+    Rig r;
+    const auto font = r.steps.cellFont();
+    for (const char* name : { "C#-1", "G#9", "C#4" })
+    {
+        INFO (name);
+        juce::GlyphArrangement ga;
+        ga.addLineOfText (font, name, 0.0f, 0.0f);
+        CHECK (ga.getBoundingBox (0, -1, true).getWidth() <= (float) (gui::metrics::stepCellWidth - 2));
+    }
+    CHECK (gui::StepEditor::cellText (demo(), 4) == "C#3");
+}
+
+TEST_CASE ("Step editor: an edit while playing keeps the step playing; cutting the sequence short before it blanks it until the next step (#205 review N2)", "[gui][steps][edit][seq]")
+{
+    Rig r;
+    r.set (pid::seqOn, 1.0f);
+    for (int b = 0; b < 3; ++b)
+        r.block (6000);
+    r.block (100); // into step 4 (a step is 6000 samples here)
+    REQUIRE (r.p.getPlayingStep() == 3);
+    // An edit of another step: the position goes on (no load restarts it).
+    r.steps.selectStep (0);
+    REQUIRE (r.steps.setNote (59));
+    r.block (64);
+    CHECK (r.p.getPlayingStep() == 3);
+    r.steps.refresh();
+    CHECK (r.steps.getShownPlayingStep() == 3);
+    // Ending the sequence before the step playing: no step plays until the next one.
+    r.steps.selectStep (1);
+    REQUIRE (r.steps.endHere());
+    r.block (64);
+    CHECK (r.p.getPlayingStep() == -1);
+    r.block (6000);
+    CHECK (r.p.getPlayingStep() >= 0);
+    CHECK (r.p.getPlayingStep() < 2);
 }
