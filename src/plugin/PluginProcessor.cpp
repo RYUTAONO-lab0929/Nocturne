@@ -333,9 +333,9 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m, int sampleOffset
         // message (#193, INFERRED).
         const int cc = m.getControllerNumber(), ccValue = m.getControllerValue();
         // Sequence data (169 length, 256-1023 steps, #205) goes to the
-        // sequencer, which publishes a change as a recording does; BPM (167,
-        // #193) to the clock's received tempo.
-        auto dataNrpn = [this] (int number, int value) noexcept { midi::applyDataNrpn (seq, receivedBpm, number, value); };
+        // sequencer, which publishes a change as a recording does. BPM (167)
+        // is the bpm parameter since #202, received like any other.
+        auto dataNrpn = [this] (int number, int value) noexcept { midi::applyDataNrpn (seq, number, value); };
         const bool learned = midiLearn.controller (cc, ccValue, change);
         if (! learned && (cc == midi::kVolumeCc || cc == midi::kBrightnessCc))
         {
@@ -368,8 +368,9 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     if (numCh == 0)
         return;
 
-    // Host transport -> musical clock (NOC-CLOCK-001). Missing fields keep the
-    // clock free-running at the last tempo, like the hardware's internal clock.
+    // Host transport -> musical clock (NOC-CLOCK-001). Without a playing
+    // position the clock free-runs, like the hardware's internal clock; without
+    // a host tempo it runs at the BPM parameter (#202, below).
     dsp::HostClock::Transport transport;
     if (auto* head = getPlayHead())
         if (const auto pos = head->getPosition())
@@ -386,21 +387,18 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             }
             transport.playing = pos->getIsPlaying();
         }
-    // A BPM received over NRPN 167 (#193, INFERRED) is the tempo while the
-    // host reports none (no play head, or a head without tempo: Standalone);
-    // a host tempo always wins. It takes effect from the next block.
-    if (! transport.hasTempo && receivedBpm > 0.0)
-    {
-        transport.hasTempo = true;
-        transport.bpm = receivedBpm;
-    }
-    clock.beginBlock (transport, numSamples);
-
     // Host, editor and automation changes since the last block reach the
     // values the audio thread plays (received MIDI values are already there).
     // A host or editor change made while a block runs applies at the next
     // block's start.
     live.sync ([this] (std::size_t i) { return midiMailbox.isPending (i); });
+
+    // The BPM parameter (#202 item 2, INFERRED precedence) is the tempo while
+    // the host reports none (no play head, or a head without tempo:
+    // Standalone); a host tempo always wins. A change, by the host, the editor,
+    // tap tempo or NRPN 167, takes effect at the next block's start.
+    clock.setInternalBpm (snapshot.bpm());
+    clock.beginBlock (transport, numSamples);
 
     // Chord Learn (NOC-VOICE-002 part 2): on starts an empty capture, off
     // publishes the keys pressed meanwhile for the message thread to store.

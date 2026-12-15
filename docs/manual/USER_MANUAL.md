@@ -91,7 +91,7 @@ piano-black panel in a walnut frame. From the top:
 | 3 | LFO · Env (Filter) · Env (Amplifier) |
 | 4 | Aftertouch · Arpeggiator · Sequencer |
 | 5 | Effects · Vintage |
-| 6 | Chord · Globals · Master |
+| 6 | Chord · Clock · Globals · Master |
 | under the gold rule | Glide · Voice, the value display, the preset displays (BANK, PROGRAM, name) and the logo |
 
 The first three rows follow the hardware-style layout of Nocturne's design concept;
@@ -412,7 +412,7 @@ synced, INFERRED).
   is INFERRED (U-LFO-1).
 - **Sync** (`lfo_sync`) — "LFO Sync". Locks the LFO's phase to the host's tempo and
   bar position, so it stays on the grid when you loop or jump [OM p.35]. Without a
-  host transport the LFO follows an internal 120 BPM clock.
+  host tempo the LFO follows Clock > BPM (120 by default).
 - **Freq 1** (`lfo_dest_freq1`) — "LFO Dest Freq 1". Vibrato on Osc 1 (and the
   sub), ±1 octave at full depth (INFERRED).
 - **Freq 2** (`lfo_dest_freq2`) — "LFO Dest Freq 2". Vibrato on Osc 2, the same
@@ -537,8 +537,8 @@ in [ARPEGGIATOR.md](../specs/ARPEGGIATOR.md).
   share of the host's beat (Quarter = one beat). Swing values play each pair of
   steps long-short; each note sounds for half its step. Swing amount and note length
   are INFERRED (U-ARP-1). When the host plays, the steps sit on its bar grid; when it
-  is stopped, the arpeggiator keeps running at the last tempo and starts with the
-  first key (with Globals > Arp Beat Sync on, it waits for the next step instead).
+  is stopped, the arpeggiator keeps running at the host's tempo (Clock > BPM if the
+  host reports none) and starts with the first key (with Globals > Arp Beat Sync on, it waits for the next step instead).
 - **Hold** (`hold`) — "Hold". With the arpeggiator on, the pattern keeps playing
   after you let go of the keys; the next chord you play after letting go of all keys
   replaces it, and keys added while one is still held join it [OM p.38-41]. With the
@@ -701,6 +701,30 @@ the hardware is UNVERIFIED (U-UNI-3); Nocturne uses a Learn switch instead.
 
 Size and the notes are not automatable: they are stored program data, and every
 change releases the chord that is sounding.
+
+### Clock
+
+The internal clock's tempo, for the arpeggiator, the sequencer, LFO Sync and the synced
+delays whenever the host reports no tempo (Standalone, or a host without a tempo)
+[OM p.39-40, p.45]. A tempo the host reports always wins, playing or stopped, like
+external MIDI clock on the hardware (INFERRED).
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| BPM | `bpm` | 30–250 BPM, whole numbers | 120 | Yes | NRPN 167 (CC 3 is not received) |
+
+- **BPM** (`bpm`) — "BPM". The tempo in beats per minute when the host gives none.
+  It is part of the program on the hardware (NRPN 167 is a program parameter,
+  OM p.79-80), so Nocturne saves it with the session and the preset; the factory
+  presets use 120. A change takes effect at the next audio block. NRPN 167 sets it
+  like any other NRPN control (CC 96 / 97 step it); CC 3, BPM in the hardware's CC
+  list, is not received, because 0–127 cannot hold 30–250.
+
+**Tap** (next to the knob) is Tap Tempo: tap it at least four times at the tempo you
+want [OM p.39] and BPM is set to it. Nocturne averages the last four taps, rounds to a
+whole BPM and keeps it within 30–250; a pause of more than 2 seconds starts counting
+again (INFERRED). Tap is a button, not a parameter: it is not saved or automatable,
+and its light does not flash at the tempo as on the hardware.
 
 ### Globals
 
@@ -882,8 +906,7 @@ dies away sooner.
 **Clock sync.** With a slot's Sync on and a delay selected, Param 1 picks one of 11
 note lengths (from 4 beats down to a sixteenth, including dotted and triplet values)
 at the host tempo, in equal steps of the knob. A synced time longer than 1 s is halved
-until it fits [OM p.31]. Without a host tempo the clock keeps the last tempo it had
-(120 BPM if it never had one). Sync does
+until it fits [OM p.31]. Without a host tempo it uses Clock > BPM. Sync does
 nothing for the other types.
 
 **Tail.** Nocturne reports an 8-second tail to the host (the longest hall), so
@@ -906,8 +929,8 @@ preset:
 | Master volume | Master > Volume | not part of a program on the hardware |
 
 Not implemented yet (planned, no issue yet; see [FEATURE_PARITY.md](../specs/FEATURE_PARITY.md)):
-master tune and transpose, the 16 alternative tunings, program volume, and an
-internal BPM with tap tempo (the arpeggiator and the sequencer follow the host tempo).
+master tune and transpose, the 16 alternative tunings and program volume. (The internal
+BPM and Tap Tempo are in the Clock section, [#202](https://github.com/RYUTAONO-lab0929/Nocturne/issues/202).)
 The MIDI Channel and Param Rcv globals are in the panel background menu (see
 [MIDI settings](#midi-settings)). Local control, pot modes, pedal settings, calibration
 and other hardware-only globals are out of scope for a plug-in; the host handles MIDI
@@ -934,9 +957,9 @@ one in [MIDI settings](#midi-settings)):
 | CC 96 / 97 (data increment / decrement) | step the selected NRPN's control by one |
 | CC 7 (volume) | multiplies Master Volume: 127 = as the knob, 64 about half, 0 silent (linear, INFERRED); not a control, so nothing on the panel moves ([#193](https://github.com/RYUTAONO-lab0929/Nocturne/issues/193)) |
 | CC 74 (brightness) | added to the low-pass cutoff of every voice, one semitone per step (0 = no change, 127 = more than ten octaves; INFERRED scale); not a control, nothing on the panel moves |
-| NRPN 167 (BPM) | the tempo, 30–250, while the host reports none (Standalone, or a host without tempo); a host tempo always wins (INFERRED) |
+| NRPN 167 (BPM) | sets Clock > BPM, 30–250: the tempo while the host reports none (Standalone, or a host without tempo); a host tempo always wins (INFERRED) |
 
-Tempo and bar position come from the host transport (the hardware uses MIDI clock); the arpeggiator and the sequencer follow them.
+Tempo and bar position come from the host transport (the hardware uses MIDI clock); the arpeggiator and the sequencer follow them, and Clock > BPM is the tempo when the host gives none.
 
 **Parameter CCs and NRPNs** ([#57](https://github.com/RYUTAONO-lab0929/Nocturne/issues/57);
 the full table is in `src/midi/MidiParamMap.h`):
@@ -956,8 +979,8 @@ the full table is in `src/midi/MidiParamMap.h`):
   types take the full lists (0–9 and 0–13), the velocity and aftertouch curves take 0–7, Unison Mode 0–6
   (6 = Chord). NRPN 127/127, an RPN, or CC 121 clears the selection. NRPNs for
   features Nocturne does not have (Seq Mode / Play Mode, whose meaning the hardware's
-  documents do not give; MIDI clock and port settings; tunings) are ignored. BPM (NRPN 167) is no control either: see the table
-  above. Some value orders are not documented by the
+  documents do not give; MIDI clock and port settings; tunings) are ignored. BPM
+  (NRPN 167) moves Clock > BPM (30–250). Some value orders are not documented by the
   hardware (LFO shape, effect type, Stereo/Mono: UNVERIFIED).
 - **Timing.** The sound follows a received value at once, at the MIDI event's sample
   position, also in offline renders. Distortion and effects are set once per audio
@@ -985,10 +1008,9 @@ with a 20 ms glide, as the Master Volume knob; brightness glides like the cutoff
 A CC 7 or 74 you assign with MIDI learn moves that control instead. CC 74 counts up
 from 0 (no change): gear or files that send 64 as the neutral value (GM2-style files,
 an MPE controller such as a Seaboard or LinnStrument with MPE off) add 64 semitones
-here, so the filter opens far (I). NRPN 167 sets the clock from the next audio block
-on; CC 96 / 97 do not step it. The received tempo stays for the life of the plug-in
-instance (it is not saved): whenever the host stops reporting a tempo later, the clock
-runs at the last BPM received (I).
+here, so the filter opens far (I). NRPN 167 was a separate received tempo here in
+#193; since [#202](https://github.com/RYUTAONO-lab0929/Nocturne/issues/202) it moves the
+Clock > BPM control instead, so it is saved with the session and CC 96 / 97 step it.
 
 Not received, by design: CC 39 (volume LSB; CC 7 alone sets the volume, I) and CC 3
 (BPM in the hardware's CC list: a 0–127 value cannot hold 30–250 and the scaling is
@@ -1252,15 +1274,15 @@ In the footer, between the value display and the logo:
   [UNKNOWN_PARAMETERS.md](../research/UNKNOWN_PARAMETERS.md).
 - **Filter order.** Nocturne puts the HP filter before the LP filter (hypothesis H1);
   the hardware order is UNVERIFIED (U-FLT-5).
-- **Arpeggiator and sequencer.** They follow the host's tempo and transport; there is
-  no internal BPM or tap tempo yet, and their notes are not sent to MIDI
-  out. The sequencer has no per-step gate, swing amount or Seq Mode / Play Mode
+- **Arpeggiator and sequencer.** They follow the host's tempo and transport (Clock >
+  BPM without a host tempo); the Tap Tempo light does not flash, and their notes are
+  not sent to MIDI out. The sequencer has no per-step gate, swing amount or Seq Mode / Play Mode
   settings (U-SEQ-1, U-SEQ-5). MIDI clock is not followed: the host transport is the
   clock, and MIDI Start / Stop only switch Play.
 - **Not implemented yet:** Program Change / bank select over MIDI,
   CC/NRPN transmit (receive is done, [#57](https://github.com/RYUTAONO-lab0929/Nocturne/issues/57)),
   program volume,
-  master tune and transpose, alternative tunings, internal BPM and tap tempo, and the
+  master tune and transpose, alternative tunings, and the
   filter-envelope "response" technique as a distinct mechanism
   ([#25](https://github.com/RYUTAONO-lab0929/Nocturne/issues/25)). The parity status
   of every feature is in [FEATURE_PARITY.md](../specs/FEATURE_PARITY.md).

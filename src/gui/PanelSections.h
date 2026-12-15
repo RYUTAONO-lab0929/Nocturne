@@ -8,7 +8,7 @@
 //   3  LFO | Env (Filter) | Env (Amplifier)              (concept row 2, left)
 //   4  Aftertouch | Arpeggiator | Sequencer
 //   5  Effects | Vintage
-//   6  Chord | Globals | Master
+//   6  Chord | Clock | Globals | Master
 //   footer  Glide | Voice, then the value read-out and the logotype (the
 //           concept's Glide / Unison performance strip under the gold rule)
 // Rows 4-6 are the sections the concept does not show, drawn in the same style.
@@ -53,6 +53,9 @@ struct PanelSection
     const char* title;
     std::vector<PanelControl> controls;
     Place place = Place::next;
+    /** Adds the Tap Tempo button (TapTempoButton, #202) after the controls: a
+        momentary switch that sets the bpm parameter, not a parameter itself. */
+    bool tapTempo = false;
 };
 
 // Every parameter has a place here: none is deliberately hidden. The
@@ -180,6 +183,10 @@ inline const std::vector<PanelSection> kPanelSections = {
         { pid::chordNote5, "Note 5" },
         { pid::chordNote6, "Note 6" } },
       Place::newRow },
+    // The internal clock (#202 item 2): BPM, the tempo while the host reports
+    // none, and Tap Tempo, which sets it (OM p.39). On the hardware both sit
+    // by the arpeggiator's Value; Row 4 has no room, so they get their own section.
+    { "Clock", { { pid::bpm, "BPM" } }, Place::next, true },
     { "Globals",
       { { pid::pbendRange, "Bend Range" },
         { pid::stereoMono, "Output" },

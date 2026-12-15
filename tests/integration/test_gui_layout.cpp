@@ -47,7 +47,10 @@ void collectControls (juce::Component& root, std::vector<juce::Component*>& out)
     {
         // The preset strip and browser (#55) drive the preset library, not a
         // parameter: test_gui_presets.cpp checks that each does its action.
-        if (dynamic_cast<gui::PresetBar*> (child) != nullptr || dynamic_cast<gui::PresetBrowser*> (child) != nullptr)
+        // The Tap Tempo button (#202) is no parameter either; it sets bpm
+        // through taps (test_gui_layout.cpp, "Tap Tempo").
+        if (dynamic_cast<gui::PresetBar*> (child) != nullptr || dynamic_cast<gui::PresetBrowser*> (child) != nullptr
+            || dynamic_cast<gui::TapTempoButton*> (child) != nullptr)
             continue;
         if (isControl (*child))
             out.push_back (child);
@@ -244,7 +247,7 @@ TEST_CASE ("Sections follow the approved concept's rows, with Glide and Voice in
         { "LFO", "Env (Filter)", "Env (Amplifier)" },                    // concept row 2, left
         { "Aftertouch", "Arpeggiator", "Sequencer" },
         { "Effects", "Vintage" },
-        { "Chord", "Globals", "Master" },
+        { "Chord", "Clock", "Globals", "Master" },                       // Clock: BPM and Tap (#202)
         { "Glide", "Voice" },                                            // footer: the concept's GLIDE / UNISON
     };
     CHECK (actual == expected);
@@ -483,7 +486,7 @@ TEST_CASE ("Section plates stand out from the face, without washing out", "[gui]
         CHECK (plate <= 0x50);
         ++checkedSections;
     }
-    CHECK (checkedSections == 18);
+    CHECK (checkedSections == 19); // 18, + Clock (#202)
 }
 
 TEST_CASE ("Every control is announced by its parameter's name and its place on the panel", "[gui][layout]")
@@ -659,4 +662,68 @@ TEST_CASE ("LED selector legends are short upper-case words", "[gui][layout][led
     CHECK (gui::LedSelector::shortLegend ("Full") == "FULL");
     CHECK (gui::LedSelector::shortLegend ("1 Octave") == "1 OCT");
     CHECK (gui::LedSelector::shortLegend ("Triangle") == "TRIA");
+}
+
+TEST_CASE ("Tap Tempo: a momentary button in the Clock section that sets BPM from the taps (#202)", "[gui][layout][tap]")
+{
+    JuceSession s;
+    NocturneProcessor p;
+    gui::NocturnePanel editor (p, p.getState());
+    auto* tap = editor.getTapTempoButton();
+    REQUIRE (tap != nullptr);
+    CHECK (tap->getComponentID() == juce::String (pid::bpm) + ".tap");
+    CHECK (dynamic_cast<juce::ToggleButton*> (tap) == nullptr); // no state, no parameter of its own
+    CHECK (state::indexOf (tap->getComponentID().toStdString()) == std::nullopt);
+    CHECK (tap->getTitle() == "Tap Tempo");
+    CHECK (tap->getDescription() == "Clock: Tap");
+
+    // Beside the BPM knob in the Clock section, inside its plate, overlapping nothing.
+    auto* knob = editor.findControl (pid::bpm);
+    REQUIRE (knob != nullptr);
+    auto* group = dynamic_cast<juce::GroupComponent*> (tap->getParentComponent());
+    REQUIRE (group != nullptr);
+    CHECK (group->getText() == "Clock");
+    CHECK (knob->getParentComponent() == group);
+    CHECK (group->getLocalBounds().contains (tap->getBounds()));
+    CHECK_FALSE (tap->getBounds().intersects (knob->getBounds()));
+    CHECK (tap->getX() > knob->getX());
+
+    auto& bpm = *p.getState().getParameter (pid::bpm);
+    const auto value = [&] { return bpm.convertFrom0to1 (bpm.getValue()); };
+    REQUIRE (value() == 120.0f);
+    {
+        // Three taps set nothing; the fourth sets 60000 / 400 ms = 150 BPM, one gesture.
+        GestureCounter g (bpm);
+        CHECK_FALSE (tap->tapAt (10000.0));
+        CHECK_FALSE (tap->tapAt (10400.0));
+        CHECK_FALSE (tap->tapAt (10800.0));
+        CHECK (value() == 120.0f);
+        CHECK (g.begins == 0);
+        CHECK (tap->tapAt (11200.0));
+        CHECK (value() == 150.0f);
+        CHECK (g.begins == 1);
+        CHECK (g.ends == 1);
+        // Each further tap updates from the last 4: intervals 400, 400, 600 -> 128.57 -> 129.
+        CHECK (tap->tapAt (11800.0));
+        CHECK (value() == 129.0f);
+        CHECK (g.begins == 2);
+    }
+    // A pause longer than 2 s starts a new series: 3 taps set nothing again.
+    CHECK_FALSE (tap->tapAt (14000.0));
+    CHECK_FALSE (tap->tapAt (14250.0));
+    CHECK_FALSE (tap->tapAt (14500.0));
+    CHECK (value() == 129.0f);
+    CHECK (tap->tapAt (14750.0)); // 240 BPM
+    CHECK (value() == 240.0f);
+    // Faster than 250 BPM clamps.
+    for (double t = 20000.0; t < 20500.0; t += 100.0)
+        tap->tapAt (t);
+    CHECK (value() == 250.0f);
+    // The audio thread follows: the next block's free-running clock runs at it.
+    p.prepareToPlay (48000.0, 256);
+    juce::AudioBuffer<float> buf (2, 256);
+    juce::MidiBuffer midi;
+    p.processBlock (buf, midi);
+    CHECK (p.getClock().getBpm() == 250.0);
+    p.releaseResources();
 }

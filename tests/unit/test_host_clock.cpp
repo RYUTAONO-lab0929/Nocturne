@@ -460,3 +460,102 @@ TEST_CASE ("Phase follows PPQ for synced modulation", "[clock]")
     c.beginBlock (t, 64);
     CHECK (c.phaseAt (0, 1.0) == Catch::Approx (0.75)); // pre-roll wraps into 0..1
 }
+
+TEST_CASE ("Internal BPM: the tempo while the host reports none; a host tempo wins (#202 item 2)", "[clock][bpm]")
+{
+    HostClock c;
+    c.prepare (48000);
+    CHECK (c.getInternalBpm() == 0.0); // none set: the last known tempo stays, as before #202
+    HostClock::Transport none;          // no tempo, no position
+    c.beginBlock (none, 480);
+    CHECK (c.getBpm() == HostClock::kDefaultBpm);
+
+    c.setInternalBpm (90.0);
+    CHECK (c.getBpm() == HostClock::kDefaultBpm); // from the next block
+    c.beginBlock (none, 480);
+    CHECK (c.getBpm() == 90.0);
+
+    // A host tempo wins, playing or stopped, and the internal one comes back without it.
+    HostClock::Transport host;
+    host.hasTempo = true;
+    host.bpm = 140.0;
+    c.beginBlock (host, 480);
+    CHECK (c.getBpm() == 140.0);
+    host.playing = host.hasPosition = true;
+    host.ppq = 8.0;
+    c.beginBlock (host, 480);
+    CHECK (c.getBpm() == 140.0);
+    CHECK (c.isFollowingHost());
+    c.beginBlock (none, 480);
+    CHECK (c.getBpm() == 90.0);
+    // A reported but unusable host tempo counts as none.
+    host.bpm = NAN;
+    host.playing = false;
+    c.beginBlock (host, 480);
+    CHECK (c.getBpm() == 90.0);
+
+    // Clamped to 30-250; 0 or a non-finite value keeps the last tempo.
+    c.setInternalBpm (300.0);
+    c.beginBlock (none, 480);
+    CHECK (c.getBpm() == 250.0);
+    c.setInternalBpm (5.0);
+    c.beginBlock (none, 480);
+    CHECK (c.getBpm() == 30.0);
+    c.setInternalBpm (0.0);
+    c.beginBlock (none, 480);
+    CHECK (c.getBpm() == 30.0);
+    c.setInternalBpm (INFINITY);
+    c.beginBlock (none, 480);
+    CHECK (c.getBpm() == 30.0);
+
+    // reset() / prepare() forget the clock state, not the setting.
+    c.setInternalBpm (75.0);
+    c.prepare (44100);
+    CHECK (c.getInternalBpm() == 75.0);
+    c.beginBlock (none, 441);
+    CHECK (c.getBpm() == 75.0);
+}
+
+TEST_CASE ("Internal BPM changes re-anchor the free-running position at the block start (#202 item 2)", "[clock][bpm][free]")
+{
+    // Free-running at 120, then the internal tempo changes to 97 while
+    // stopped: the position continues from where the last block ended, then
+    // counts samples at 97, exactly like a host tempo change (#257).
+    const double sr = 48000;
+    HostClock c;
+    c.prepare (sr);
+    c.setInternalBpm (120.0);
+    HostClock::Transport none;
+    std::int64_t n = 0;
+    for (int b = 0; b < 50; ++b, n += 333)
+        c.beginBlock (none, 333);
+    const double at = (double) n * 120.0 / (60.0 * sr); // where the 120 BPM run is heading
+    c.setInternalBpm (97.0);
+    c.beginBlock (none, 1000);
+    CHECK (c.ppqAt (0) == Catch::Approx (at).margin (1e-12));
+    CHECK (c.ppqAt (1000) == Catch::Approx (at + 1000.0 * 97.0 / (60.0 * sr)).margin (1e-12));
+    // From the anchor, nothing accumulates: after 10 000 odd blocks the position is
+    // anchor + samples * rate to within double rounding.
+    std::int64_t since = 1000;
+    for (int b = 0; b < 10000; ++b)
+    {
+        const int len = 1 + (b * 7919) % 997;
+        c.beginBlock (none, len);
+        CHECK (std::fabs (c.ppqAt (0) - (at + (double) since * 97.0 / (60.0 * sr))) < 1e-9);
+        since += len;
+    }
+    // The arpeggiator's sixteenth grid follows the new tempo: a step every 60 / 97 / 4 s.
+    HostClock::StepTracker tr;
+    tr.stepPpq = 0.25;
+    std::vector<std::int64_t> steps;
+    std::int64_t pos = 0;
+    for (int b = 0; b < 1000; ++b, pos += 256) // 5.3 s: about 34 steps
+    {
+        c.beginBlock (none, 256);
+        c.forEachStep (tr, [&] (int off, std::int64_t) { steps.push_back (pos + off); });
+    }
+    REQUIRE (steps.size() > 10);
+    const double spacing = 0.25 * 60.0 * sr / 97.0;
+    for (std::size_t i = 1; i < steps.size(); ++i)
+        CHECK (std::fabs ((double) (steps[i] - steps[i - 1]) - spacing) <= 1.0);
+}

@@ -104,4 +104,5 @@ seq_record 0
 seq_rest_tie 0
 seq_step_back 0
 arp_beat_sync 0
+bpm 120
 seq_length 0

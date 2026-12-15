@@ -59,7 +59,7 @@ using E = Evidence;
 // CC numbers with no row here are not parameters in Nocturne (yet): 0/32 bank
 // select and program change (no program banks), 3 BPM (not received: a 7-bit
 // value cannot hold 30-250 and the manual gives no scaling; NRPN 167 carries
-// the tempo, kBpmNrpn below), 4 foot controller, 39 volume LSB (ignored: CC 7
+// the tempo, the bpm parameter, #202), 4 foot controller, 39 volume LSB (ignored: CC 7
 // alone sets the volume, INFERRED), 61 (no documented assignment), 122 local
 // control and 124-127 mode messages (no meaning in a plug-in). 1, 64, 120, 121
 // and 123 are handled by the processor itself, and so are the performance
@@ -106,8 +106,7 @@ inline constexpr CcMapping kCcMap[] = {
 };
 
 // NRPNs with no row are not parameters: 62 program volume (no parameter
-// yet), 167 BPM (no parameter: ParamReceiver hands it to the processor's
-// clock, kBpmNrpn below, #193), 170-171 Seq Mode
+// yet), 170-171 Seq Mode
 // and Seq Play Mode (meanings unknown, U-SEQ-5, kUnimplementedSeqNrpns below),
 // 236-255 name characters, 1024-1040 and 1044 globals that select hardware
 // ports, pot behaviour, jacks or tuning Nocturne does not have: all ignored on
@@ -200,6 +199,7 @@ inline constexpr NrpnMapping kNrpnMap[] = {
     { 161, pid::arpMode, E::inferred },     // 0-4 = Up, Down, Up+Down, Random, Assign: manual order (OM p.41)
     { 162, pid::arpOctaves, E::inferred },  // 0-2 = 1-3 octaves (INFERRED)
     { 163, pid::clockValue, E::inferred },  // 0-9 = Half … 32nd: manual order (OM p.40)
+    { 167, pid::bpm, E::documented },       // 30-250 BPM, the tempo itself (#202; #193 received it outside the parameters)
     { 168, pid::seqOn, E::inferred },       // Seq On/Off read as the Play switch (#49, U-SEQ-5)
     { 1041, pid::velCurve, E::inferred },   // printed 0-3; accepts 0-7 (REFERENCES #11)
     { 1042, pid::atCurve, E::inferred },    // printed 0-3; accepts 0-7 (REFERENCES #5)
@@ -225,20 +225,12 @@ constexpr bool isSequenceDataNrpn (int number) noexcept
     return number == kSeqLengthNrpn || (number >= kSeqStepFirstNrpn && number <= kSeqStepLastNrpn);
 }
 
-/** BPM over NRPN (OM p.80; MIDI_IMPLEMENTATION §6, #193): number 167 and the
-    printed range 30-250 are DOCUMENTED. Nocturne has no BPM parameter (the
-    host tempo rules, docs/specs/CLOCK.md), so the value is no parameter
-    change: ParamReceiver hands it to the caller like sequence data, and the
-    processor uses it as the clock's tempo while the host reports none
-    (INFERRED; see receivedBpm). The 14-bit value is the tempo itself, clamped
-    to 30-250 like any NRPN value (INFERRED). */
+/** BPM over NRPN (OM p.80; MIDI_IMPLEMENTATION §6): number 167 and the
+    printed range 30-250 are DOCUMENTED. Since #202 it is the bpm parameter's
+    row in kNrpnMap: the 14-bit value is the tempo itself, clamped to 30-250
+    like any NRPN value (INFERRED). The processor's clock uses the parameter
+    while the host reports no tempo (docs/specs/CLOCK.md). */
 inline constexpr int kBpmNrpn = 167;
-inline constexpr int kMinBpm = 30, kMaxBpm = 250;
-
-constexpr double receivedBpm (int value) noexcept
-{
-    return static_cast<double> (value < kMinBpm ? kMinBpm : value > kMaxBpm ? kMaxBpm : value);
-}
 
 /** Control NRPN 1088 Seq Play/Stop (OM p.81, DOCUMENTED: number, range 0-1,
     received and not saved with a program, only in the normal seq-jack mode).
@@ -256,8 +248,8 @@ inline constexpr int kSeqPlayStopNrpn = 1088;
     so a later row cannot map them by accident. */
 inline constexpr int kUnimplementedSeqNrpns[] = { 170, 171 };
 
-/** NRPNs that carry data, not a parameter value: sequence data and BPM. */
-constexpr bool isDataNrpn (int number) noexcept { return isSequenceDataNrpn (number) || number == kBpmNrpn; }
+/** NRPNs that carry data, not a parameter value: sequence data. */
+constexpr bool isDataNrpn (int number) noexcept { return isSequenceDataNrpn (number); }
 
 /** Performance controllers (OM p.74, MIDI_IMPLEMENTATION §3, #193): received,
     and not parameters. CC 7 volume is combined with Master Volume; CC 74
@@ -296,16 +288,12 @@ void applySequenceNrpn (Seq& seq, int number, int value) noexcept
     }
 }
 
-/** Hands a received data NRPN (isDataNrpn) on: BPM (167) to `bpm` (the
-    processor's received tempo, receivedBpm), sequence data to `seq` as
+/** Hands a received data NRPN (isDataNrpn) on: sequence data to `seq` as
     applySequenceNrpn. The processor and the soak rig both call this. */
 template <typename Seq>
-void applyDataNrpn (Seq& seq, double& bpm, int number, int value) noexcept
+void applyDataNrpn (Seq& seq, int number, int value) noexcept
 {
-    if (number == kBpmNrpn)
-        bpm = receivedBpm (value);
-    else
-        applySequenceNrpn (seq, number, value);
+    applySequenceNrpn (seq, number, value);
 }
 
 /** Index of a parameter ID in state::kParams, or -1. */

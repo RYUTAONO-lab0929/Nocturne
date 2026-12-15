@@ -90,4 +90,4 @@ The manual prints the two numbers with a name and a 0-1 range [OM p.80] and desc
 
 ## Not done (follow-ups)
 
-Seq Mode / Seq Play Mode (UNVERIFIED, above), sequencer MIDI note out (#48 / Feature row 54), a step editor and display (panel #54), internal BPM / tap tempo.
+Seq Mode / Seq Play Mode (UNVERIFIED, above), sequencer MIDI note out (#48 / Feature row 54), a step editor and display (panel #54). The internal BPM and Tap Tempo are done (#202 item 2 / #205 item 6, [CLOCK.md](CLOCK.md)): without a host tempo the sequencer plays at the BPM parameter.

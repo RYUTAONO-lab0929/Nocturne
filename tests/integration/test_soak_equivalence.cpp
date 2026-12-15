@@ -1053,11 +1053,12 @@ TEST_CASE ("Soak rig equivalence holds over a seed sweep (#250)", "[.][soak-swee
 
 TEST_CASE ("Soak rig follows the processor through CC 7, CC 74 and NRPN 167 (#193)", "[plugin][soak]")
 {
-    // The performance controllers and the received BPM reach the engine and
-    // the clock outside the parameter path, so the rig mirrors them by hand.
+    // The performance controllers reach the engine outside the parameter
+    // path, so the rig mirrors them by hand; BPM (NRPN 167) is the bpm
+    // parameter since #202, which the rig mirrors as the clock's internal tempo.
     // A random stream of notes, CC 7 / 74 (any channel) and BPM NRPNs, with a
-    // play head that comes and goes and often reports no tempo (the received
-    // BPM is the tempo then), the arpeggiator on so the tempo is heard. Kept
+    // play head that comes and goes and often reports no tempo (the BPM
+    // parameter is the tempo then), the arpeggiator on so the tempo is heard. Kept
     // apart from the main soak stream above, so its seeds and floors stay as
     // measured.
     JuceSession session;
@@ -1083,7 +1084,7 @@ TEST_CASE ("Soak rig follows the processor through CC 7, CC 74 and NRPN 167 (#19
     NoTap tap;
     juce::AudioBuffer<float> buf (channels, maxBlock);
     int volumes = 0, brights = 0, bpms = 0, receivedTempoBlocks = 0;
-    double energy = 0.0, lastBpm = 0.0;
+    double energy = 0.0, lastBpm = dsp::HostClock::kDefaultBpm; // the bpm parameter's default
     using E = soak::Event;
     for (int b = 0; b < 600; ++b)
     {
@@ -1156,14 +1157,16 @@ TEST_CASE ("Soak rig follows the processor through CC 7, CC 74 and NRPN 167 (#19
         }
         head.advance (n, rate);
         // The block began with the BPM received before it: the tempo when the host reports none.
-        if (! transport.hasTempo && lastBpm > 0.0)
+        REQUIRE (c.clockBpm() == p.getClock().getBpm());
+        if (! transport.hasTempo)
         {
             ++receivedTempoBlocks;
             REQUIRE (p.getClock().getBpm() == lastBpm);
         }
-        for (std::size_t i = 3; i < ev.size(); ++i) // the newest BPM this block (99, 98, 6, 38)
+        for (std::size_t i = 3; i < ev.size(); ++i) // the newest BPM this block (99, 98, 6, 38), clamped to 30-250
             if (ev[i].note == 38 && ev[i - 3].note == 99)
-                lastBpm = midi::receivedBpm ((int) ev[i - 1].value * 128 + (int) ev[i].value);
+                lastBpm = std::clamp ((int) ev[i - 1].value * 128 + (int) ev[i].value, 30, 250);
+        REQUIRE (p.getLiveValue (pid::bpm) == (float) lastBpm);
         INFO ("block " << b);
         for (int ch = 0; ch < channels; ++ch)
         {

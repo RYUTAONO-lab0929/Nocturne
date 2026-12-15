@@ -7,7 +7,7 @@ Tests: `tests/unit/test_arpeggiator.cpp` (`[arp]`), `tests/integration/test_plug
 
 - Arpeggiator on/off, five modes (Up, Down, Up+Down, Random, Assign = the order the keys were played), a range of 1, 2 or 3 octaves, and ten clock values from Half to 32nd, including dotted, swing and triplet values [OM p.38-41, p.40]. NRPN 160-163, CC 58, 59, 60, 62 [OM p.76, p.80].
 - Hold latches the notes; with the arpeggiator on it latches the arpeggio, and a new set of keys replaces it ("relatch") [OM p.38-41, p.49].
-- The arpeggiator runs on the clock (internal BPM or MIDI clock) [OM p.40]. In the plug-in the host transport stands in for MIDI clock (docs/specs/CLOCK.md).
+- The arpeggiator runs on the clock (internal BPM or MIDI clock) [OM p.40]. In the plug-in the host transport stands in for MIDI clock, and the `bpm` parameter (with Tap Tempo, #202) is the internal BPM while the host reports no tempo (docs/specs/CLOCK.md).
 - Arp Beat Sync is a global on/off setting (the lower globals row) described as new in OM 2.1. On, notes played during arpeggiator playback are quantized to the clock value, so they start only on the beat however the keys are timed; without it, a new note or chord retriggered the arpeggio at once, on or off the beat [OM p.39]. The manual gives no CC or NRPN for it and no default.
 
 The manual's text is not reproduced here; the page numbers are the source.
@@ -74,4 +74,4 @@ No allocation, no locks: fixed arrays for 16 keys, 48 pattern entries and 1024 t
 
 ## Not yet
 
-Internal BPM parameter and tap tempo (the host tempo is used), arpeggiator MIDI note output (OM p.44, P2: the plug-in has no MIDI out), a GUI Clock/Arp section in the concept layout (#54).
+Arpeggiator MIDI note output (OM p.44, P2: the plug-in has no MIDI out), a GUI Clock/Arp section in the concept layout (#54).

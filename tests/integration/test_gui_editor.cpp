@@ -45,7 +45,10 @@ void collectControls (juce::Component& root, std::vector<juce::Component*>& out)
     {
         // The preset strip and browser (#55) drive the preset library, not a
         // parameter: test_gui_presets.cpp checks that each does its action.
-        if (dynamic_cast<gui::PresetBar*> (child) != nullptr || dynamic_cast<gui::PresetBrowser*> (child) != nullptr)
+        // The Tap Tempo button (#202) is no parameter either; it sets bpm
+        // through taps (test_gui_layout.cpp, "Tap Tempo").
+        if (dynamic_cast<gui::PresetBar*> (child) != nullptr || dynamic_cast<gui::PresetBrowser*> (child) != nullptr
+            || dynamic_cast<gui::TapTempoButton*> (child) != nullptr)
             continue;
         if (isControl (*child))
             out.push_back (child);

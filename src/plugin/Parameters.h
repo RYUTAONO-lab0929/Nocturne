@@ -41,6 +41,8 @@ public:
     bool chordLearn() const noexcept { return learn->load() >= 0.5f; }
     /** Arpeggiator and Hold (NOC-SEQ-001, #48). */
     dsp::ArpSettings arpSettings() const noexcept;
+    /** The BPM parameter, 30-250 (#202): the clock's tempo while the host reports none. */
+    double bpm() const noexcept { return bpmValue->load(); }
     /** Step sequencer switches (NOC-SEQ-002, #49); clock value and Unison as they stand. */
     dsp::SeqSettings seqSettings() const noexcept;
 
@@ -64,5 +66,6 @@ private:
     std::array<std::atomic<float>*, 6> chordNotes;
     std::atomic<float> *arpOn, *arpMode, *arpOctaves, *clockValue, *hold, *arpBeatSync;
     std::atomic<float> *seqOn, *seqRecord, *seqRestTie, *seqStepBack;
+    std::atomic<float>* bpmValue;
 };
 } // namespace nocturne
