@@ -50,7 +50,10 @@ it with the real parameters, near-equal old values included. Only that second ca
 keep-old rule: the bit-identity sections never reach it with their seeds, and the soak itself is
 never compared with the APVTS. A change to the processor fails
 these tests until the rig is updated. Chord Learn's capture is message-thread bookkeeping with no effect on a block's audio
-and is not copied.
+and is not copied. The global MIDI settings (#193: MIDI Channel, Param Rcv; session state, not
+parameters) are not copied either: the rig runs the defaults, All channels and CC + NRPN, the
+processor's behaviour before the settings existed, so its streams and counts are unchanged; the
+settings' own tests are in `tests/integration/test_plugin_midi_settings.cpp`.
 
 The workload is seeded (splitmix64, the same on every platform: a seed reproduces a run) and is
 a random sequence of 1-6 s scenes:

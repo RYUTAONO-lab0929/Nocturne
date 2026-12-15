@@ -187,6 +187,21 @@ juce::PopupMenu NocturneEditor::createBackgroundMenu() const
     yMode.addItem (mpeYBiItem, "Bipolar (64 = no change)", true, mpe.yBipolar);
     mpeMenu.addSubMenu ("Y Axis Mode", yMode);
     menu.addSubMenu ("MPE", mpeMenu);
+
+    // MIDI (#193): the hardware's MIDI Channel and Param Rcv (OM p.13-14).
+    const auto midiSettings = processor.getMidiSettings();
+    juce::PopupMenu midiMenu, channels, rcv;
+    channels.addItem (firstMidiChannelItem, "All channels", true, midiSettings.channel == midi::MidiSettings::kAllChannels);
+    for (int ch = 1; ch <= 16; ++ch)
+        channels.addItem (firstMidiChannelItem + ch, "Channel " + juce::String (ch), true, midiSettings.channel == ch);
+    midiMenu.addSubMenu (mpe.on ? "Channel (MPE on: the zone decides)" : "Channel", channels);
+    using Mode = midi::ParamReceiver::Mode;
+    const std::pair<Mode, const char*> modes[] = { { Mode::off, "Off" }, { Mode::cc, "CC" }, { Mode::nrpn, "NRPN" },
+                                                   { Mode::all, "CC + NRPN" } };
+    for (const auto& [mode, name] : modes)
+        rcv.addItem (firstParamRcvItem + (int) mode, name, true, midiSettings.paramRcv == mode);
+    midiMenu.addSubMenu ("Param Rcv", rcv);
+    menu.addSubMenu ("MIDI", midiMenu);
     return menu;
 }
 
@@ -199,6 +214,18 @@ void NocturneEditor::handleBackgroundMenu (int result)
         processor.redoParameterChange();
     else if (result >= firstScaleItem && result < firstScaleItem + numPresets)
         setScale (metrics::editorScalePresets[result - firstScaleItem]);
+    else if (result >= firstMidiChannelItem && result <= firstMidiChannelItem + 16)
+    {
+        auto m = processor.getMidiSettings();
+        m.channel = result - firstMidiChannelItem;
+        processor.setMidiSettings (m);
+    }
+    else if (result >= firstParamRcvItem && result <= firstParamRcvItem + (int) midi::ParamReceiver::Mode::all)
+    {
+        auto m = processor.getMidiSettings();
+        m.paramRcv = static_cast<midi::ParamReceiver::Mode> (result - firstParamRcvItem);
+        processor.setMidiSettings (m);
+    }
     else
     {
         auto mpe = processor.getMpeConfig();

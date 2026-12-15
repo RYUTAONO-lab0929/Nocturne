@@ -908,12 +908,15 @@ preset:
 Not implemented yet (planned, no issue yet; see [FEATURE_PARITY.md](../specs/FEATURE_PARITY.md)):
 master tune and transpose, the 16 alternative tunings, program volume, and an
 internal BPM with tap tempo (the arpeggiator and the sequencer follow the host tempo).
-MIDI channel, local control, pot modes, pedal settings, calibration and other
-hardware-only globals are out of scope for a plug-in; the host handles MIDI routing.
+The MIDI Channel and Param Rcv globals are in the panel background menu (see
+[MIDI settings](#midi-settings)). Local control, pot modes, pedal settings, calibration
+and other hardware-only globals are out of scope for a plug-in; the host handles MIDI
+routing.
 
 ## MIDI
 
-**Received today** (on every MIDI channel the host passes to Nocturne):
+**Received today** (on every MIDI channel the host passes to Nocturne, unless you set
+one in [MIDI settings](#midi-settings)):
 
 | Message | What Nocturne does |
 |---|---|
@@ -938,9 +941,9 @@ Tempo and bar position come from the host transport (the hardware uses MIDI cloc
 **Parameter CCs and NRPNs** ([#57](https://github.com/RYUTAONO-lab0929/Nocturne/issues/57);
 the full table is in `src/midi/MidiParamMap.h`):
 
-- **Channels.** Every channel is received (like the hardware's "All" setting); each
-  channel keeps its own NRPN selection. There is no MIDI channel or Param Rcv setting
-  yet: CCs and NRPNs are both always on.
+- **Channels.** Every channel is received by default (the hardware's "All"); each
+  channel keeps its own NRPN selection. MIDI settings below choose one channel, and
+  whether CCs, NRPNs, both or neither move the controls.
 - **CC values.** The 0–127 value is spread over the control's range: 0–127 controls
   take it as is; wider continuous ranges are scaled and rounded (e.g. LPF cutoff
   64 → 83); switches turn on at 64; choices and stepped controls get equal shares of
@@ -993,13 +996,43 @@ not documented; use NRPN 167).
 
 **Not received yet (planned):**
 
-- MIDI output of parameter changes (Param Xmit).
+- MIDI output of parameter changes (Param Xmit): deferred, it needs a plug-in MIDI
+  output, the same one the arpeggiator / sequencer note output needs. If it comes, it
+  will send what you move on the panel, not the host's automation playback or the
+  MIDI Nocturne receives (I).
 - Program Change and bank select (MIDI): not yet; presets are chosen in the editor
   (see Presets). CC 0 / 32 stay reserved for it.
 - MIDI output (arpeggiator / sequencer notes): [#48](https://github.com/RYUTAONO-lab0929/Nocturne/issues/48),
   [#49](https://github.com/RYUTAONO-lab0929/Nocturne/issues/49).
 
 Polyphonic key pressure is ignored. SysEx (program and global dumps) is out of scope.
+
+### MIDI settings
+
+Right-click the panel background (or press Shift+F10) → **MIDI**. These are the
+hardware's MIDI Channel and Param Rcv globals [OM p.13-14] (D). Like MPE they are a
+plug-in setting saved with your project, not parameters: they cannot be automated, and
+loading a preset leaves them as they are (I).
+
+| Setting (MIDI menu) | Choices, default | What it does |
+|---|---|---|
+| Channel | All channels, Channel 1 … 16; All channels | With a channel set, Nocturne ignores every message on the other channels: notes, pitch bend, pressure, the sustain pedal, all CCs (learned CCs and CC 7 / 74 too), All Notes Off and All Sound Off. MIDI Start / Stop have no channel and always work (I) |
+| Param Rcv | Off, CC, NRPN, CC + NRPN; CC + NRPN | Which messages move the controls listed in the "HW CC / NRPN" columns: the parameter CCs, the NRPNs, both, or none. NRPN covers every NRPN, so with CC or Off the sequence data (NRPN 169, 256–1023), BPM (167) and Seq Play/Stop (1088) are not received either. The mod wheel, pitch bend, pressure, the pedal, CC 7 / 74 and your learned CCs work in every setting (I) |
+
+- **Why All by default.** A host sends each track's MIDI on whatever channel the clip
+  or controller uses; with a fixed channel, notes on any other channel would be silently
+  ignored. The hardware's factory default is not documented (U).
+- **Changing the channel** (or switching MPE on or off) ends the notes sounding, also
+  the arpeggiator's latched notes, lifts the sustain pedal and centres the wheels (as All
+  Notes Off plus Reset All Controllers): a note-off or pedal-up on a channel that is no
+  longer listened to could never arrive (I).
+- **With MPE on** the MPE zone decides which channels play and the Channel setting does
+  not apply (on the hardware "mpe" is the last value of the same setting) (I); the menu
+  says so.
+- The hardware's NRPNs for these globals (1026 MIDI Channel, 1029 / 1030 Param Send /
+  Receive) are ignored, so a stray message cannot switch receive off (I).
+- **Param Xmit** (sending your panel moves as CC / NRPN) is not available: Nocturne has
+  no MIDI output yet ([#193](https://github.com/RYUTAONO-lab0929/Nocturne/issues/193)).
 
 ### MPE (MIDI Polyphonic Expression)
 
@@ -1014,7 +1047,8 @@ DOCUMENTED [ADD p.2-4], `I` INFERRED (a Nocturne choice), `U` UNVERIFIED.
 hardware this is the last value of the global MIDI Channel setting, "mpe" [ADD p.2] (D).
 In Nocturne it is a plug-in setting saved with your project, not a parameter: it
 cannot be automated, and loading a preset leaves it as it is (it is global on the
-hardware) (I). Switching it on or off ends the notes sounding (I).
+hardware) (I). Switching it on or off ends the notes sounding, lifts the sustain pedal
+and centres the wheels (I).
 
 | Setting (MPE menu) | Range, default | What it does |
 |---|---|---|

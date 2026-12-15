@@ -32,12 +32,12 @@
 //    not step them (INFERRED: sequence data has no single present value to
 //    step from, and the tempo in use may be the host's, not a received one).
 //
-// Param Rcv (OM p.13-14): Off / CC / NRPN. A plug-in has no global settings
-// page yet, so the processor receives both (Mode::all, INFERRED: the CC and
-// NRPN numbers do not collide, so both can be live). The MIDI channel setting
-// (All, 1-16) is likewise left to the host: the processor listens on every
-// channel (receiveChannel 0, like the hardware's All), but each channel keeps
-// its own NRPN selection, as the MIDI spec requires.
+// Param Rcv (OM p.13-14): Off / CC / NRPN, plus Nocturne's CC + NRPN
+// (Mode::all, the default, INFERRED: the CC and NRPN numbers do not collide,
+// so both can be live). The processor sets the mode from its global MIDI
+// settings (midi/MidiSettings.h, #193) and filters the MIDI Channel itself,
+// before any message reaches this receiver, so it leaves receiveChannel at 0
+// (All). Each channel keeps its own NRPN selection, as the MIDI spec requires.
 #pragma once
 
 #include <algorithm>
@@ -79,7 +79,15 @@ public:
         reset();
     }
 
-    void setMode (Mode m) noexcept { mode = m; }
+    /** A different mode clears every channel's NRPN selection (#193 review):
+        a number selected under the old mode is not resumed by a later data
+        entry. Setting the same mode keeps it. */
+    void setMode (Mode m) noexcept
+    {
+        if (m != mode)
+            reset();
+        mode = m;
+    }
     Mode getMode() const noexcept { return mode; }
     /** 0 = all channels (default), 1-16 = only that channel. */
     void setReceiveChannel (int ch) noexcept { receiveChannel = std::clamp (ch, 0, 16); }

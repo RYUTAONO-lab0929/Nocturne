@@ -120,6 +120,47 @@ void NocturneProcessor::applyMpeSettings (EngineSink& sink) noexcept
     pitchBendSemis = pitchWheel * wheelRange();
 }
 
+void NocturneProcessor::setMidiSettings (const midi::MidiSettings& s)
+{
+    const auto clean = s.sanitized();
+    if (clean == midiSettingsStore.load())
+        return;
+    midiSettingsStore.store (clean);
+    // Not a parameter: tell the host the project changed.
+    updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+}
+
+void NocturneProcessor::applyMidiSettings (EngineSink& sink, bool mpeWasOn) noexcept
+{
+    const auto s = midiSettingsStore.load();
+    // Which channels play is the effective input filter: the MPE zone while
+    // MPE is on, else the MIDI Channel setting. #193 review, INFERRED: a note,
+    // the pedal or a wheel held on a channel the new filter drops (or reads
+    // differently: a member channel's pedal is ignored under MPE) could never
+    // be released, so any change of the filter (MPE switched on or off, or
+    // the channel changed with MPE off) acts as All Notes Off (CC 123) plus
+    // Reset All Controllers (CC 121): the notes end (also the sequencer's and
+    // the arpeggiator's latched keys), the pedal comes up, the wheels and
+    // pressure go to rest and every channel's NRPN selection is cleared.
+    // CC 7 / 74 stay, as after CC 121. A channel change while MPE is on
+    // changes no filter: nothing ends.
+    if (mpeActive.on != mpeWasOn || (! mpeActive.on && s.channel != midiActive.channel))
+    {
+        endNotesAsAllNotesOff (sink);
+        engine.resetControllers();
+        if (mpeActive.on)
+            engine.resetAllChannels(); // as CC 121 on the master channel
+        arp.setPedal (false, sink);
+        pitchWheel = 0.0f;
+        pitchBendSemis = 0.0f;
+        midiParams.reset();
+    }
+    if (s == midiActive)
+        return;
+    midiParams.setMode (s.paramRcv); // Param Rcv (OM p.14); a new mode clears the NRPN selections
+    midiActive = s;
+}
+
 void NocturneProcessor::endNotesAsAllNotesOff (EngineSink& sink) noexcept
 {
     seq.allNotesOff (sink); // its notes end; playback goes on
@@ -215,6 +256,11 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m, int sampleOffset
                 return;
         }
     }
+    // MIDI Channel (#193 item 3, OM p.13): with MPE off, a message on another
+    // channel than the one set is ignored, whatever it is (All = every
+    // channel). MPE on overrides it: the zone decides (midi/MidiSettings.h).
+    else if (! midiActive.accepts (m.getChannel()))
+        return;
     // Keys and the sustain pedal go through the arpeggiator (NOC-SEQ-001): with
     // it off they reach the engine unchanged; with it on it plays the notes.
     // The sequencer sees every key first: while recording it enters the key
@@ -282,8 +328,9 @@ void NocturneProcessor::handleMidi (const juce::MidiMessage& m, int sampleOffset
         // learned CC overrides the fixed map for that CC. Reserved CCs (data
         // entry, (N)RPN select) never reach a learned mapping, so the NRPN
         // parser always sees them. Learned CCs bypass ParamReceiver's Mode
-        // (Param Rcv) and receiveChannel: they are the user's explicit
-        // assignment and work on every channel (both are fixed at All today).
+        // (Param Rcv): they are the user's explicit assignment. The MIDI
+        // Channel setting (above) applies to them like to every channel
+        // message (#193, INFERRED).
         const int cc = m.getControllerNumber(), ccValue = m.getControllerValue();
         // Sequence data (169 length, 256-1023 steps, #205) goes to the
         // sequencer, which publishes a change as a recording does; BPM (167,
@@ -360,7 +407,9 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     chordCapture.setLearning (snapshot.chordLearn());
     // MPE settings from the message thread first: the wheel range depends on them.
     EngineSink sink { engine };
+    const bool mpeWasOn = mpeActive.on;
     applyMpeSettings (sink);
+    applyMidiSettings (sink, mpeWasOn); // after MPE: a switch changes the input filter
     pitchBendSemis = pitchWheel * wheelRange(); // the range may have changed
     engine.setParams (snapshot.read (pitchBendSemis));
 
@@ -641,6 +690,17 @@ void NocturneProcessor::getStateInformation (juce::MemoryBlock& destData)
         mpe.setProperty (id (k::yMode), juce::String (c.yBipolar ? "bi" : "uni"), nullptr);
         state.appendChild (mpe, nullptr);
     }
+    // MIDI Channel and Param Rcv (#193): global settings, saved with the session (not in presets).
+    {
+        const auto m = getMidiSettings();
+        namespace k = midi::midiState;
+        auto id = [] (std::string_view s) { return juce::Identifier (juce::String (s.data(), s.size())); };
+        const auto rcv = midi::paramRcvName (m.paramRcv);
+        juce::ValueTree midiTree ("MIDI");
+        midiTree.setProperty (id (k::channel), m.channel == midi::MidiSettings::kAllChannels ? juce::var ("all") : juce::var (m.channel), nullptr);
+        midiTree.setProperty (id (k::paramRcv), juce::String (rcv.data(), rcv.size()), nullptr);
+        state.appendChild (midiTree, nullptr);
+    }
     // The preset slot (#55): name, bank, program, file, modified. Only with a preset.
     presets.writeState (state);
     if (auto xml = state.createXml())
@@ -732,6 +792,25 @@ void NocturneProcessor::setStateInformation (const void* data, int sizeInBytes)
         // block (the sender must announce the zone again). Until a block runs,
         // getMpeZoneMembers() (the menu label) still shows the old zone.
         mpeZoneResetPending.store (true, std::memory_order_release);
+    }
+    // MIDI Channel and Param Rcv (#193): a state without the element (older
+    // sessions) has the defaults, All and CC + NRPN; each malformed attribute
+    // keeps its default (lenient).
+    {
+        midi::MidiSettings m;
+        if (auto* el = xml->getChildByName ("MIDI"))
+        {
+            namespace k = midi::midiState;
+            auto attr = [el] (std::string_view name) {
+                return el->getStringAttribute (juce::String (name.data(), name.size())).trim().toLowerCase();
+            };
+            const auto ch = attr (k::channel);
+            if (ch.isNotEmpty() && ch.length() <= 2 && ch.containsOnly ("0123456789") && ch.getIntValue() >= 1
+                && ch.getIntValue() <= 16)
+                m.channel = ch.getIntValue();
+            m.paramRcv = midi::paramRcvFromName (attr (k::paramRcv).toStdString(), m.paramRcv);
+        }
+        midiSettingsStore.store (m.sanitized()); // the saved state: not reported as a change
     }
     // The restored mappings are the saved state, not a change to it: the timer
     // adopts this revision instead of telling the host (which would mark a
