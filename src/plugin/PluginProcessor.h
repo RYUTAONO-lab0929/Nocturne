@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <functional>
 #include <mutex>
 
 #include "ParameterUndo.h"
@@ -74,6 +75,24 @@ public:
     /** The sequence as saved: the last one set or loaded, or what recording
         made of it since (any thread but the audio thread). */
     dsp::SeqPattern getSequence();
+    /** The panel's step editor (#205, message thread): applies `change` to the
+        saved sequence and hands the steps it changed to the audio thread,
+        which merges them into the sequence it plays at its next block
+        (dsp::SequenceStore::edit / deliver: a concurrent NRPN change survives;
+        the notes sounding, the step position and the transposition go on).
+        A change marks the project as modified through the message timer, as
+        a recording does. Refused (false) while Record is on and Play off:
+        step entry owns the sequence then, as for the sequence NRPNs. True
+        when the sequence changed. `lengthRule`: whether a longer length was
+        set (exact, End Sequence Here) or only needed to reach the edited
+        step (at least; dsp::SeqLengthEdit). */
+    bool editSequence (const std::function<void (dsp::SeqPattern&)>& change,
+                       dsp::SeqLengthRule lengthRule = dsp::SeqLengthRule::atLeast);
+    /** False while step entry (Record on, Play off) owns the sequence. */
+    bool isSequenceEditable() const noexcept;
+    /** The sequence step playing now (0-based), or -1 while the sequencer is
+        not playing; written by the audio thread after each block (#205). */
+    int getPlayingStep() const noexcept { return playingStep.load (std::memory_order_relaxed); }
     const dsp::fx::EffectsChain& getEffects() const noexcept { return effects; }
     const dsp::fx::Distortion& getDistortion() const noexcept { return distortion; }
     /** The context the effects got in the last processBlock. Tests only: it is
@@ -207,6 +226,7 @@ private:
     // copy under a mutex the audio thread never takes (NOC-SEQ-002).
     dsp::SequenceStore seqStore; // message-side calls guarded by seqMutex
     std::mutex seqMutex;         // message side only
+    std::atomic<int> playingStep { -1 }; // audio thread writes, the panel reads (#205)
     dsp::fx::Distortion distortion; // voice bus, before the effects (OM p.48; order U-OUT-3)
     dsp::fx::EffectsChain effects; // after the voices (OM p.28)
     dsp::MasterVolume masterVolume; // at the outputs, after the effects (OM p.15, #150)

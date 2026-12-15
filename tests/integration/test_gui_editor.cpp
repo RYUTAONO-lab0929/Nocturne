@@ -16,6 +16,7 @@
 #include "gui/Led.h"
 #include "gui/LedSelector.h"
 #include "gui/SevenSegmentDisplay.h"
+#include "gui/StepEditor.h"
 #include "gui/NocturneEditor.h"
 #include "gui/NocturnePanel.h"
 #include "gui/PanelRenderer.h"
@@ -599,4 +600,54 @@ TEST_CASE ("Panel renderer renders like the stored reference images at 1x and 2x
         REQUIRE (two.getHeight() == 600);
         checkSnapshot (two, "panel_renderer_2x.png");
     }
+}
+
+TEST_CASE ("Step editor specimen renders like the stored reference image (#205)", "[gui][snapshot][steps]")
+{
+    // What the default editor (an empty sequence) never shows: note names, a
+    // chord's dots, ties, rests, the step playing, the selected step and the
+    // dark steps past the length; then the same read-only (Record on).
+    JuceSession s;
+    gui::NocturneLookAndFeel lnf;
+    dsp::SeqPattern p;
+    p.length = 20;
+    const auto add = [&p] (int i, std::initializer_list<int> ns) {
+        for (int n : ns)
+            p.steps[(size_t) i].addNote (n, 100);
+    };
+    add (0, { 60, 64, 67 });
+    p.steps[1] = dsp::SeqStep::makeTie();
+    add (3, { 61 });
+    add (4, { 43, 50 });
+    add (6, { 72, 76, 79, 83, 86, 89 });
+    p.steps[7] = dsp::SeqStep::makeTie();
+    p.steps[8] = dsp::SeqStep::makeTie();
+    add (12, { 0 });
+    add (16, { 127 });
+    add (19, { 70 });
+    bool editable = true;
+    juce::Image img (juce::Image::ARGB, 2 * gui::metrics::stepEditorCellWidth, 2 * 2 * gui::metrics::cellHeight, true,
+                     juce::SoftwareImageType {});
+    juce::Graphics g (img);
+    g.fillAll (gui::palette::panelBlack);
+    g.addTransform (juce::AffineTransform::scale (2.0f));
+    for (int row = 0; row < 2; ++row)
+    {
+        gui::StepEditor::Source src;
+        src.read = [&p] { return p; };
+        src.edit = [] (const std::function<void (dsp::SeqPattern&)>&, dsp::SeqLengthRule) { return false; };
+        src.playingStep = [] { return 3; };
+        src.editable = [&editable] { return editable; };
+        editable = row == 0;
+        gui::StepEditor steps (src);
+        steps.setLookAndFeel (&lnf);
+        steps.setSize (gui::metrics::stepEditorCellWidth, gui::metrics::cellHeight);
+        steps.refresh();
+        steps.selectStep (5);
+        juce::Graphics::ScopedSaveState save (g);
+        g.setOrigin (0, row * gui::metrics::cellHeight);
+        steps.paintEntireComponent (g, false);
+        steps.setLookAndFeel (nullptr);
+    }
+    checkSnapshot (img, "step_editor_specimen.png");
 }

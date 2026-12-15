@@ -417,8 +417,7 @@ public:
         // The sequencer and the arpeggiator in front of the engine, their ticks
         // between the events (NOC-SEQ-001, NOC-SEQ-002).
         Sink sink { engine };
-        if (const auto* loaded = seqStore.receive())
-            seq.setPattern (loaded->pattern, sink);
+        seqStore.deliver (seq, sink); // a load, then a panel edit (#205), as the processor
         auto ss = seqSettings();
         seq.beginBlock (clock, ss, sink);
         arp.beginBlock (clock, dsp::arpWithSequencer (arpSettings(), ss), sink);

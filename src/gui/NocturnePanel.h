@@ -33,6 +33,7 @@
 #include "ParameterReadout.h"
 #include "PresetBar.h"
 #include "PresetBrowser.h"
+#include "StepEditor.h"
 #include "TapTempoButton.h"
 
 namespace nocturne::gui
@@ -96,6 +97,10 @@ public:
 
     /** The Tap Tempo button (#202), nullptr if the layout has none. */
     TapTempoButton* getTapTempoButton() noexcept { return tapTempo; }
+    /** The sequencer's step display and editor (#205), nullptr if the layout has none. */
+    StepEditor* getStepEditor() noexcept { return stepEditor; }
+    /** The step editor's component ID. */
+    static constexpr const char* stepEditorId = "seq.steps";
 
     /** The cached background (#51); paint() only blits its image. */
     PanelRenderer& getPanelRenderer() noexcept { return panel; }
@@ -131,6 +136,7 @@ private:
     void controlMenuRequested (const juce::String& paramId, juce::Component& control);
     void addControl (Section&, juce::AudioProcessorValueTreeState&, const PanelControl&);
     void addTapTempo (Section&, juce::AudioProcessorValueTreeState&);
+    void addStepEditor (Section&, juce::AudioProcessor&);
     /** Places a section's cells in its group: `extra` spare pixels split either side, from `top`. */
     static void layoutCells (Section&, int extra, int top);
 
@@ -152,6 +158,7 @@ private:
     std::map<juce::String, juce::Component*> controlsById;
     juce::String learningParam;
     TapTempoButton* tapTempo = nullptr; // owned by its section's cell
+    StepEditor* stepEditor = nullptr;   // owned by its section's cell
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NocturnePanel)
 };

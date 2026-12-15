@@ -6,12 +6,13 @@
 //   1  Poly Mod | Oscillator 1 | Oscillator 2            (concept row 1, left)
 //   2  Mixer | Filter | HP Filter | Velocity             (concept row 1 right, HP and Vel)
 //   3  LFO | Env (Filter) | Env (Amplifier)              (concept row 2, left)
-//   4  Aftertouch | Arpeggiator | Sequencer
-//   5  Effects | Vintage
-//   6  Chord | Clock | Globals | Master
+//   4  Clock | Arpeggiator | Sequencer (with the step editor)
+//   5  Aftertouch | Chord | Vintage
+//   6  Effects | Globals | Master
 //   footer  Glide | Voice, then the value read-out and the logotype (the
 //           concept's Glide / Unison performance strip under the gold rule)
-// Rows 4-6 are the sections the concept does not show, drawn in the same style.
+// Rows 4-6 are the sections the concept does not show, drawn in the same style
+// (row 4 in the order of the hardware's clock, arpeggiator and sequencer, #202).
 // Each parameter ID may appear at most once. A parameter appended to the schema
 // but not yet listed here still gets a control: the editor puts it in a
 // trailing "More" section (tests/integration/test_gui_editor.cpp checks both).
@@ -56,6 +57,9 @@ struct PanelSection
     /** Adds the Tap Tempo button (TapTempoButton, #202) after the controls: a
         momentary switch that sets the bpm parameter, not a parameter itself. */
     bool tapTempo = false;
+    /** Adds the step display and editor (StepEditor, #205) after the controls:
+        the sequence itself is program data, not a parameter. */
+    bool stepEditor = false;
 };
 
 // Every parameter has a place here: none is deliberately hidden. The
@@ -127,10 +131,38 @@ inline const std::vector<PanelSection> kPanelSections = {
     { "Env (Amplifier)",
       { { pid::aenvA, "Attack" }, { pid::aenvD, "Decay" }, { pid::aenvS, "Sustain" }, { pid::aenvR, "Release" },
         { pid::aenvAmount, "Amount" } } },
-    // Row 4: aftertouch (the concept's AFTERTOUCH, with its curve), then the
-    // arpeggiator and Hold (#48) and the step sequencer (#49): Play and Record and
-    // the two step-entry buttons, each click of which is one press (rest / tie,
-    // step back). The sequence itself is program data, not a control.
+    // Row 4 (#202 item 6): Clock | Arpeggiator | Sequencer, the order of the
+    // hardware's three sections (OM p.38). Clock: BPM, the tempo while the host
+    // reports none (#202 item 2), Value, the clock division the arpeggiator and
+    // the sequencer share (OM p.46), and Tap Tempo, which sets BPM (OM p.39).
+    // Arpeggiator: On, Mode, Octaves, Hold (#48) and Arp Beat Sync, a global
+    // on the hardware (OM p.39) placed with the arpeggiator it quantizes, as the
+    // velocity and aftertouch curves are placed with their sections.
+    // Sequencer (#49): Play and Record and the two step-entry buttons, each
+    // click of which is one press (rest / tie, step back), then the step
+    // display and editor (#205 item 5): the sequence is program data, not a
+    // parameter.
+    { "Clock", { { pid::bpm, "BPM" }, { pid::clockValue, "Value" } }, Place::newRow, true },
+    { "Arpeggiator",
+      { { pid::arpOn, "On" },
+        { pid::arpMode, "Mode" },
+        { pid::arpOctaves, "Octaves" },
+        { pid::hold, "Hold" },
+        { pid::arpBeatSync, "Beat Sync" } } },
+    { "Sequencer",
+      { { pid::seqOn, "Play" },
+        { pid::seqRecord, "Record" },
+        { pid::seqRestTie, "Rest/Tie" },
+        { pid::seqStepBack, "Back" } },
+      Place::next,
+      false,
+      true },
+    // Row 5: aftertouch (the concept's AFTERTOUCH, with its curve), then the
+    // Unison chord memory (#32): while Learn is on, the plug-in collects
+    // keys; when it is switched off they are stored (applied on the message
+    // thread, see NocturneProcessor::applyCapturedChord). Size and the notes are
+    // the stored chord (MIDI note numbers), saved with the program. The note
+    // knobs' read-outs show note names (C4 = 60) from the parameters' text (#52).
     { "Aftertouch",
       { { pid::atAmount, "Amount" },
         { pid::atFreq1, "Freq 1" },
@@ -141,18 +173,18 @@ inline const std::vector<PanelSection> kPanelSections = {
         { pid::atLfoAmt, "LFO Amt" },
         { pid::atCurve, "Curve" } },
       Place::newRow },
-    { "Arpeggiator",
-      { { pid::arpOn, "On" },
-        { pid::arpMode, "Mode" },
-        { pid::arpOctaves, "Octaves" },
-        { pid::clockValue, "Value" },
-        { pid::hold, "Hold" } } },
-    { "Sequencer",
-      { { pid::seqOn, "Play" },
-        { pid::seqRecord, "Record" },
-        { pid::seqRestTie, "Rest/Tie" },
-        { pid::seqStepBack, "Back" } } },
-    // Row 5
+    { "Chord",
+      { { pid::chordLearn, "Learn" },
+        { pid::chordSize, "Size" },
+        { pid::chordNote1, "Note 1" },
+        { pid::chordNote2, "Note 2" },
+        { pid::chordNote3, "Note 3" },
+        { pid::chordNote4, "Note 4" },
+        { pid::chordNote5, "Note 5" },
+        { pid::chordNote6, "Note 6" } },
+      Place::next },
+    { "Vintage", { { pid::slop, "Slop" }, { pid::vintageMode, "Vintage" } } },
+    // Row 6
     { "Effects",
       { { pid::distortion, "Distortion" },
         { pid::fxOn, "FX On" },
@@ -167,31 +199,10 @@ inline const std::vector<PanelSection> kPanelSections = {
         { pid::fxBParam2, "B Param 2" },
         { pid::fxBSync, "B Sync" } },
       Place::newRow },
-    { "Vintage", { { pid::slop, "Slop" }, { pid::vintageMode, "Vintage" } } },
-    // Row 6. Unison chord memory (#32): while Learn is on, the plug-in collects
-    // keys; when it is switched off they are stored (applied on the message
-    // thread, see NocturneProcessor::applyCapturedChord). Size and the notes are
-    // the stored chord (MIDI note numbers), saved with the program. The note
-    // knobs' read-outs show note names (C4 = 60) from the parameters' text (#52).
-    { "Chord",
-      { { pid::chordLearn, "Learn" },
-        { pid::chordSize, "Size" },
-        { pid::chordNote1, "Note 1" },
-        { pid::chordNote2, "Note 2" },
-        { pid::chordNote3, "Note 3" },
-        { pid::chordNote4, "Note 4" },
-        { pid::chordNote5, "Note 5" },
-        { pid::chordNote6, "Note 6" } },
-      Place::newRow },
-    // The internal clock (#202 item 2): BPM, the tempo while the host reports
-    // none, and Tap Tempo, which sets it (OM p.39). On the hardware both sit
-    // by the arpeggiator's Value; Row 4 has no room, so they get their own section.
-    { "Clock", { { pid::bpm, "BPM" } }, Place::next, true },
     { "Globals",
       { { pid::pbendRange, "Bend Range" },
         { pid::stereoMono, "Output" },
-        { pid::oscQuality, "Osc Quality" },
-        { pid::arpBeatSync, "Arp Beat Sync" } } },
+        { pid::oscQuality, "Osc Quality" } } },
     { "Master", { { pid::masterVolume, "Volume" } } },
     // Footer strip, under the gold rule, as in the concept (GLIDE, UNISON).
     { "Glide", { { pid::glideOn, "Glide" }, { pid::glideRate, "Rate" }, { pid::glideMode, "Mode" } }, Place::footer },

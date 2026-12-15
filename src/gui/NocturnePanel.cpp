@@ -238,6 +238,31 @@ void NocturnePanel::addTapTempo (Section& section, juce::AudioProcessorValueTree
     section.cells.push_back (std::move (cell));
 }
 
+void NocturnePanel::addStepEditor (Section& section, juce::AudioProcessor& owner)
+{
+    // The plug-in's sequence, playing step and edits (#205); any other
+    // processor (a test's) gets an empty, read-only display.
+    StepEditor::Source source;
+    if (auto* np = dynamic_cast<NocturneProcessor*> (&owner))
+    {
+        source.read = [np] { return np->getSequence(); };
+        source.edit = [np] (const std::function<void (dsp::SeqPattern&)>& change, dsp::SeqLengthRule rule) {
+            return np->editSequence (change, rule);
+        };
+        source.playingStep = [np] { return np->getPlayingStep(); };
+        source.editable = [np] { return np->isSequenceEditable(); };
+    }
+    Cell cell;
+    auto steps = std::make_unique<StepEditor> (std::move (source));
+    steps->setComponentID (stepEditorId);
+    steps->setDescription (section.group->getText() + ": Steps");
+    stepEditor = steps.get();
+    cell.control = std::move (steps);
+    cell.width = metrics::stepEditorCellWidth;
+    section.group->addAndMakeVisible (*cell.control);
+    section.cells.push_back (std::move (cell));
+}
+
 NocturnePanel::NocturnePanel (juce::AudioProcessor& owner,
                                 juce::AudioProcessorValueTreeState& apvts,
                                 const std::vector<PanelSection>& layout,
@@ -272,6 +297,8 @@ NocturnePanel::NocturnePanel (juce::AudioProcessor& owner,
         }
         if (spec.tapTempo)
             addTapTempo (section, apvts);
+        if (spec.stepEditor)
+            addStepEditor (section, owner);
     }
 
     if (showUnlisted)

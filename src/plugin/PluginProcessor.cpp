@@ -429,8 +429,8 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     // notes start and end at their own ticks between the events; events at a
     // sample are applied before a tick at that sample (NOC-SEQ-001).
     // A sequence loaded on the message thread takes over at the block start (NOC-SEQ-002).
-    if (const auto* loaded = seqStore.receive())
-        seq.setPattern (loaded->pattern, sink);
+    // A panel edit made meanwhile is merged into it (#205).
+    seqStore.deliver (seq, sink);
     // The sequencer, then the arpeggiator; while the sequencer plays or
     // records, the arpeggiator acts as off (they exclude each other, OM p.41).
     auto seqSettings = snapshot.seqSettings();
@@ -476,6 +476,8 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     // A sequence changed by recording goes to the message side for saving.
     if (seq.takeRecordedChange())
         seqStore.publish (seq.pattern());
+    // The step the panel shows as playing (#205).
+    playingStep.store (seq.isPlaying() ? seq.currentStep() : -1, std::memory_order_relaxed);
 
     // Distortion on the summed voices, before the effects (NOC-DSP-DIST-001;
     // the order is a hypothesis, U-OUT-3). Amount 0 leaves the buffer untouched.
@@ -642,6 +644,26 @@ dsp::SeqPattern NocturneProcessor::getSequence()
 {
     const std::scoped_lock lock (seqMutex);
     return seqStore.get();
+}
+
+bool NocturneProcessor::isSequenceEditable() const noexcept
+{
+    const auto on = [this] (const char* id) { return apvts.getRawParameterValue (id)->load() > 0.5f; };
+    return ! (on (pid::seqRecord) && ! on (pid::seqOn));
+}
+
+bool NocturneProcessor::editSequence (const std::function<void (dsp::SeqPattern&)>& change, dsp::SeqLengthRule lengthRule)
+{
+    // Checked here, on the parameters: the audio thread may switch step entry
+    // on before it takes the edit. That gap is closed there: an edit that
+    // arrives during step entry restarts the recording on the edited sequence,
+    // as a load does (Sequencer::applyEdit), so both sides stay the same.
+    if (! isSequenceEditable())
+        return false;
+    // The timer reports the change to the host (collectRecordedSequence), so
+    // an edit marks the project as modified exactly as a recording does.
+    const std::scoped_lock lock (seqMutex);
+    return seqStore.edit (change, lengthRule);
 }
 
 void NocturneProcessor::getStateInformation (juce::MemoryBlock& destData)
