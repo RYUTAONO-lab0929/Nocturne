@@ -39,11 +39,9 @@ the host clock; only the effects read its tempo (`fx::Clock`, and of them only t
 of the three sections effect A is held as a tempo-synced digital delay. Each path's blocks at a host
 tempo other than 120 BPM are counted, and each has a floor (arpeggiator 10, sequencer 50, LFO sync with
 a non-zero amount 10, synced delay 15; measured at least 20 / 127 / 35 / 157 since #202, 20 / 107 / 24 / 32
-before). The workload draws parameters over the whole schema, so appending a parameter shifts the
-random stream and every per-seed count. After `arp_beat_sync` (#202, PR #260) the deliveries count is
-near its floor: at least 86 against 80 (112 / 114 / 86 for seeds 11 / 12 / 13; 101 before). The
-floors are unchanged; whether to move them is an owner decision. At block 200 both sides
-are prepared again at a new sample rate and maximum block (48 -> 44.1 kHz, 96 -> 192 kHz, and
+before). The floors were measured with 104 parameters (deliveries at least 86 against 80: 112 / 114 /
+86 for seeds 11 / 12 / 13); since #261 appending a parameter no longer moves them (see "Stream
+domain" below). At block 200 both sides are prepared again at a new sample rate and maximum block (48 -> 44.1 kHz, 96 -> 192 kHz, and
 44.1 -> 176.4 kHz on the mono bus); in blocks 120-199 the sequencer plays a 16-step pattern at
 250 BPM, so the prepare must reset its state on both sides. `Chain::hostValueAfterWrite()` mirrors what the APVTS
 stores for such a write (JUCE's normalise / denormalise round trip, which can move a continuous
@@ -75,6 +73,48 @@ sizes per scene: the prepared maximum, random 1..max, odd sizes (1, 2, 3, 5, 17,
 129, 1001) or random 1-64. The host transport changes tempo (including out-of-range values,
 which the clock clamps), play state and position. Flush-to-zero is on, as
 `juce::ScopedNoDenormals` in `processBlock` (`--no-ftz` turns it off).
+
+### Stream domain (#261)
+
+Until #261 the main random stream drew parameter indices, initial values and parameter CC / NRPN
+rows over the whole schema, so each appended parameter shifted the stream and every per-seed count
+(#260 took the deliveries minimum from 101 to 86 against a floor of 80, and the BPM parameter of
+#202 would have taken seed 12's LFO-sync count to 2 against 10). Now `soak::kStreamParamCount`
+(`tools/stress/SoakRig.h`, 104: the parameter count when the floors were last measured) freezes the
+main stream's domain: it draws only parameters below it, and only `midi::kCcMap` / `kNrpnMap` rows
+whose parameter is below it (`soak::streamDomain`; for those the draw is the same `intIn` as before).
+Parameters appended after it get their initial value, host writes (to both sides, so they are still
+compared bit for bit), parameter CCs / NRPNs (values past the range included) and host writes
+after a delivery (#194) from a separate, independently seeded side stream. In the equivalence test
+an appended parameter's NRPN puts the channel's selection back, as the sequence-data NRPNs do; the
+standalone soak, whose main stream sends all its parameter MIDI on channel 1, sends them on channels
+2-16 (each channel keeps its own selection) and only while its event queue is less than half full.
+Their received values are not counted in `deliveredValues` or pending blocks and take their own
+resync list, so the per-path counts stay as measured: pending blocks, deliveries, delivered values,
+resyncs, arpeggiator / sequencer / LFO sync / synced delay blocks, transport changes, headless blocks
+and sequence-data NRPNs. The sound is a different matter: an appended parameter that is written
+changes the output, so the checks on it can still move when one is appended: audible blocks (at
+least 20) and energy, the sweep's requirement that each variant's output hash differs from its plain
+run, the Clock Value fallbacks (at most 3) and the sweep's per-half audible floors (#264). With no
+parameter appended the side stream writes nothing: on main c3450b4 every per-seed count, the
+energy (to the bit) and the output hash of the three committed sections, of the MIDI Start / Stop
+case (seeds 41-43) and of all 72 sweep runs were identical before and after #261, as were the
+standalone soak's JSON results (seeds 1, 2 and 64, 10 s; timing fields aside), which uses the same
+split. A `static_assert` requires `kParamCount >= kStreamParamCount`.
+
+"Soak main stream does not move when a parameter is appended (#261)" checks the independence:
+Velocity Curve is taken out of the main stream and runs once with no stream writing it (as before an
+append; it must stay at its default) and once written by the side stream (at least 20 host writes,
+10 NRPNs and 5 resyncs per run, checked). Every per-path count must match, the output must differ and
+both runs must stay bit-identical. It also pins `kStreamParamCount` to 104, so once a parameter is appended the constant
+cannot quietly follow `kParamCount`. Applied to `feature/202-bpm-tap-tempo` (adds `bpm` at index
+104) on c3450b4, every count of the committed sections and of the 72 sweep runs equals main's, and
+the per-half audible minima stay 9 / 9; the old stream failed seed 12 (LFO sync 2) and the sweep (a
+first half audible in 0 blocks against 4; 4 Clock Value fallbacks against 3 before #264).
+
+Raising `kStreamParamCount` (or removing a parameter) moves every count: re-measure the floors, which
+is the owner's call. Changing the CC / NRPN rows of existing parameters, or the loop's random
+consumption, moves them too.
 
 ## Checks (all hard)
 
@@ -327,8 +367,9 @@ checked unchanged against main with temporary logging). Numbers below are on mai
   only 1.8x. A floor of 4 still fails a silent half by a wide distance (0 against 4). The whole-run
   fewest is now 79 (seed 20, Clock Value pinned; 71 with no second window) and the quietest energy
   1.64 (seed 11, Clock Value pinned; 0.14). No seed falls back to 16th notes since #260 (seed 10 did
-  before); `clockFallbacks <= 3` remains an upper bound. Re-measure the minima whenever the random
-  stream shifts (for example, a parameter appended to the schema). Local engineering numbers,
+  before); `clockFallbacks <= 3` remains an upper bound. An appended parameter no longer shifts the
+  stream (#261, "Stream domain" above), but it can still move the output: re-measure the audible
+  minima if the output changes. Local engineering numbers,
   Release, not MEASURED data.
 - **Known limit.** Blocks 280-399 are random again, so a mutant that silences only blocks 280 and
   later on both sides fails 3 of the 72 runs.

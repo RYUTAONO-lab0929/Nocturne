@@ -175,6 +175,58 @@ private:
     uint64_t s;
 };
 
+// ---------------------------------------------------------------- stream domain
+/** The parameters the soak's main random streams draw from (#261): the
+    parameter count when the equivalence test's per-path floors were last
+    measured (docs/perf/SOAK.md). Parameters appended after them get their
+    random values, host writes and MIDI from a separate, independently seeded
+    stream, so appending one consumes nothing from the main stream and leaves
+    every per-seed count as it was. Raising this moves every count: the floors
+    must then be re-measured, which is the owner's call. */
+inline constexpr std::size_t kStreamParamCount = 104;
+static_assert (state::kParamCount >= kStreamParamCount,
+               "a parameter was removed: the soak streams change, re-measure the floors (#261)");
+
+/** Indices a random stream picks from, in order. */
+template <std::size_t N>
+struct IndexSet
+{
+    std::array<std::uint16_t, N> items {};
+    int size = 0;
+
+    bool empty() const noexcept { return size == 0; }
+    /** One of them, drawn from r (one intIn over 0..size-1). Not when empty. */
+    std::size_t draw (Rng& r) const noexcept { return items[(std::size_t) r.intIn (0, size - 1)]; }
+};
+
+/** The parameters, parameter CC rows (midi::kCcMap) and NRPN rows (kNrpnMap)
+    of one stream: those whose parameter index `in` accepts, in schema / map
+    order. For every parameter this is 0..N-1 throughout, so a draw is the same
+    intIn over the whole schema or map as before #261. */
+struct StreamDomain
+{
+    IndexSet<state::kParamCount> params;
+    IndexSet<std::size (midi::kCcMap)> cc;
+    IndexSet<std::size (midi::kNrpnMap)> nrpn;
+};
+
+template <typename In>
+StreamDomain streamDomain (In in) noexcept
+{
+    StreamDomain s;
+    for (std::size_t i = 0; i < state::kParamCount; ++i)
+        if (in (i))
+            s.params.items[(std::size_t) s.params.size++] = (std::uint16_t) i;
+    auto rows = [&] (const auto& map, auto& set) {
+        for (std::size_t r = 0; r < std::size (map); ++r)
+            if (in ((std::size_t) midi::paramIndex (map[r].paramId)))
+                set.items[(std::size_t) set.size++] = (std::uint16_t) r;
+    };
+    rows (midi::kCcMap, s.cc);
+    rows (midi::kNrpnMap, s.nrpn);
+    return s;
+}
+
 // ---------------------------------------------------------------- chain
 struct Event
 {
@@ -315,6 +367,8 @@ public:
     }
 
     float liveValue (std::size_t i) const noexcept { return live.value (i); }
+    /** True while a received value of parameter i waits for deliverMidi(). */
+    bool pending (std::size_t i) const noexcept { return mailbox.isPending (i); }
 
     /** NocturneProcessor::setSequence: handed to the audio path at the next block start. */
     void loadSequence (const dsp::SeqPattern& p) noexcept { seqStore.set (p); }
@@ -667,7 +721,7 @@ struct Summary
 class Soak : private StageTap
 {
 public:
-    explicit Soak (const Options& o) : opt (o), rng (o.seed) {}
+    explicit Soak (const Options& o) : opt (o), rng (o.seed), sideRng (o.seed ^ 0x261a99e4d3ull) {}
 
     Summary run()
     {
@@ -919,12 +973,12 @@ private:
         const double u = rng.uniform();
         if (u < 0.4)
         {
-            const auto& m = midi::kCcMap[(size_t) rng.intIn (0, (int) std::size (midi::kCcMap) - 1)];
+            const auto& m = midi::kCcMap[mainDomain.cc.draw (rng)];
             cc (m.cc, rng.intIn (0, 127));
         }
         else if (u < 0.8)
         {
-            const auto& m = midi::kNrpnMap[(size_t) rng.intIn (0, (int) std::size (midi::kNrpnMap) - 1)];
+            const auto& m = midi::kNrpnMap[mainDomain.nrpn.draw (rng)];
             const int max = (int) state::kParams[(size_t) midi::paramIndex (m.paramId)].max;
             const int v = rng.chance (0.1) ? rng.intIn (0, 16383) : rng.intIn (0, max);
             cc (99, m.number >> 7);
@@ -936,6 +990,31 @@ private:
             cc (rng.chance (0.5) ? 96 : 97, 0);
         else
             cc (38, rng.intIn (0, 127)); // data entry on whatever is (or is not) selected
+        // Appended parameters' CCs and NRPNs (#261), from the side stream, on
+        // channels 2-16: the main stream's messages are all on channel 1, and
+        // each channel keeps its own NRPN selection, so its data steps and
+        // stray data bytes act as before. Only while the queue has room to
+        // spare, so no main-stream event is dropped for them.
+        if ((! sideDomain.cc.empty() || ! sideDomain.nrpn.empty()) && sideRng.chance (0.2)
+            && numQueued + 4 <= (int) queue.size() / 2)
+        {
+            const int ch = sideRng.intIn (2, 16);
+            auto sideCc = [&] (int number, int v) {
+                queue[(size_t) numQueued++] = Event { pos, Event::controller, number, (float) std::clamp (v, 0, 127), ch };
+            };
+            if (sideDomain.nrpn.empty() || (! sideDomain.cc.empty() && sideRng.chance (0.4)))
+                sideCc (midi::kCcMap[sideDomain.cc.draw (sideRng)].cc, sideRng.intIn (0, 127));
+            else
+            {
+                const auto& m = midi::kNrpnMap[sideDomain.nrpn.draw (sideRng)];
+                const int max = (int) state::kParams[(size_t) midi::paramIndex (m.paramId)].max;
+                const int v = sideRng.chance (0.2) ? sideRng.intIn (0, 16383) : sideRng.intIn (0, max); // past the range: the clamp
+                sideCc (99, m.number >> 7);
+                sideCc (98, m.number & 127);
+                sideCc (6, v >> 7);
+                sideCc (38, v & 127);
+            }
+        }
     }
 
     void queueEvent (Event::Kind kind, int pos, int note = 0, float value = 0.0f) noexcept
@@ -963,19 +1042,19 @@ private:
     }
 
     // ------------------------------------------------------------ parameters
-    float randomValue (std::size_t i) noexcept
+    float randomValue (std::size_t i, Rng& r) noexcept
     {
         const auto& p = state::kParams[i];
         if (p.kind == state::Kind::toggle)
-            return rng.chance (0.5) ? 1.0f : 0.0f;
+            return r.chance (0.5) ? 1.0f : 0.0f;
         if (p.kind != state::Kind::continuous)
-            return (float) rng.intIn ((int) p.min, (int) p.max);
-        const double u = rng.uniform();
+            return (float) r.intIn ((int) p.min, (int) p.max);
+        const double u = r.uniform();
         if (u < 0.15)
             return p.min;
         if (u < 0.30)
             return p.max;
-        return (float) rng.range (p.min, p.max);
+        return (float) r.range (p.min, p.max);
     }
 
     void setParam (std::size_t i, float v) noexcept
@@ -986,8 +1065,8 @@ private:
 
     void randomizeAll() noexcept
     {
-        for (std::size_t i = 0; i < state::kParamCount; ++i)
-            setParam (i, randomValue (i));
+        for (std::size_t i = 0; i < state::kParamCount; ++i) // appended ones from the side stream (#261)
+            setParam (i, randomValue (i, i < kStreamParamCount ? rng : sideRng));
         // Keep some patches loud enough to matter: often switch an oscillator up.
         if (rng.chance (0.7))
             setParam (*state::indexOf (pid::osc1Level), (float) rng.range (60, 127));
@@ -1018,9 +1097,16 @@ private:
     {
         for (int k = 0; k < count; ++k)
         {
-            const auto i = (std::size_t) rng.intIn (0, (int) state::kParamCount - 1);
+            const auto i = mainDomain.params.draw (rng);
             if (state::kParams[i].automatable) // hosts cannot automate the others; presets still set them
-                setParam (i, randomValue (i));
+                setParam (i, randomValue (i, rng));
+        }
+        // Appended parameters (#261) from the side stream, so the draws above stay as measured.
+        if (! sideDomain.params.empty() && sideRng.chance (0.25))
+        {
+            const auto i = sideDomain.params.draw (sideRng);
+            if (state::kParams[i].automatable)
+                setParam (i, randomValue (i, sideRng));
         }
     }
 
@@ -1428,6 +1514,9 @@ private:
 
     Options opt;
     Rng rng;
+    Rng sideRng; // appended parameters only (#261): kStreamParamCount and later
+    const StreamDomain mainDomain = streamDomain ([] (std::size_t i) { return i < kStreamParamCount; });
+    const StreamDomain sideDomain = streamDomain ([] (std::size_t i) { return i >= kStreamParamCount; });
     Summary res;
     Chain chain;
     double t = 0, nextProbe = 0, nextReport = 60.0, sceneEnd = 0, nextChord = 0, nextDelivery = 0;
