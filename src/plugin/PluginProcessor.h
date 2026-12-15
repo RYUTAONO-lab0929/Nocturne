@@ -83,8 +83,11 @@ public:
         A change marks the project as modified through the message timer, as
         a recording does. Refused (false) while Record is on and Play off:
         step entry owns the sequence then, as for the sequence NRPNs. True
-        when the sequence changed. */
-    bool editSequence (const std::function<void (dsp::SeqPattern&)>& change);
+        when the sequence changed. `lengthRule`: whether a longer length was
+        set (exact, End Sequence Here) or only needed to reach the edited
+        step (at least; dsp::SeqLengthEdit). */
+    bool editSequence (const std::function<void (dsp::SeqPattern&)>& change,
+                       dsp::SeqLengthRule lengthRule = dsp::SeqLengthRule::atLeast);
     /** False while step entry (Record on, Play off) owns the sequence. */
     bool isSequenceEditable() const noexcept;
     /** The sequence step playing now (0-based), or -1 while the sequencer is

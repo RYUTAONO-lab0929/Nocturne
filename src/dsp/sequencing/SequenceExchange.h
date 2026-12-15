@@ -86,7 +86,7 @@ struct SeqEditSlot
 {
     SeqPattern pattern;
     std::array<std::uint32_t, kSeqMaxSteps> stepEdit {};
-    std::uint32_t lengthEdit = 0;
+    SeqLengthEdit lengthEdit;
     std::uint32_t epoch = 0;
     std::uint32_t seq = 0; // this edit's number
 };
@@ -111,7 +111,9 @@ public:
     /** Newest loaded sequence, if any since the last call. */
     const SeqSlot* receive() noexcept { return toAudio.acquire() ? &toAudio.readSlot() : nullptr; }
     /** Newest edit, if any since the last call. Read it before receive(): an
-        edit published after a load is then always seen with that load. */
+        edit published after a load is then always seen with that load (read
+        after it, a load and its edit posted between the two reads would show
+        the edit without its load, and the edit would be dropped for good). */
     const SeqEditSlot* receiveEdit() noexcept { return edits.acquire() ? &edits.readSlot() : nullptr; }
     void publish (const SeqPattern& p, std::uint32_t epoch, std::uint32_t editAck = 0) noexcept
     {
@@ -129,7 +131,7 @@ private:
 
 /** The sequence as saved, with its hand-over (NocturneProcessor and the soak
     rig both use it). Message-side calls (set, get, collect, edit) must be
-    serialised by the caller; the audio thread uses receive(), deliver() and
+    serialised by the caller; the audio thread uses deliver() and
     publish() only. */
 class SequenceStore
 {
@@ -144,7 +146,7 @@ public:
         exchange.post (saved, ++epoch);
         unreported = false; // a recording taken before the load is gone with it
         stepEdit.fill (0);  // the edits before the load are gone too
-        lengthEdit = 0;
+        lengthEdit = {};
     }
     /** The saved sequence, after taking any recording on the current epoch. */
     const SeqPattern& get() noexcept
@@ -167,8 +169,7 @@ public:
         for (int i = 0; i < kSeqMaxSteps; ++i)
             if (stepEdit[(size_t) i] > rec->editAck)
                 merged.steps[(size_t) i] = saved.steps[(size_t) i];
-        if (lengthEdit > rec->editAck)
-            merged.length = saved.length;
+        merged.length = lengthEdit.apply (rec->pattern.length, rec->editAck);
         merged.sanitize();
         if (merged == saved)
             return false;
@@ -181,10 +182,13 @@ public:
         or NRPN change), and the steps and length it changed are handed to the
         audio thread to be merged into the sequence it plays (no load: the
         notes sounding, the step position and the transposition go on). A
-        change counts as one to report (takeUnreportedChange), as a recording
-        does. True when the saved sequence changed. */
+        longer length counts as "at least" unless `rule` is exact (an
+        explicit length, End Sequence Here); a shorter one is always exact
+        (SeqLengthEdit). A change counts as one to report
+        (takeUnreportedChange), as a recording does. True when the saved
+        sequence changed. */
     template <typename Change>
-    bool edit (Change&& change)
+    bool edit (Change&& change, SeqLengthRule rule = SeqLengthRule::atLeast)
     {
         collect();
         SeqPattern next = saved;
@@ -196,8 +200,17 @@ public:
         for (int i = 0; i < kSeqMaxSteps; ++i)
             if (! (next.steps[(size_t) i] == saved.steps[(size_t) i]))
                 stepEdit[(size_t) i] = editSeq;
-        if (next.length != saved.length)
-            lengthEdit = editSeq;
+        if (next.length > saved.length && rule == SeqLengthRule::atLeast)
+        {
+            lengthEdit.minEdit = editSeq;
+            lengthEdit.atLeast = next.length;
+        }
+        else if (next.length != saved.length)
+        {
+            lengthEdit.setEdit = editSeq;
+            lengthEdit.setTo = next.length;
+            lengthEdit.atLeast = 0; // a minimum asked before is replaced
+        }
         saved = next;
         auto& slot = exchange.editSlot();
         slot.pattern = saved;
@@ -220,36 +233,32 @@ public:
     }
 
     // Audio thread.
-    /** A newer load, if any: play it from now on (its epoch tags recordings).
-        Also takes the newest edit, which deliver() or takeEdit() applies. */
-    const SeqSlot* receive() noexcept
+    /** The start of an audio block: a newer load replaces the sequence (its
+        epoch tags what is published from now on), then a newer edit made on
+        that load is merged into it (an edit made before a newer load is
+        dropped). The edit slot is read first (see
+        SequenceExchange::receiveEdit). `between` runs between the two reads:
+        a test seam, so a test can post from the message side there. */
+    template <typename Sink, typename Between>
+    void deliver (Sequencer& seq, Sink& sink, Between&& between) noexcept
     {
-        pendingEdit = exchange.receiveEdit(); // first: see SequenceExchange::receiveEdit
-        const auto* s = exchange.receive();
-        if (s != nullptr)
-            audioEpoch = s->epoch;
-        return s;
-    }
-    /** After receive(): the edit taken there, if it was made on the sequence
-        now played (an edit made before a newer load is dropped). */
-    const SeqEditSlot* takeEdit() noexcept
-    {
-        const auto* e = pendingEdit;
-        pendingEdit = nullptr;
-        return e != nullptr && e->epoch == audioEpoch ? e : nullptr;
-    }
-    /** The start of an audio block: a newer load replaces the sequence, then
-        a newer edit is merged into it. */
-    template <typename Sink>
-    void deliver (Sequencer& seq, Sink& sink) noexcept
-    {
-        if (const auto* loaded = receive())
+        const auto* e = exchange.receiveEdit();
+        between();
+        if (const auto* loaded = exchange.receive())
+        {
+            audioEpoch = loaded->epoch;
             seq.setPattern (loaded->pattern, sink);
-        if (const auto* e = takeEdit())
+        }
+        if (e != nullptr && e->epoch == audioEpoch)
         {
             seq.applyEdit (e->pattern, e->stepEdit, e->lengthEdit, audioAck);
             audioAck = e->seq;
         }
+    }
+    template <typename Sink>
+    void deliver (Sequencer& seq, Sink& sink) noexcept
+    {
+        deliver (seq, sink, [] {});
     }
     /** A sequence changed by recording or NRPN, tagged with the epoch it was
         made on and the last edit applied to it. */
@@ -262,9 +271,8 @@ private:
     bool unreported = false;     // message side: changed, not yet reported
     std::uint32_t editSeq = 0;   // message side: the newest edit's number
     std::array<std::uint32_t, kSeqMaxSteps> stepEdit {}; // message side: last edit per step
-    std::uint32_t lengthEdit = 0;                       // message side: last edit of the length
+    SeqLengthEdit lengthEdit;                           // message side: the length edits
     std::uint32_t audioEpoch = 0; // audio thread: the load it plays
     std::uint32_t audioAck = 0;   // audio thread: the last edit applied
-    const SeqEditSlot* pendingEdit = nullptr; // audio thread: taken by receive()
 };
 } // namespace nocturne::dsp

@@ -652,7 +652,7 @@ bool NocturneProcessor::isSequenceEditable() const noexcept
     return ! (on (pid::seqRecord) && ! on (pid::seqOn));
 }
 
-bool NocturneProcessor::editSequence (const std::function<void (dsp::SeqPattern&)>& change)
+bool NocturneProcessor::editSequence (const std::function<void (dsp::SeqPattern&)>& change, dsp::SeqLengthRule lengthRule)
 {
     // Checked here, on the parameters: the audio thread may switch step entry
     // on before it takes the edit. That gap is closed there: an edit that
@@ -663,7 +663,7 @@ bool NocturneProcessor::editSequence (const std::function<void (dsp::SeqPattern&
     // The timer reports the change to the host (collectRecordedSequence), so
     // an edit marks the project as modified exactly as a recording does.
     const std::scoped_lock lock (seqMutex);
-    return seqStore.edit (change);
+    return seqStore.edit (change, lengthRule);
 }
 
 void NocturneProcessor::getStateInformation (juce::MemoryBlock& destData)

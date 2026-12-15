@@ -246,7 +246,9 @@ void NocturnePanel::addStepEditor (Section& section, juce::AudioProcessor& owner
     if (auto* np = dynamic_cast<NocturneProcessor*> (&owner))
     {
         source.read = [np] { return np->getSequence(); };
-        source.edit = [np] (const std::function<void (dsp::SeqPattern&)>& change) { return np->editSequence (change); };
+        source.edit = [np] (const std::function<void (dsp::SeqPattern&)>& change, dsp::SeqLengthRule rule) {
+            return np->editSequence (change, rule);
+        };
         source.playingStep = [np] { return np->getPlayingStep(); };
         source.editable = [np] { return np->isSequenceEditable(); };
     }

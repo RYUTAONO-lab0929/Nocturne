@@ -1,5 +1,7 @@
 #include "StepEditor.h"
 
+#include <algorithm>
+
 #include "AccessibilityEvents.h"
 #include "DesignSystem.h"
 #include "NocturneLookAndFeel.h"
@@ -168,11 +170,11 @@ void StepEditor::selectStep (int step)
     announce();
 }
 
-bool StepEditor::edit (const std::function<void (dsp::SeqPattern&)>& change)
+bool StepEditor::edit (const std::function<void (dsp::SeqPattern&)>& change, dsp::SeqLengthRule lengthRule)
 {
     if (! isEditable())
         return false;
-    const bool changed = source.edit (change);
+    const bool changed = source.edit (change, lengthRule);
     refresh();
     return changed;
 }
@@ -219,7 +221,7 @@ bool StepEditor::transpose (int semitones)
 bool StepEditor::endHere()
 {
     const int i = selected;
-    return edit ([i] (dsp::SeqPattern& p) { dsp::seqedit::setLength (p, i + 1); });
+    return edit ([i] (dsp::SeqPattern& p) { dsp::seqedit::setLength (p, i + 1); }, dsp::SeqLengthRule::exact);
 }
 
 juce::PopupMenu StepEditor::createStepMenu() const
@@ -472,6 +474,19 @@ void StepEditor::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWhe
         wheelTravel += delta;
         semitones = (int) (wheelTravel / kWheelStep);
         wheelTravel -= (float) semitones * kWheelStep;
+    }
+    // Near the ends of 0-127 a swipe worth several semitones moves as far as
+    // there is room (a transposition past the range would move nothing).
+    const auto& st = shown.steps[(size_t) step];
+    if (semitones != 0 && inSequence (shown, step) && st.kind == dsp::SeqStepKind::note && st.count > 0)
+    {
+        int lo = 127, hi = 0;
+        for (int k = 0; k < st.count; ++k)
+        {
+            lo = std::min (lo, (int) st.notes[(size_t) k]);
+            hi = std::max (hi, (int) st.notes[(size_t) k]);
+        }
+        semitones = juce::jlimit (-lo, 127 - hi, semitones);
     }
     if (semitones != 0)
         transpose (semitones);

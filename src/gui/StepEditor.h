@@ -55,7 +55,7 @@ public:
     struct Source
     {
         std::function<dsp::SeqPattern()> read;                                       // the saved sequence
-        std::function<bool (const std::function<void (dsp::SeqPattern&)>&)> edit; // true when it changed
+        std::function<bool (const std::function<void (dsp::SeqPattern&)>&, dsp::SeqLengthRule)> edit; // true when it changed
         std::function<int()> playingStep;                                            // -1: not playing
         std::function<bool()> editable;                                              // false: edits are refused
     };
@@ -76,7 +76,7 @@ public:
     bool isEditable() const;
 
     /** Applies an edit to the sequence through the source; true when it changed. */
-    bool edit (const std::function<void (dsp::SeqPattern&)>&);
+    bool edit (const std::function<void (dsp::SeqPattern&)>&, dsp::SeqLengthRule = dsp::SeqLengthRule::atLeast);
 
     // The edits of the selected step (what the keys and the menu do).
     bool makeRest();

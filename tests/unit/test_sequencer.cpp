@@ -159,7 +159,10 @@ struct Rig
                 {
                     std::array<std::uint32_t, kSeqMaxSteps> all {};
                     all.fill (1);
-                    seq.applyEdit (inputs[next].p, all, 1, 0);
+                    SeqLengthEdit len;
+                    len.setEdit = 1;
+                    len.setTo = inputs[next].p.length;
+                    seq.applyEdit (inputs[next].p, all, len, 0);
                 }
             }
             seq.beginBlock (clock, settings, rec);
@@ -1309,15 +1312,21 @@ TEST_CASE ("Seq store: a recording made before the newest load is dropped, one m
 {
     const auto loadedA = pattern ({ note (40) }), loadedB = pattern ({ note (90, 9) });
     SequenceStore st;
+    Sequencer seq;
+    struct
+    {
+        void noteOn (int, float) noexcept {}
+        void noteOff (int) noexcept {}
+    } sink;
     st.set (loadedA);                         // message: load, epoch 1
-    REQUIRE (st.receive() != nullptr);        // audio: plays A
+    st.deliver (seq, sink);                   // audio: plays A
+    REQUIRE (seq.pattern() == loadedA);
     st.set (loadedB);                         // message: load B, epoch 2 (not yet taken by the audio thread)
     st.publish (pattern ({ note (50) }));     // audio: a recording made on A (epoch 1)
     CHECK_FALSE (st.collect());               // message: dropped
     CHECK (st.get() == loadedB);
-    const auto* got = st.receive();           // audio: takes B
-    REQUIRE (got != nullptr);
-    CHECK (got->pattern == loadedB);
+    st.deliver (seq, sink);                   // audio: takes B
+    CHECK (seq.pattern() == loadedB);
     st.publish (pattern ({ note (51) }));     // a recording made on B (epoch 2)
     CHECK (st.collect());
     CHECK (st.get() == pattern ({ note (51) }));
@@ -1503,8 +1512,15 @@ TEST_CASE ("Seq NRPN: ignored while recording; slots follow what recording enter
 TEST_CASE ("Seq store: a change taken by a save stays to be reported, once; a load drops it (#205)", "[seq][exchange][dirty]")
 {
     SequenceStore st;
+    Sequencer seq;
+    struct
+    {
+        void noteOn (int, float) noexcept {}
+        void noteOff (int) noexcept {}
+    } sink;
     st.set (pattern ({ note (40) }));
-    REQUIRE (st.receive() != nullptr);
+    st.deliver (seq, sink);
+    REQUIRE (seq.pattern() == pattern ({ note (40) }));
     CHECK_FALSE (st.takeUnreportedChange()); // a load is not a change to report
     st.publish (pattern ({ note (40) }));    // recorded the same sequence again
     CHECK (st.get() == pattern ({ note (40) }));
@@ -1713,8 +1729,8 @@ TEST_CASE ("Seq store: an edit is merged, handed over once and reported once (#2
 
     // An edit that changes nothing: nothing handed over, nothing to report.
     CHECK_FALSE (st.edit ([] (SeqPattern& p) { seqedit::setNote (p, 0, 40); }));
-    CHECK (st.receive() == nullptr);
-    CHECK (st.takeEdit() == nullptr);
+    audio.blockStart();
+    CHECK (audio.seq.pattern() == pattern ({ note (40) }));
     CHECK_FALSE (st.takeUnreportedChange());
 
     // A change: saved, merged into what plays, reported once.
@@ -1875,6 +1891,104 @@ TEST_CASE ("Seq store: the NRPN slots of an edited step start again from it (#20
     // A velocity for step 1's slot 2 adds its note (middle C, the empty slot's) to the edited note.
     audio.seq.receiveStepData (0, 1, true, 90);
     CHECK (audio.seq.pattern().steps[0] == notes ({ { 63, 100 }, { 60, 90 } }));
+}
+
+TEST_CASE ("Seq store: an edit past the old end never shortens a length an NRPN just raised (#205 review SF-A)", "[seq][exchange][edit][nrpn]")
+{
+    // The reviewer's len.cpp: in one audio block NRPN data fills steps 9-16
+    // and 169 raises the length from 8 to 16; before the block's publish the
+    // panel sets step 11, which on the message side (still 8 long) lengthens
+    // the sequence to 11. That edit only needs the sequence to reach step 11.
+    SequenceStore st;
+    AudioSide audio { st };
+    SeqPattern p;
+    p.length = 8;
+    for (int i = 0; i < 8; ++i)
+        p.steps[(size_t) i] = note (60);
+    st.set (p);
+    audio.blockStart();
+    for (int i = 8; i < 16; ++i)
+    {
+        audio.seq.receiveStepData (i, 0, false, 70);
+        audio.seq.receiveStepData (i, 0, true, 90);
+    }
+    audio.seq.receiveLength (15);                                           // length 16
+    CHECK (st.edit ([] (SeqPattern& q) { seqedit::setNote (q, 10, 50); })); // message: length 11
+    audio.blockEnd();
+    audio.blockStart();
+    SeqPattern want = p;
+    want.length = 16;
+    for (int i = 8; i < 16; ++i)
+        want.steps[(size_t) i] = note (70, 90);
+    want.steps[10] = note (50);
+    CHECK (audio.seq.pattern() == want);
+    CHECK (st.get() == want);
+}
+
+TEST_CASE ("Seq store: an explicit length (End Sequence Here) is set, also over an NRPN raise (#205 review SF-A)", "[seq][exchange][edit][nrpn]")
+{
+    SequenceStore st;
+    AudioSide audio { st };
+    st.set (twoSteps());
+    audio.blockStart();
+    audio.seq.receiveLength (5); // NRPN: length 6
+    CHECK (st.edit ([] (SeqPattern& q) { seqedit::setLength (q, 4); }, SeqLengthRule::exact));
+    audio.blockEnd();
+    audio.blockStart();
+    const auto want = pattern ({ note (60), note (40), kRest, kRest });
+    CHECK (audio.seq.pattern() == want);
+    CHECK (st.get() == want);
+    // The same edit as "at least" leaves the longer length.
+    audio.seq.receiveLength (5);
+    CHECK (st.edit ([] (SeqPattern& q) { seqedit::setNote (q, 2, 55); })); // within the length: no length edit
+    audio.blockEnd();
+    audio.blockStart();
+    CHECK (audio.seq.pattern() == st.get());
+    CHECK (st.get().length == 6);
+    // An explicit length after a minimum not yet applied replaces it.
+    CHECK (st.edit ([] (SeqPattern& q) { seqedit::setNote (q, 9, 57); }));                       // at least 10
+    CHECK (st.edit ([] (SeqPattern& q) { seqedit::setLength (q, 3); }, SeqLengthRule::exact)); // then 3
+    audio.blockStart();
+    CHECK (audio.seq.pattern().length == 3);
+    CHECK (audio.seq.pattern() == st.get());
+}
+
+TEST_CASE ("Seq store: a load and an edit posted between the audio thread's two reads are both taken (#205 review SF-B)", "[seq][exchange][edit]")
+{
+    // The audio thread reads the edit slot, then the load slot. A load and an
+    // edit made on it, posted between those reads, are taken over two blocks:
+    // the load now, the edit (seen with its load) at the next block. Read the
+    // other way round, the edit would be seen without its load and dropped.
+    SequenceStore st;
+    Sequencer seq;
+    NullSink sink;
+    st.set (twoSteps());
+    st.deliver (seq, sink);
+    const auto loaded = pattern ({ note (30), note (31) });
+    st.deliver (seq, sink, [&] {
+        st.set (loaded);
+        CHECK (st.edit ([] (SeqPattern& q) { seqedit::setNote (q, 1, 35); }));
+    });
+    st.deliver (seq, sink);
+    const auto want = pattern ({ note (30), note (35) });
+    CHECK (st.get() == want);
+    CHECK (seq.pattern() == want);
+}
+
+TEST_CASE ("Seq store: steps an edit brings within the length drop the NRPN slots received for them (#205 review nit 4)", "[seq][exchange][edit][nrpn]")
+{
+    SequenceStore st;
+    AudioSide audio { st };
+    st.set (twoSteps());
+    audio.blockStart();
+    audio.seq.receiveStepData (2, 0, false, 66); // step 3, past the length: kept in its slot
+    audio.seq.receiveStepData (2, 0, true, 90);
+    CHECK (st.edit ([] (SeqPattern& q) { seqedit::setNote (q, 3, 50); })); // step 4: length 4, step 3 a rest
+    audio.blockStart();
+    CHECK (audio.seq.pattern() == pattern ({ note (60), note (40), kRest, note (50) }));
+    // A velocity for step 3's slot 2: the old slot 1 (66) does not come back.
+    audio.seq.receiveStepData (2, 1, true, 80);
+    CHECK (audio.seq.pattern().steps[2] == note (60, 80));
 }
 
 TEST_CASE ("Seq store: an edit keeps the NRPN slots of the other steps (#205 review S1)", "[seq][exchange][edit][nrpn]")

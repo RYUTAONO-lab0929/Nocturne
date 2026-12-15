@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <set>
+#include <vector>
 
 #include "LiveAccessibility.h"
 #include "gui/AccessibilityEvents.h"
@@ -477,6 +478,30 @@ TEST_CASE ("Step editor: the wheel moves the hovered step a semitone per notch; 
     steps.mouseWheelMove (mouseAt (steps, { 0, steps.getHeight() - 1 }), juce::MouseWheelDetails { 0.0f, 1.0f, false, false, false });
     wheel (4, 0.0f);
     CHECK (r.p.getSequence() == before);
+
+    // Carry-over (review nit 1): 0.2, 0.2, 0.1 on a fresh step is two semitones
+    // (0.4: one, 0.15 kept; 0.25: another); without the carry it would be one.
+    wheel (0, 0.2f, false, true);
+    wheel (0, 0.2f, false, true);
+    wheel (0, 0.1f, false, true);
+    CHECK (r.p.getSequence().steps[0] == chord ({ 62, 66, 69 }));
+
+    // At the range edge (review nit 3) a swipe worth two semitones moves as far as there is room.
+    steps.selectStep (4);
+    REQUIRE (steps.setNote (126));
+    wheel (4, 0.6f, false, true);
+    CHECK (noteAt (4) == 127);
+    wheel (4, 0.3f, false, true);
+    CHECK (noteAt (4) == 127);
+    REQUIRE (steps.setNote (1));
+    wheel (4, -0.6f, false, true);
+    CHECK (noteAt (4) == 0);
+    // A chord is limited by its highest note.
+    steps.selectStep (0);
+    REQUIRE (steps.transpose (125 - 69));
+    CHECK (r.p.getSequence().steps[0] == chord ({ 62 + 56, 66 + 56, 125 }));
+    wheel (0, 0.6f, false, true);
+    CHECK (r.p.getSequence().steps[0] == chord ({ 62 + 58, 66 + 58, 127 }));
 }
 
 TEST_CASE ("Step editor: every menu item does what it says, and is enabled only where it can (#205 review N1)", "[gui][steps][edit][menu]")
@@ -632,4 +657,30 @@ TEST_CASE ("Step editor: an edit while playing keeps the step playing; cutting t
     r.block (6000);
     CHECK (r.p.getPlayingStep() >= 0);
     CHECK (r.p.getPlayingStep() < 2);
+}
+
+TEST_CASE ("Step editor: End Sequence Here sets the length; other edits only need it to reach the step (#205 review SF-A)", "[gui][steps][edit]")
+{
+    JuceSession s;
+    dsp::SeqPattern p = demo();
+    std::vector<dsp::SeqLengthRule> rules;
+    gui::StepEditor::Source src;
+    src.read = [&p] { return p; };
+    src.edit = [&] (const std::function<void (dsp::SeqPattern&)>& change, dsp::SeqLengthRule rule) {
+        change (p);
+        rules.push_back (rule);
+        return true;
+    };
+    src.playingStep = [] { return -1; };
+    src.editable = [] { return true; };
+    gui::StepEditor steps (src);
+    steps.refresh();
+    steps.selectStep (9);
+    CHECK (steps.makeNoteStep());
+    CHECK (steps.endHere());
+    steps.selectStep (2);
+    CHECK (steps.endHere());
+    CHECK (steps.setNote (70));
+    CHECK (rules == std::vector<dsp::SeqLengthRule> { dsp::SeqLengthRule::atLeast, dsp::SeqLengthRule::exact,
+                                                      dsp::SeqLengthRule::exact, dsp::SeqLengthRule::atLeast });
 }

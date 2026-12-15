@@ -142,6 +142,38 @@ inline ArpSettings arpWithSequencer (ArpSettings a, const SeqSettings& s) noexce
     return a;
 }
 
+/** How an edit that lengthens the sequence counts (SequenceStore::edit). */
+enum class SeqLengthRule
+{
+    atLeast, // the sequence must reach the edited step (an edit past the end)
+    exact    // the length was set (End Sequence Here)
+};
+
+/** How panel edits changed the sequence length (#205 review SF-A), as both
+    sides of SequenceStore apply it: an explicit length (End Sequence Here)
+    sets it; an edit past the end only needs the sequence to reach that step,
+    so it asks for a length of at least n and never shortens a length an NRPN
+    raised meanwhile. Each rule counts from the number of the edit that last
+    used it; an explicit length drops the minimum asked before it. */
+struct SeqLengthEdit
+{
+    std::uint32_t setEdit = 0; // the last edit that set the length
+    int setTo = 0;
+    std::uint32_t minEdit = 0; // the last edit that needed a longer sequence
+    int atLeast = 0;
+
+    /** `len` after the length edits newer than `applied` (the last edit already applied). */
+    int apply (int len, std::uint32_t applied) const noexcept
+    {
+        if (setEdit > applied)
+            len = setTo;
+        if (minEdit > applied && len < atLeast)
+            len = atLeast;
+        return len;
+    }
+};
+
+
 class Sequencer
 {
 public:
@@ -205,33 +237,34 @@ public:
 
     /** Merges a panel edit (#205, handed over by SequenceStore::deliver): the
         steps whose last edit is newer than `applied` (the last edit already
-        merged) take the edit's value, and so does the length when it was
-        edited since; the other steps keep what the sequence holds (an NRPN
+        merged) take the edit's value, and the length follows the length edits
+        made since (SeqLengthEdit: set, or at least); the other steps keep what the sequence holds (an NRPN
         change made meanwhile survives). Unlike a load, nothing else changes:
         the notes sounding go on to their gate end, the step position and the
         transposition stay (the position shows none until the next step when
         the sequence was cut short before it), and an edited step plays from
         its next turn. The
-        NRPN slots of the edited steps start again from them. A recording in
+        NRPN slots of the edited steps, and of the steps the edit brought
+        within the length, start again from them. A recording in
         progress starts over on the edited sequence, as on a load (the panel
         refuses edits during step entry; this closes the gap of an edit made
         just before Record went on). INFERRED (U-SEQ-7). */
     void applyEdit (const SeqPattern& edited,
                     const std::array<std::uint32_t, kSeqMaxSteps>& stepEdit,
-                    std::uint32_t lengthEdit,
+                    const SeqLengthEdit& lengthEdit,
                     std::uint32_t applied) noexcept
     {
+        const int lengthBefore = seq.length;
         for (int i = 0; i < kSeqMaxSteps; ++i)
             if (stepEdit[(size_t) i] > applied)
                 seq.steps[(size_t) i] = edited.steps[(size_t) i];
-        if (lengthEdit > applied)
-            seq.length = edited.length;
+        seq.length = lengthEdit.apply (seq.length, applied);
         seq.sanitize();
         if (currentPos >= seq.length)
             currentPos = -1; // cut short: no step is playing until the next one
         if (! stagingStale)
             for (int i = 0; i < kSeqMaxSteps; ++i)
-                if (stepEdit[(size_t) i] > applied)
+                if (stepEdit[(size_t) i] > applied || (i >= lengthBefore && i < seq.length))
                     syncStagedStep (i);
         if (recordingActive)
             beginRecordingState();

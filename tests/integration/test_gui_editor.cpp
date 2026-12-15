@@ -635,7 +635,7 @@ TEST_CASE ("Step editor specimen renders like the stored reference image (#205)"
     {
         gui::StepEditor::Source src;
         src.read = [&p] { return p; };
-        src.edit = [] (const std::function<void (dsp::SeqPattern&)>&) { return false; };
+        src.edit = [] (const std::function<void (dsp::SeqPattern&)>&, dsp::SeqLengthRule) { return false; };
         src.playingStep = [] { return 3; };
         src.editable = [&editable] { return editable; };
         editable = row == 0;
