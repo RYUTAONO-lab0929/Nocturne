@@ -129,7 +129,28 @@ public:
         unreported = true;
         return true;
     }
-    /** True once after recording changed the saved sequence, whichever call
+    /** An edit from the panel's step editor (#205; message side, like set()):
+        `change` is applied to the saved sequence (after taking any recording
+        on the current epoch), and a sequence that differs is handed to the
+        audio thread as a load is, under a new epoch, and counts as a change
+        to report (takeUnreportedChange), as a recording does. A recording or
+        NRPN edit still in flight is dropped, as by a load. True when the
+        saved sequence changed. */
+    template <typename Change>
+    bool edit (Change&& change)
+    {
+        collect();
+        SeqPattern next = saved;
+        change (next);
+        next.sanitize();
+        if (next == saved)
+            return false;
+        saved = next;
+        exchange.post (saved, ++epoch);
+        unreported = true;
+        return true;
+    }
+    /** True once after recording (or an edit) changed the saved sequence, whichever call
         took the change (collect(), or get() for a save), until it is reported
         or a load replaces the sequence (#205). */
     bool takeUnreportedChange() noexcept

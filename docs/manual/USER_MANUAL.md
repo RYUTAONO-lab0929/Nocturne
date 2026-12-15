@@ -89,13 +89,14 @@ piano-black panel in a walnut frame. From the top:
 | 1 | Poly Mod · Oscillator 1 · Oscillator 2 |
 | 2 | Mixer · Filter · HP Filter · Velocity |
 | 3 | LFO · Env (Filter) · Env (Amplifier) |
-| 4 | Aftertouch · Arpeggiator · Sequencer |
-| 5 | Effects · Vintage |
-| 6 | Chord · Clock · Globals · Master |
+| 4 | Clock · Arpeggiator · Sequencer (with the step editor) |
+| 5 | Aftertouch · Chord · Vintage |
+| 6 | Effects · Globals · Master |
 | under the gold rule | Glide · Voice, the value display, the preset displays (BANK, PROGRAM, name) and the logo |
 
 The first three rows follow the hardware-style layout of Nocturne's design concept;
-rows 4 to 6 hold the sections that concept does not show. The display at the bottom
+rows 4 to 6 hold the sections that concept does not show (row 4 in the order of the
+hardware's clock, arpeggiator and sequencer). The display at the bottom
 shows the value of the control you moved last, with its name. Captions are printed
 in capitals on the panel.
 
@@ -476,38 +477,41 @@ time range as the filter envelope.
 A note that takes over a voice still sounding a different note first fades the old
 note out over 3 ms, so voice stealing does not click (INFERRED, U-ENV-4).
 
-### Aftertouch
+### Clock
 
-Channel pressure (aftertouch) with one bipolar amount and six destinations
-[OM p.60-61]. The effect is amount × pressure (after its **Curve**)
-and glides over about 5 ms. The full-scale depths are INFERRED (U-AT-1). Polyphonic
-(per-key) pressure is not used.
+The internal clock: its tempo, for the arpeggiator, the sequencer, LFO Sync and the
+synced delays whenever the host reports no tempo (Standalone, or a host without a
+tempo) [OM p.39-40, p.45], the step length the arpeggiator and the sequencer share,
+and Tap Tempo. Clock, Arpeggiator and Sequencer share one row, in the order of the
+hardware's panel [OM p.38]. A tempo the host reports always wins, playing or stopped, like
+external MIDI clock on the hardware (INFERRED).
 
 | Control | ID | Range | Default | Auto | HW CC / NRPN |
 |---|---|---|---|---|---|
-| Amount | `at_amount` | 0–254, shown −100 % … +100 % | 127 (0 %) | Yes | NRPN 109 |
-| Freq 1 | `at_dest_freq1` | Off / On | Off | Yes | NRPN 110 |
-| Freq 2 | `at_dest_freq2` | Off / On | Off | Yes | NRPN 111 |
-| LP Filter | `at_dest_lpf` | Off / On | Off | Yes | NRPN 112 |
-| HP Filter | `at_dest_hpf` | Off / On | Off | Yes | NRPN 113 |
-| Amp | `at_dest_amp` | Off / On | Off | Yes | NRPN 114 |
-| LFO Amt | `at_dest_lfo_amt` | Off / On | Off | Yes | NRPN 115 |
-| Curve | `at_curve` | Choices: Curve 1 / Curve 2 / Curve 3 / Curve 4 / Curve 5 / Curve 6 / Curve 7 / Curve 8 | Curve 4 | Yes | NRPN 1042 |
+| BPM | `bpm` | 30–250 BPM, whole numbers | 120 | Yes | NRPN 167 (CC 3 is not received) |
+| Value | `clock_value` | Choices: Half / Quarter / 8th / 8th Dotted / 8th Swing / 8th Triplet / 16th / 16th Swing / 16th Triplet / 32nd | 16th | Yes | CC 62 · NRPN 163 |
 
-- **Amount** (`at_amount`) — "Aftertouch Amount". How strongly pressure acts,
-  positive or negative.
-- **Freq 1** (`at_dest_freq1`) — "Aftertouch Freq 1". Bends Osc 1, ±1 octave at
-  full amount and pressure.
-- **Freq 2** (`at_dest_freq2`) — "Aftertouch Freq 2". Bends Osc 2, the same range.
-- **LP Filter** (`at_dest_lpf`) — "Aftertouch LPF". Moves the LP cutoff, ±4 octaves.
-- **HP Filter** (`at_dest_hpf`) — "Aftertouch HPF". Moves the HP cutoff, ±4 octaves.
-- **Amp** (`at_dest_amp`) — "Aftertouch Amp". Adds to the amp envelope's Amount,
-  limited to full. So with Amount at 127, positive pressure cannot make the note
-  louder: lower Amount first [OM p.61; additive law INFERRED].
-- **LFO Amt** (`at_dest_lfo_amt`) — "Aftertouch LFO Amt". Adds to the LFO depth; a
-  negative amount adds depth of the inverted LFO wave.
-- **Curve** (`at_curve`) — "Aftertouch Curve". The same family of curves applied
-  to channel pressure [ADD p.5]. INFERRED (U-AT-1; REFERENCES #5).
+- **BPM** (`bpm`) — "BPM". The tempo in beats per minute when the host gives none.
+  Nocturne treats it as part of the program and saves it with the session and the
+  preset (INFERRED: the hardware's documents do not say whether BPM is stored per
+  program; its NRPN 167 sits among the arpeggiator and sequencer program settings,
+  next to Seq On/Off 168, which is saved the same way; U-CLK-1); the factory
+  presets use 120. A change takes effect at the next audio block. NRPN 167 sets it
+  like any other NRPN control (CC 96 / 97 step it); CC 3, BPM in the hardware's CC
+  list, is not received, because 0–127 cannot hold 30–250.
+- **Value** (`clock_value`) — "Clock Value". The note length of each step of the
+  arpeggiator and the sequencer, which share it [OM p.46], as a share of the beat
+  (Quarter = one beat). Swing values play each pair of
+  steps long-short; each note sounds for half its step. Swing amount and note length
+  are INFERRED (U-ARP-1). When the host plays, the steps sit on its bar grid; when it
+  is stopped, the arpeggiator keeps running at the host's tempo (BPM if the
+  host reports none) and starts with the first key (with Arpeggiator > Beat Sync on, it waits for the next step instead).
+
+**Tap** (after Value) is Tap Tempo: tap it at least four times at the tempo you
+want [OM p.39] and BPM is set to it. Nocturne averages the last four taps, rounds to a
+whole BPM and keeps it within 30–250; a pause of more than 2 seconds starts counting
+again (INFERRED). Tap is a button, not a parameter: it is not saved or automatable,
+and its light does not flash at the tempo as on the hardware.
 
 ### Arpeggiator
 
@@ -520,8 +524,8 @@ in [ARPEGGIATOR.md](../specs/ARPEGGIATOR.md).
 | On | `arp_on` | Off / On | Off | Yes | CC 58 · NRPN 160 |
 | Mode | `arp_mode` | Choices: Up / Down / Up+Down / Random / Assign | Up | Yes | CC 59 · NRPN 161 |
 | Octaves | `arp_octaves` | Choices: 1 Octave / 2 Octaves / 3 Octaves | 1 Octave | Yes | CC 60 · NRPN 162 |
-| Value | `clock_value` | Choices: Half / Quarter / 8th / 8th Dotted / 8th Swing / 8th Triplet / 16th / 16th Swing / 16th Triplet / 32nd | 16th | Yes | CC 62 · NRPN 163 |
 | Hold | `hold` | Off / On | Off | Yes | — |
+| Beat Sync | `arp_beat_sync` | Off / On | Off | Yes | — |
 
 - **On** (`arp_on`) — "Arpeggiator". Switches the arpeggiator on. Keys you hold are
   then played as a pattern instead of together. Switching it off stops the pattern
@@ -533,18 +537,23 @@ in [ARPEGGIATOR.md](../specs/ARPEGGIATOR.md).
   (U-ARP-2).
 - **Octaves** (`arp_octaves`) — "Arp Octaves". The pattern is played in 1, 2 or 3
   octaves, one octave after the other, going up from the keys you hold.
-- **Value** (`clock_value`) — "Clock Value". The note length of each step, as a
-  share of the host's beat (Quarter = one beat). Swing values play each pair of
-  steps long-short; each note sounds for half its step. Swing amount and note length
-  are INFERRED (U-ARP-1). When the host plays, the steps sit on its bar grid; when it
-  is stopped, the arpeggiator keeps running at the host's tempo (Clock > BPM if the
-  host reports none) and starts with the first key (with Globals > Arp Beat Sync on, it waits for the next step instead).
 - **Hold** (`hold`) — "Hold". With the arpeggiator on, the pattern keeps playing
   after you let go of the keys; the next chord you play after letting go of all keys
   replaces it, and keys added while one is still held join it [OM p.38-41]. With the
   arpeggiator off, Hold keeps notes sounding like a held sustain pedal until you
   switch it off [OM p.49]; the keys it keeps (up to 16) are what the arpeggiator
   plays if you then switch it on. Behaviour details INFERRED (U-ARP-3).
+- **Beat Sync** (`arp_beat_sync`) — "Arp Beat Sync". A global setting on the hardware
+  [OM p.39], placed here with the arpeggiator it affects. With it on, notes you play
+  into a running arpeggio start only on the beat of the clock Value, however early
+  or late you play them [OM p.39]. In Nocturne this matters when the host is
+  stopped: off, a new chord (or a relatch with Hold) starts the arpeggio's beat on
+  your key; on, it waits for the next step of the running clock, and after a host
+  stop the arpeggio carries on on the host's beat. While the host plays, the
+  arpeggio is always on its bar grid, so the setting changes nothing there. The
+  details are INFERRED (U-ARP-4). Like Stereo/Mono it is saved with the session and
+  the preset, so loading a factory preset, or a session or preset saved before it
+  existed, sets it back to off.
 
 ### Sequencer
 
@@ -596,6 +605,124 @@ and listed in [SEQUENCER.md](../specs/SEQUENCER.md).
   as changed. How the hardware encodes rests and ties is not documented, so these rules
   are INFERRED (U-SEQ-6, see [SEQUENCER.md](../specs/SEQUENCER.md)).
 
+**Steps** (right of the switches) shows the sequence and lets you edit it. Its 64
+cells are the 64 steps, four rows of 16: a step of the sequence shows the name of its
+first note (with a small dot for each further note of a chord), a dim dot for a rest
+or a line from the step before for a tie; the cells past the end of the sequence are
+dark, and the step playing is lit red. The caption gives the length. Edit it with the
+mouse or, with the steps focused (click a cell, or Tab to it), the keyboard:
+
+- **Click** selects a step. **Double-click** turns a note step into a rest, and any
+  other step into a note step (the first note of the nearest note step before it,
+  or C4). The **mouse wheel** moves a step's notes up or down a semitone.
+- **Right-click** a step for its menu: **Note** (the step plays that note alone),
+  **Add / Remove Note** (build a chord of up to six notes), **Rest**, **Tie** and
+  **End Sequence Here**.
+- **Left / Right** select a step, **Home / End** the first / last step; **Up / Down**
+  move its notes a semitone (with **Shift**, an octave); **Return** makes it a note
+  step; **Delete** or **Backspace** a rest; **T** a tie; **L** ends the sequence
+  at the selected step.
+
+Editing a step past the end makes the sequence longer, with rests in between. A note
+entered here has velocity 100 (or the velocity of the step's first note). An edit
+plays from the next audio block like a loaded sequence: notes still sounding stop
+and a transposition returns to 0. It is saved with your project and marks it as
+changed. While Record is on and Play off (step entry), the steps cannot be edited.
+Edits are not panel undo steps. The hardware has no on-screen editor, so all of this
+is Nocturne's own (INFERRED, U-SEQ-7, see [SEQUENCER.md](../specs/SEQUENCER.md)).
+
+### Aftertouch
+
+Channel pressure (aftertouch) with one bipolar amount and six destinations
+[OM p.60-61]. The effect is amount × pressure (after its **Curve**)
+and glides over about 5 ms. The full-scale depths are INFERRED (U-AT-1). Polyphonic
+(per-key) pressure is not used.
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| Amount | `at_amount` | 0–254, shown −100 % … +100 % | 127 (0 %) | Yes | NRPN 109 |
+| Freq 1 | `at_dest_freq1` | Off / On | Off | Yes | NRPN 110 |
+| Freq 2 | `at_dest_freq2` | Off / On | Off | Yes | NRPN 111 |
+| LP Filter | `at_dest_lpf` | Off / On | Off | Yes | NRPN 112 |
+| HP Filter | `at_dest_hpf` | Off / On | Off | Yes | NRPN 113 |
+| Amp | `at_dest_amp` | Off / On | Off | Yes | NRPN 114 |
+| LFO Amt | `at_dest_lfo_amt` | Off / On | Off | Yes | NRPN 115 |
+| Curve | `at_curve` | Choices: Curve 1 / Curve 2 / Curve 3 / Curve 4 / Curve 5 / Curve 6 / Curve 7 / Curve 8 | Curve 4 | Yes | NRPN 1042 |
+
+- **Amount** (`at_amount`) — "Aftertouch Amount". How strongly pressure acts,
+  positive or negative.
+- **Freq 1** (`at_dest_freq1`) — "Aftertouch Freq 1". Bends Osc 1, ±1 octave at
+  full amount and pressure.
+- **Freq 2** (`at_dest_freq2`) — "Aftertouch Freq 2". Bends Osc 2, the same range.
+- **LP Filter** (`at_dest_lpf`) — "Aftertouch LPF". Moves the LP cutoff, ±4 octaves.
+- **HP Filter** (`at_dest_hpf`) — "Aftertouch HPF". Moves the HP cutoff, ±4 octaves.
+- **Amp** (`at_dest_amp`) — "Aftertouch Amp". Adds to the amp envelope's Amount,
+  limited to full. So with Amount at 127, positive pressure cannot make the note
+  louder: lower Amount first [OM p.61; additive law INFERRED].
+- **LFO Amt** (`at_dest_lfo_amt`) — "Aftertouch LFO Amt". Adds to the LFO depth; a
+  negative amount adds depth of the inverted LFO wave.
+- **Curve** (`at_curve`) — "Aftertouch Curve". The same family of curves applied
+  to channel pressure [ADD p.5]. INFERRED (U-AT-1; REFERENCES #5).
+
+### Chord
+
+Chord memory for the unison Chord mode [OM p.51-52]. Nocturne stores the chord as
+plain parameters, saved with your session and preset. How a chord is captured on
+the hardware is UNVERIFIED (U-UNI-3); Nocturne uses a Learn switch instead.
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| Learn | `chord_learn` | Off / On | Off | No | — |
+| Size | `unison_chord_size` | 0–6 notes, shown as the number | 0 (no chord) | No | — |
+| Note 1 | `unison_chord_note1` | 0–127, shown as a note name (C-1 … G9, C4 = 60) | 60 (C4) | No | — |
+| Note 2 | `unison_chord_note2` | 0–127, shown as a note name (C-1 … G9, C4 = 60) | 60 (C4) | No | — |
+| Note 3 | `unison_chord_note3` | 0–127, shown as a note name (C-1 … G9, C4 = 60) | 60 (C4) | No | — |
+| Note 4 | `unison_chord_note4` | 0–127, shown as a note name (C-1 … G9, C4 = 60) | 60 (C4) | No | — |
+| Note 5 | `unison_chord_note5` | 0–127, shown as a note name (C-1 … G9, C4 = 60) | 60 (C4) | No | — |
+| Note 6 | `unison_chord_note6` | 0–127, shown as a note name (C-1 … G9, C4 = 60) | 60 (C4) | No | — |
+
+- **Learn** (`chord_learn`) — "Chord Learn". Turn it on, play the chord (the first
+  six different keys you press are kept, in the order pressed; letting go of a key
+  does not remove it), then turn it off: the keys are stored in Size and Note 1–6.
+  Turning it off with no key pressed keeps the chord you had. An action rather than a
+  sound setting (UNSUPPORTED: a Nocturne-only stand-in for the hardware gesture), so
+  it is not automatable and always loads switched off.
+- **Size** (`unison_chord_size`) — "Unison Chord Size". How many notes the stored
+  chord has. 0 = no chord: Chord mode then plays six voices on the key.
+- **Note 1** (`unison_chord_note1`) — "Unison Chord Note 1". First stored note. The
+  notes can also be set by hand, with the knob or from the host (which accepts note
+  names such as C4 or note numbers).
+- **Note 2** (`unison_chord_note2`) — "Unison Chord Note 2". Second stored note.
+- **Note 3** (`unison_chord_note3`) — "Unison Chord Note 3". Third stored note.
+- **Note 4** (`unison_chord_note4`) — "Unison Chord Note 4". Fourth stored note.
+- **Note 5** (`unison_chord_note5`) — "Unison Chord Note 5". Fifth stored note.
+- **Note 6** (`unison_chord_note6`) — "Unison Chord Note 6". Sixth stored note.
+  Notes past Size are ignored.
+
+Size and the notes are not automatable: they are stored program data, and every
+change releases the chord that is sounding.
+
+### Vintage
+
+| Control | ID | Range | Default | Auto | HW CC / NRPN |
+|---|---|---|---|---|---|
+| Slop | `slop` | 0–127, shown as the raw value | 0 | Yes | NRPN 33 |
+| Vintage | `vintage_mode` | Off / On | Off | Yes | — |
+
+- **Slop** (`slop`) — "Slop". Slow, random pitch drift of every oscillator, each on
+  its own, like an analog synthesizer that never quite holds its tuning [OM p.20].
+  0 = perfectly stable. The drift grows with the square of the knob (subtle at low
+  settings, about 25 cents RMS at full) and wanders on a time scale of about a second;
+  it is never sample-by-sample noise. Model and numbers INFERRED (U-SLOP-1,
+  [VINTAGE_MODEL.md](../research/VINTAGE_MODEL.md)). In unison, Slop is what detunes the
+  stacked voices.
+- **Vintage** (`vintage_mode`) — "Vintage Mode". When on, Slop also gives every
+  voice fixed differences of its own: oscillator tuning, filter cutoff, envelope
+  times and VCA level, growing with Slop (at full Slop roughly 8 cents, 0.15 octave,
+  ±16 % and 0.75 dB as typical deviations) [ADD p.5]. Model and sizes INFERRED
+  (U-VINT-1). On the hardware this is a global setting; Nocturne saves it with the
+  session and preset.
+
 ### Effects
 
 A stereo distortion followed by two effect slots in series [OM p.28-33, p.48]. See
@@ -643,104 +770,19 @@ A stereo distortion followed by two effect slots in series [OM p.28-33, p.48]. S
 - **B Param 2** (`fx_b_param2`) — "Effect B Param 2". As A Param 2, for slot B.
 - **B Sync** (`fx_b_sync`) — "Effect B Clock Sync". As A Sync, for slot B.
 
-### Vintage
-
-| Control | ID | Range | Default | Auto | HW CC / NRPN |
-|---|---|---|---|---|---|
-| Slop | `slop` | 0–127, shown as the raw value | 0 | Yes | NRPN 33 |
-| Vintage | `vintage_mode` | Off / On | Off | Yes | — |
-
-- **Slop** (`slop`) — "Slop". Slow, random pitch drift of every oscillator, each on
-  its own, like an analog synthesizer that never quite holds its tuning [OM p.20].
-  0 = perfectly stable. The drift grows with the square of the knob (subtle at low
-  settings, about 25 cents RMS at full) and wanders on a time scale of about a second;
-  it is never sample-by-sample noise. Model and numbers INFERRED (U-SLOP-1,
-  [VINTAGE_MODEL.md](../research/VINTAGE_MODEL.md)). In unison, Slop is what detunes the
-  stacked voices.
-- **Vintage** (`vintage_mode`) — "Vintage Mode". When on, Slop also gives every
-  voice fixed differences of its own: oscillator tuning, filter cutoff, envelope
-  times and VCA level, growing with Slop (at full Slop roughly 8 cents, 0.15 octave,
-  ±16 % and 0.75 dB as typical deviations) [ADD p.5]. Model and sizes INFERRED
-  (U-VINT-1). On the hardware this is a global setting; Nocturne saves it with the
-  session and preset.
-
-### Chord
-
-Chord memory for the unison Chord mode [OM p.51-52]. Nocturne stores the chord as
-plain parameters, saved with your session and preset. How a chord is captured on
-the hardware is UNVERIFIED (U-UNI-3); Nocturne uses a Learn switch instead.
-
-| Control | ID | Range | Default | Auto | HW CC / NRPN |
-|---|---|---|---|---|---|
-| Learn | `chord_learn` | Off / On | Off | No | — |
-| Size | `unison_chord_size` | 0–6 notes, shown as the number | 0 (no chord) | No | — |
-| Note 1 | `unison_chord_note1` | 0–127, shown as a note name (C-1 … G9, C4 = 60) | 60 (C4) | No | — |
-| Note 2 | `unison_chord_note2` | 0–127, shown as a note name (C-1 … G9, C4 = 60) | 60 (C4) | No | — |
-| Note 3 | `unison_chord_note3` | 0–127, shown as a note name (C-1 … G9, C4 = 60) | 60 (C4) | No | — |
-| Note 4 | `unison_chord_note4` | 0–127, shown as a note name (C-1 … G9, C4 = 60) | 60 (C4) | No | — |
-| Note 5 | `unison_chord_note5` | 0–127, shown as a note name (C-1 … G9, C4 = 60) | 60 (C4) | No | — |
-| Note 6 | `unison_chord_note6` | 0–127, shown as a note name (C-1 … G9, C4 = 60) | 60 (C4) | No | — |
-
-- **Learn** (`chord_learn`) — "Chord Learn". Turn it on, play the chord (the first
-  six different keys you press are kept, in the order pressed; letting go of a key
-  does not remove it), then turn it off: the keys are stored in Size and Note 1–6.
-  Turning it off with no key pressed keeps the chord you had. An action rather than a
-  sound setting (UNSUPPORTED: a Nocturne-only stand-in for the hardware gesture), so
-  it is not automatable and always loads switched off.
-- **Size** (`unison_chord_size`) — "Unison Chord Size". How many notes the stored
-  chord has. 0 = no chord: Chord mode then plays six voices on the key.
-- **Note 1** (`unison_chord_note1`) — "Unison Chord Note 1". First stored note. The
-  notes can also be set by hand, with the knob or from the host (which accepts note
-  names such as C4 or note numbers).
-- **Note 2** (`unison_chord_note2`) — "Unison Chord Note 2". Second stored note.
-- **Note 3** (`unison_chord_note3`) — "Unison Chord Note 3". Third stored note.
-- **Note 4** (`unison_chord_note4`) — "Unison Chord Note 4". Fourth stored note.
-- **Note 5** (`unison_chord_note5`) — "Unison Chord Note 5". Fifth stored note.
-- **Note 6** (`unison_chord_note6`) — "Unison Chord Note 6". Sixth stored note.
-  Notes past Size are ignored.
-
-Size and the notes are not automatable: they are stored program data, and every
-change releases the chord that is sounding.
-
-### Clock
-
-The internal clock's tempo, for the arpeggiator, the sequencer, LFO Sync and the synced
-delays whenever the host reports no tempo (Standalone, or a host without a tempo)
-[OM p.39-40, p.45]. A tempo the host reports always wins, playing or stopped, like
-external MIDI clock on the hardware (INFERRED).
-
-| Control | ID | Range | Default | Auto | HW CC / NRPN |
-|---|---|---|---|---|---|
-| BPM | `bpm` | 30–250 BPM, whole numbers | 120 | Yes | NRPN 167 (CC 3 is not received) |
-
-- **BPM** (`bpm`) — "BPM". The tempo in beats per minute when the host gives none.
-  Nocturne treats it as part of the program and saves it with the session and the
-  preset (INFERRED: the hardware's documents do not say whether BPM is stored per
-  program; its NRPN 167 sits among the arpeggiator and sequencer program settings,
-  next to Seq On/Off 168, which is saved the same way; U-CLK-1); the factory
-  presets use 120. A change takes effect at the next audio block. NRPN 167 sets it
-  like any other NRPN control (CC 96 / 97 step it); CC 3, BPM in the hardware's CC
-  list, is not received, because 0–127 cannot hold 30–250.
-
-**Tap** (next to the knob) is Tap Tempo: tap it at least four times at the tempo you
-want [OM p.39] and BPM is set to it. Nocturne averages the last four taps, rounds to a
-whole BPM and keeps it within 30–250; a pause of more than 2 seconds starts counting
-again (INFERRED). Tap is a button, not a parameter: it is not saved or automatable,
-and its light does not flash at the tempo as on the hardware.
-
 ### Globals
 
 Settings that are global on the hardware [OM p.13-17, p.59; ADD p.5]. In Nocturne
 they are ordinary parameters saved with the session and with presets. The velocity
 and aftertouch curves, also global on the hardware, are in the Velocity and
-Aftertouch sections, next to what they shape.
+Aftertouch sections, next to what they shape, and Arp Beat Sync is in the
+Arpeggiator section.
 
 | Control | ID | Range | Default | Auto | HW CC / NRPN |
 |---|---|---|---|---|---|
 | Bend Range | `pbend_range` | 0–12 in semitone steps, shown 0 st … 12 st | 2 (2 st) | Yes | NRPN 31 |
 | Output | `stereo_mono` | Choices: Stereo / Mono | Stereo | Yes | NRPN 1043 |
 | Osc Quality | `osc_quality` | Choices: Eco / Normal / High | Normal | Yes | — |
-| Arp Beat Sync | `arp_beat_sync` | Off / On | Off | Yes | — |
 
 - **Bend Range** (`pbend_range`) — "Pitch Wheel Range". How far the pitch wheel
   bends at full deflection, in semitones; 0 switches the wheel off [OM p.59]. A
@@ -758,17 +800,6 @@ Aftertouch sections, next to what they shape.
   all three run at 1×. Higher settings cost more CPU. A change reaches each voice
   the next time it starts from silence. See
   [OSC_ALIASING.md](../validation/OSC_ALIASING.md).
-- **Arp Beat Sync** (`arp_beat_sync`) — "Arp Beat Sync". With it on, notes you play
-  into a running arpeggio start only on the beat of the clock Value, however early
-  or late you play them [OM p.39]. In Nocturne this matters when the host is
-  stopped: off, a new chord (or a relatch with Hold) starts the arpeggio's beat on
-  your key; on, it waits for the next step of the running clock, and after a host
-  stop the arpeggio carries on on the host's beat. While the host plays, the
-  arpeggio is always on its bar grid, so the setting changes nothing there. The
-  details are INFERRED (U-ARP-4). Like Stereo/Mono it is saved with the session and
-  the preset, so loading a factory preset, or a session or preset saved before it
-  existed, sets it back to off.
-
 ### Master
 
 | Control | ID | Range | Default | Auto | HW CC / NRPN |
@@ -917,8 +948,8 @@ offline renders and freeze keep reverb tails.
 ## Global settings
 
 On the hardware these live in a separate globals menu; in Nocturne they are panel
-parameters (Globals, Vintage and Master sections), saved with the session and the
-preset:
+parameters (in the Globals, Vintage and Master sections, or next to what they
+affect), saved with the session and the preset:
 
 | Setting | Where | Notes |
 |---|---|---|
@@ -926,7 +957,7 @@ preset:
 | Velocity curve, aftertouch curve | Velocity > Curve, Aftertouch > Curve | 8 curves each, shapes INFERRED |
 | Stereo / Mono | Globals > Output | Mono defeats Pan Spread |
 | Oscillator quality | Globals > Osc Quality | Nocturne only |
-| Arp Beat Sync | Globals > Arp Beat Sync | global on the hardware [OM p.39] |
+| Arp Beat Sync | Arpeggiator > Beat Sync | global on the hardware [OM p.39] |
 | Vintage mode | Vintage > Vintage | global on the hardware [ADD p.5] |
 | Master volume | Master > Volume | not part of a program on the hardware |
 

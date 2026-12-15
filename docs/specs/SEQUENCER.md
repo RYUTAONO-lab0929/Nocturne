@@ -84,10 +84,31 @@ Code: `midi::applyRealtime` ([`src/midi/SeqTransport.h`](../../src/midi/SeqTrans
 - INFERRED: **1088 Seq Play/Stop** sets Play like 168 (0 = off, 1 = on, larger values clamp to 1; CC 96 / 97 step it). The hardware takes it only in the normal seq-jack mode; Nocturne has no seq jack (NRPN 1039 is not received) and acts as in that mode, whose footswitch starts the sequencer [OM p.15]. On the hardware 1088 is not program data; in Nocturne Play is `seq_on`, which the session saves, so a received 1088 is saved like a click on Play.
 - Tests: `[seq][midi-transport]` (unit: Start / Stop sample positions at block sizes 1, 37, 1000; restart and transposition; host grid wins; Continue after Stop; which messages change Play), `[midi][nrpn]` (1088 and 170 / 171), `[plugin][seq][midi]` (the processor, MPE on and off; a Start or Continue following the host and 170 / 171 are sample-for-sample no-ops), and a soak equivalence case (seeds 41-43) that sends Start / Continue / Stop, 1088, 168 and 170 / 171 to the processor and the rig.
 
+## Step editor (#205 item 5)
+
+Code: [`src/gui/StepEditor.h`](../../src/gui/StepEditor.h) (display, mouse, keys, menu, accessibility), [`src/dsp/sequencing/SequenceEdit.h`](../../src/dsp/sequencing/SequenceEdit.h) (the editing rules, JUCE-free), `dsp::SequenceStore::edit` and `NocturneProcessor::editSequence` / `getPlayingStep`. Tests: `[seq][edit]` (unit), `[plugin][seq][edit]`, `[gui][steps]`, the `step_editor_specimen.png` snapshot.
+
+DOCUMENTED: the hardware enters a sequence from the keys with Record, the rest / tie button and step back, and shows no steps [OM p.42-44]. It has no on-screen editor, so **every editing rule here is INFERRED** (U-SEQ-7); none claims hardware behaviour.
+
+**Display.** The Sequencer section ends with 64 cells, four rows of 16, one per step [OM p.41]. A note step shows its first note's name (C4 = 60) and a dot per further note; a rest a dim dot; a tie a line from the step before; the steps past the length are dark; the caption gives the length ("STEPS: EMPTY" for none); the step playing is lit red. The editor polls the saved sequence (`getSequence`, which also takes a recording or an NRPN change) and the playing step at 30 Hz on the message thread. The playing step is an atomic the audio thread writes after each block: the sequencer's current step while Play is on, else -1.
+
+**Editing rules.** Click selects a step; double-click turns a note step into a rest and any other step into a note step; the wheel, Up / Down (Shift: an octave) move the step's notes; Return makes a note step, Delete / Backspace a rest, T a tie, L ends the sequence at the step; the step menu sets one note (Note), adds or removes one (Add / Remove Note, up to six), Rest, Tie and End Sequence Here.
+
+- A new note step takes the first note of the nearest note step before it, else C4 (60).
+- A note entered from the panel has velocity 100 (the panel has no key velocity), or the velocity of the step's first note when the step plays notes already.
+- Editing a step past the end lengthens the sequence to it; the steps in between are rests. End Sequence Here shortens it (the steps past it are cleared) or lengthens it with rests. The length is at least 1 once edited.
+- A step that loses its last note is a rest. Transposing moves every note of the step by the same amount, or none when one would leave 0-127; rests and ties do not move. Panel notes cover 0-127 like recording, not only the NRPN range 12-108.
+- While step entry owns the sequence (Record on, Play off) edits are refused and the menu's items are disabled, as the sequence NRPNs are ignored then. With Play on, Record transposes and editing is allowed.
+- Edits are not steps of the panel's undo history (#56), which covers parameter gestures only.
+
+**Threads and hand-over.** An edit runs on the message thread. `NocturneProcessor::editSequence` takes the sequence mutex (message side only) and calls `SequenceStore::edit`: it first collects a recording or NRPN change on the current epoch, applies the change to a copy, sanitizes it, and if it differs from the saved sequence saves it and posts it through the same lock-free triple buffer as a load, under a new epoch. The audio thread takes it at its next block start (`Sequencer::setPattern`), so the edit plays from then on: as with a load, the notes sounding end and the transposition returns to 0, and a recording or NRPN change made on the old epoch is dropped. Nothing on the audio path locks or allocates, and `src/dsp` stays JUCE-free. A plug-in test checks that rendering after an edit equals rendering after loading the edited sequence, sample for sample.
+
+**Host notification and persistence.** A changed edit marks the change unreported, exactly as a collected recording does, and the processor's message timer then calls `updateHostDisplay` with `nonParameterStateChanged` once (never `getStateInformation`, never the edit itself). An edit that changes nothing reports nothing. The edited sequence is the saved sequence, so it is written by `getStateInformation` and presets and restored by `setStateInformation` like any other.
+
 ## Seq Mode / Seq Play Mode (NRPN 170 / 171, U-SEQ-5): not implemented
 
 The manual prints the two numbers with a name and a 0-1 range [OM p.80] and describes no sequencer mode or play mode anywhere (checked: the sequencer chapter, p.40-47, the global settings, p.12-16, and the MIDI appendix, p.72-81). What the two values select is UNVERIFIED, so Nocturne adds no parameter for them: 170 / 171 are received, change no parameter and no sequence data (also with CC 96 / 97 after them), and leave the sound unchanged sample for sample (`[midi][nrpn]`, `[plugin][seq][midi]`). `midi::kUnimplementedSeqNrpns` keeps them out of the NRPN table. They can be implemented once NRPN transmit monitoring of a hardware unit shows what they do (U-SEQ-5).
 
 ## Not done (follow-ups)
 
-Seq Mode / Seq Play Mode (UNVERIFIED, above), sequencer MIDI note out (#48 / Feature row 54), a step editor and display (panel #54). The internal BPM and Tap Tempo are done (#202 item 2 / #205 item 6, [CLOCK.md](CLOCK.md)): without a host tempo the sequencer plays at the BPM parameter.
+Seq Mode / Seq Play Mode (UNVERIFIED, above), sequencer MIDI note out (#48 / Feature row 54). The step display and editor are done (#205 item 5, "Step editor" above). The internal BPM and Tap Tempo are done (#202 item 2 / #205 item 6, [CLOCK.md](CLOCK.md)): without a host tempo the sequencer plays at the BPM parameter.

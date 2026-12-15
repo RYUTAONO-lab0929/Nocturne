@@ -12,6 +12,7 @@
 #include <thread>
 #include <vector>
 
+#include "dsp/sequencing/SequenceEdit.h"
 #include "plugin/PluginProcessor.h"
 #include "state/StateFormat.h"
 
@@ -1131,4 +1132,125 @@ TEST_CASE ("Plug-in sequencer: NRPN 170 / 171 (Seq Mode / Play Mode) change noth
     for (std::size_t i = 0; i < state::kParamCount; ++i)
         CHECK (a.p.getLiveValue (state::kParams[i].id) == b.p.getLiveValue (state::kParams[i].id));
     CHECK (a.p.getSequence() == b.p.getSequence());
+}
+
+// ------------------------------------------------- the panel's step editor (#205)
+
+TEST_CASE ("Plug-in sequencer: a panel edit changes what plays, is saved and marks the project once (#205)",
+           "[plugin][seq][edit][dirty]")
+{
+    DirtyListener listener;
+    Host h;
+    h.head.playing = false;
+    h.p.setSequence (demo());
+    h.block (64);
+    h.p.getMessageTimer().timerCallback();
+    h.p.addListener (&listener);
+
+    // Step 1 (C E G) becomes F#5 alone, step 3 (a rest) a tie: on the message thread.
+    CHECK (h.p.editSequence ([] (dsp::SeqPattern& p) {
+        dsp::seqedit::setNote (p, 0, 78);
+        dsp::seqedit::setTie (p, 2);
+    }));
+    auto want = demo();
+    want.steps[0] = step ({ { 78, 100 } }); // the step's first velocity is kept
+    want.steps[2] = dsp::SeqStep::makeTie();
+    CHECK (h.p.getSequence() == want);
+    CHECK (listener.changes == 0); // told by the timer, not from inside the edit
+    h.p.getMessageTimer().timerCallback();
+    CHECK (listener.changes == 1);
+    h.p.getMessageTimer().timerCallback();
+    CHECK (listener.changes == 1); // once
+    // An edit that changes nothing tells nothing.
+    CHECK_FALSE (h.p.editSequence ([] (dsp::SeqPattern& p) { dsp::seqedit::setNote (p, 0, 78); }));
+    h.p.getMessageTimer().timerCallback();
+    CHECK (listener.changes == 1);
+
+    // What plays: the audio thread takes the edit at its next block; step 1 sounds F#5.
+    h.set (pid::seqOn, 1.0f);
+    h.block (64);
+    CHECK (h.gatedNotes() == std::set<int> { 78 });
+    CHECK (h.p.getSequencer().pattern() == want);
+
+    // Saved with the session, restored whole.
+    juce::MemoryBlock mb;
+    h.p.getStateInformation (mb);
+    Host h2;
+    h2.p.setStateInformation (mb.getData(), (int) mb.getSize());
+    CHECK (h2.p.getSequence() == want);
+    h.p.removeListener (&listener);
+}
+
+TEST_CASE ("Plug-in sequencer: a panel edit sounds sample for sample like the same sequence loaded (#205)", "[plugin][seq][edit]")
+{
+    // An edit is handed over exactly as a load: rendering after it equals
+    // rendering after loading the edited sequence.
+    auto render = [] (bool byEdit) {
+        Host h;
+        h.head.playing = false;
+        h.p.setSequence (demo());
+        h.set (pid::seqOn, 1.0f);
+        h.block (512);
+        auto edited = demo();
+        dsp::seqedit::setNote (edited, 3, 50);
+        dsp::seqedit::toggleNote (edited, 3, 57);
+        dsp::seqedit::setLength (edited, 4);
+        if (byEdit)
+            REQUIRE (h.p.editSequence ([] (dsp::SeqPattern& p) {
+                dsp::seqedit::setNote (p, 3, 50);
+                dsp::seqedit::toggleNote (p, 3, 57);
+                dsp::seqedit::setLength (p, 4);
+            }));
+        else
+            h.p.setSequence (edited);
+        std::vector<float> out;
+        for (int b = 0; b < 40; ++b)
+        {
+            auto x = h.block (1000);
+            out.insert (out.end(), x.begin(), x.end());
+        }
+        return out;
+    };
+    const auto a = render (true), b = render (false);
+    CHECK (a == b);
+    CHECK (std::any_of (a.begin(), a.end(), [] (float v) { return std::abs (v) > 1.0e-3f; }));
+}
+
+TEST_CASE ("Plug-in sequencer: panel edits are refused while step entry owns the sequence (#205)", "[plugin][seq][edit][record]")
+{
+    Host h;
+    h.head.playing = false;
+    h.p.setSequence (demo());
+    h.block (64);
+    h.set (pid::seqRecord, 1.0f);
+    CHECK_FALSE (h.p.isSequenceEditable());
+    CHECK_FALSE (h.p.editSequence ([] (dsp::SeqPattern& p) { dsp::seqedit::setRest (p, 0); }));
+    CHECK (h.p.getSequence() == demo());
+    // Record with Play on transposes, it does not enter steps: edits are allowed.
+    h.set (pid::seqOn, 1.0f);
+    CHECK (h.p.isSequenceEditable());
+    CHECK (h.p.editSequence ([] (dsp::SeqPattern& p) { dsp::seqedit::setRest (p, 0); }));
+    h.set (pid::seqRecord, 0.0f);
+    h.set (pid::seqOn, 0.0f);
+    CHECK (h.p.isSequenceEditable());
+}
+
+TEST_CASE ("Plug-in sequencer: the playing step the panel reads advances with the sequence (#205)", "[plugin][seq][edit]")
+{
+    Host h; // 48 kHz, 120 BPM, 16th steps: one step every 6000 samples
+    h.head.playing = false;
+    h.p.setSequence (demo()); // 6 steps
+    h.block (64);
+    CHECK (h.p.getPlayingStep() == -1); // Play off
+    h.set (pid::seqOn, 1.0f);
+    std::vector<int> seen;
+    for (int b = 0; b < 14; ++b)
+    {
+        h.block (6000); // free-running: step 1 at the block start, then one per block
+        seen.push_back (h.p.getPlayingStep());
+    }
+    CHECK (seen == std::vector<int> { 0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 0, 1 });
+    h.set (pid::seqOn, 0.0f);
+    h.block (64);
+    CHECK (h.p.getPlayingStep() == -1);
 }

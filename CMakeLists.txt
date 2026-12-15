@@ -142,6 +142,7 @@ if(NOCTURNE_BUILD_PLUGIN)
         src/gui/PanelRenderer.cpp
         src/gui/LedSelector.cpp
         src/gui/TapTempoButton.cpp
+        src/gui/StepEditor.cpp
         src/gui/NocturnePanel.cpp
         src/gui/PresetBar.cpp
         src/gui/PresetBrowser.cpp
@@ -313,6 +314,7 @@ if(NOCTURNE_BUILD_TESTS)
             tests/integration/test_plugin_seq.cpp
             tests/integration/test_gui_panel.cpp
             tests/integration/test_gui_layout.cpp
+            tests/integration/test_gui_steps.cpp
             tests/integration/test_gui_a11y_events.cpp
             tests/integration/test_gui_learn_undo_scale.cpp
             tests/integration/test_gui_presets.cpp

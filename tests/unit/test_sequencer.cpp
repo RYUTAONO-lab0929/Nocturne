@@ -21,6 +21,7 @@
 #include <tuple>
 #include <vector>
 
+#include "dsp/sequencing/SequenceEdit.h"
 #include "dsp/sequencing/SequenceExchange.h"
 #include "dsp/sequencing/Sequencer.h"
 #include "dsp/voices/SynthEngine.h"
@@ -1567,4 +1568,142 @@ TEST_CASE ("Seq exchange: whole sequences cross threads without tearing, newest 
     CHECK (ordered);
     CHECK (last == kCount);
     CHECK (received > 0);
+}
+
+// ---------------------------------------------------------------- step editor (#205)
+
+TEST_CASE ("Seq edit: rests, ties and notes past the end lengthen the sequence (#205, INFERRED)", "[seq][edit]")
+{
+    SeqPattern p = pattern ({ note (60, 90), SeqStep::makeTie() });
+    seqedit::setRest (p, 1);
+    CHECK (p == pattern ({ note (60, 90), SeqStep::makeRest() }));
+    seqedit::setTie (p, 4); // past the end: steps 3 and 4 are rests, step 5 the tie
+    CHECK (p.length == 5);
+    CHECK (p.steps[2] == SeqStep::makeRest());
+    CHECK (p.steps[3] == SeqStep::makeRest());
+    CHECK (p.steps[4] == SeqStep::makeTie());
+    seqedit::setNote (p, 7, 72);
+    CHECK (p.length == 8);
+    CHECK (p.steps[7] == note (72, seqedit::kEditVelocity)); // a new note: velocity 100
+    seqedit::setNote (p, 0, 48);
+    CHECK (p.steps[0] == note (48, 90)); // replaces the notes, keeps the step's velocity
+    CHECK (p.length == 8);
+    // Out of range: nothing.
+    const auto before = p;
+    seqedit::setNote (p, 64, 60);
+    seqedit::setNote (p, -1, 60);
+    seqedit::setNote (p, 3, 128);
+    seqedit::setRest (p, 64);
+    seqedit::setTie (p, -1);
+    CHECK (p == before);
+    p.sanitize();
+    CHECK (p == before); // the edits keep the canonical form
+}
+
+TEST_CASE ("Seq edit: notes are added and removed one at a time, up to six (#205, INFERRED)", "[seq][edit]")
+{
+    SeqPattern p = pattern ({ SeqStep::makeTie() });
+    CHECK (seqedit::toggleNote (p, 0, 60)); // a tie becomes a note step
+    CHECK (p.steps[0] == note (60, seqedit::kEditVelocity));
+    p.steps[0].velocities[0] = 70;
+    for (int n : { 64, 67, 71, 74, 77 })
+        CHECK (seqedit::toggleNote (p, 0, n));
+    CHECK (p.steps[0] == notes ({ { 60, 70 }, { 64, 70 }, { 67, 70 }, { 71, 70 }, { 74, 70 }, { 77, 70 } }));
+    CHECK_FALSE (seqedit::toggleNote (p, 0, 80)); // a seventh: nothing
+    CHECK (p.steps[0].count == 6);
+    CHECK (seqedit::toggleNote (p, 0, 67)); // present: removed, order kept
+    CHECK (p.steps[0] == notes ({ { 60, 70 }, { 64, 70 }, { 71, 70 }, { 74, 70 }, { 77, 70 } }));
+    for (int n : { 60, 64, 71, 74 })
+        CHECK (seqedit::toggleNote (p, 0, n));
+    CHECK (p.steps[0] == note (77, 70));
+    CHECK (seqedit::toggleNote (p, 0, 77)); // the last note: a rest
+    CHECK (p.steps[0] == SeqStep::makeRest());
+    CHECK (p.length == 1);
+    CHECK (seqedit::toggleNote (p, 2, 50)); // past the end: lengthens
+    CHECK (p.length == 3);
+    CHECK (p.steps[2] == note (50, seqedit::kEditVelocity));
+}
+
+TEST_CASE ("Seq edit: transposing moves every note of a step, or none (#205, INFERRED)", "[seq][edit]")
+{
+    SeqPattern p = pattern ({ notes ({ { 60, 100 }, { 64, 90 } }), SeqStep::makeRest(), note (126), SeqStep::makeTie() });
+    CHECK (seqedit::transpose (p, 0, 12));
+    CHECK (p.steps[0] == notes ({ { 72, 100 }, { 76, 90 } }));
+    CHECK (seqedit::transpose (p, 0, -1));
+    CHECK (p.steps[0] == notes ({ { 71, 100 }, { 75, 90 } }));
+    CHECK (seqedit::transpose (p, 2, 1));
+    CHECK (p.steps[2] == note (127));
+    const auto before = p;
+    CHECK_FALSE (seqedit::transpose (p, 2, 1));    // would leave 0..127
+    CHECK_FALSE (seqedit::transpose (p, 0, -72));  // 71 - 72 < 0: no note moves
+    CHECK_FALSE (seqedit::transpose (p, 1, 1));    // a rest has no notes
+    CHECK_FALSE (seqedit::transpose (p, 3, 1));    // nor a tie
+    CHECK_FALSE (seqedit::transpose (p, 4, 1));    // past the end
+    CHECK (p == before);
+}
+
+TEST_CASE ("Seq edit: the length clears the steps past it and fills new ones with rests (#205, INFERRED)", "[seq][edit]")
+{
+    SeqPattern p = pattern ({ note (60), note (62), note (64), SeqStep::makeTie() });
+    seqedit::setLength (p, 2);
+    CHECK (p == pattern ({ note (60), note (62) }));
+    seqedit::setLength (p, 5);
+    CHECK (p == pattern ({ note (60), note (62), SeqStep::makeRest(), SeqStep::makeRest(), SeqStep::makeRest() }));
+    seqedit::setLength (p, 0);
+    CHECK (p.length == 1); // at least one step
+    seqedit::setLength (p, 99);
+    CHECK (p.length == kSeqMaxSteps);
+    auto q = p;
+    q.sanitize();
+    CHECK (q == p);
+    // The suggested note: the nearest note step before, else middle C.
+    const auto s = pattern ({ note (50), SeqStep::makeRest(), notes ({ { 67, 1 }, { 40, 2 } }), SeqStep::makeTie() });
+    CHECK (seqedit::suggestedNote (s, 0) == 60);
+    CHECK (seqedit::suggestedNote (s, 1) == 50);
+    CHECK (seqedit::suggestedNote (s, 2) == 50);
+    CHECK (seqedit::suggestedNote (s, 3) == 67);
+    CHECK (seqedit::suggestedNote (s, 30) == 67); // past the end: from the last step
+}
+
+TEST_CASE ("Seq store: an edit goes to the audio thread as a load and is reported once (#205)", "[seq][exchange][edit][dirty]")
+{
+    SequenceStore st;
+    st.set (pattern ({ note (40) }));
+    REQUIRE (st.receive() != nullptr);
+    CHECK_FALSE (st.takeUnreportedChange());
+
+    // An edit that changes nothing: nothing handed over, nothing to report.
+    CHECK_FALSE (st.edit ([] (SeqPattern& p) { seqedit::setNote (p, 0, 40); }));
+    CHECK (st.receive() == nullptr);
+    CHECK_FALSE (st.takeUnreportedChange());
+
+    // A change: saved, handed over, reported once.
+    CHECK (st.edit ([] (SeqPattern& p) { seqedit::setNote (p, 0, 41); }));
+    CHECK (st.get() == pattern ({ note (41) }));
+    const auto* got = st.receive();
+    REQUIRE (got != nullptr);
+    CHECK (got->pattern == pattern ({ note (41) }));
+    CHECK (st.takeUnreportedChange());
+    CHECK_FALSE (st.takeUnreportedChange());
+
+    // An edit starts from the newest recording on the current epoch ...
+    st.publish (pattern ({ note (41), note (43) }));
+    CHECK (st.edit ([] (SeqPattern& p) { seqedit::setTie (p, 2); }));
+    CHECK (st.get() == pattern ({ note (41), note (43), SeqStep::makeTie() }));
+    // ... and a recording made before the audio thread took the edit is dropped, as by a load.
+    st.publish (pattern ({ note (99) }));
+    CHECK_FALSE (st.collect());
+    REQUIRE (st.receive() != nullptr);
+    st.publish (pattern ({ note (98) })); // made on the edit: kept
+    CHECK (st.collect());
+    CHECK (st.get() == pattern ({ note (98) }));
+    // The edit's result is canonical (sanitized) whatever the change did.
+    CHECK (st.edit ([] (SeqPattern& p) {
+        p.length = 2;
+        p.steps[5] = note (70); // past the length: cleared
+    }));
+    CHECK (st.get() == pattern ({ note (98), SeqStep::makeRest() }));
+    // A load drops an edit not yet reported.
+    st.set (pattern ({ note (30) }));
+    CHECK_FALSE (st.takeUnreportedChange());
 }

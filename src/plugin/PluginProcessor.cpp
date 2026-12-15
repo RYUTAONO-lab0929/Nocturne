@@ -476,6 +476,8 @@ void NocturneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     // A sequence changed by recording goes to the message side for saving.
     if (seq.takeRecordedChange())
         seqStore.publish (seq.pattern());
+    // The step the panel shows as playing (#205).
+    playingStep.store (seq.isPlaying() ? seq.currentStep() : -1, std::memory_order_relaxed);
 
     // Distortion on the summed voices, before the effects (NOC-DSP-DIST-001;
     // the order is a hypothesis, U-OUT-3). Amount 0 leaves the buffer untouched.
@@ -642,6 +644,22 @@ dsp::SeqPattern NocturneProcessor::getSequence()
 {
     const std::scoped_lock lock (seqMutex);
     return seqStore.get();
+}
+
+bool NocturneProcessor::isSequenceEditable() const noexcept
+{
+    const auto on = [this] (const char* id) { return apvts.getRawParameterValue (id)->load() > 0.5f; };
+    return ! (on (pid::seqRecord) && ! on (pid::seqOn));
+}
+
+bool NocturneProcessor::editSequence (const std::function<void (dsp::SeqPattern&)>& change)
+{
+    if (! isSequenceEditable())
+        return false;
+    // The timer reports the change to the host (collectRecordedSequence), so
+    // an edit marks the project as modified exactly as a recording does.
+    const std::scoped_lock lock (seqMutex);
+    return seqStore.edit (change);
 }
 
 void NocturneProcessor::getStateInformation (juce::MemoryBlock& destData)

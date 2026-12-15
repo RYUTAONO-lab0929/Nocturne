@@ -245,9 +245,9 @@ TEST_CASE ("Sections follow the approved concept's rows, with Glide and Voice in
         { "Poly Mod", "Oscillator 1", "Oscillator 2" },                   // concept row 1, left
         { "Mixer", "Filter", "HP Filter", "Velocity" },                  // concept row 1 right, HP and Vel
         { "LFO", "Env (Filter)", "Env (Amplifier)" },                    // concept row 2, left
-        { "Aftertouch", "Arpeggiator", "Sequencer" },
-        { "Effects", "Vintage" },
-        { "Chord", "Clock", "Globals", "Master" },                       // Clock: BPM and Tap (#202)
+        { "Clock", "Arpeggiator", "Sequencer" },                         // the hardware's order, OM p.38 (#202)
+        { "Aftertouch", "Chord", "Vintage" },
+        { "Effects", "Globals", "Master" },
         { "Glide", "Voice" },                                            // footer: the concept's GLIDE / UNISON
     };
     CHECK (actual == expected);
@@ -355,6 +355,19 @@ TEST_CASE ("No two controls or captions overlap, and everything sits on the face
                 INFO ("section " << section);
                 CHECK (byText["LP FILTER"] == byText["HP FILTER"]);
             }
+        // The step display and editor (#205): inside its section's plate, under the title band.
+        if (auto* steps = editor.getStepEditor())
+        {
+            auto* group = dynamic_cast<juce::GroupComponent*> (steps->getParentComponent());
+            REQUIRE (group != nullptr);
+            CHECK (group->getText() == "Sequencer");
+            CHECK (group->getLocalBounds().withTrimmedTop (gui::metrics::sectionTitleBand).contains (steps->getBounds()));
+            items.push_back ({ "step editor", inEditor (editor, *steps) });
+        }
+        else
+        {
+            CHECK_FALSE (full); // the full table has one
+        }
         items.push_back ({ "readout", editor.getReadout().getBounds() });
         items.push_back ({ "readout title", editor.getReadoutTitle().getBounds() });
         CHECK (editor.getReadoutTitle().getText() == "VALUE");

@@ -53,6 +53,12 @@ inline constexpr int switchCellWidth = 54;      // #54: narrower than the knob, 
 inline constexpr int choiceCellWidth = 104;
 inline constexpr int ledColumnCellWidth = 56;   // a choice as a column of LEDs (#54)
 inline constexpr int cellHeight = 92;
+// The sequencer's step editor (#205): 4 rows of 16 step cells, in groups of 4,
+// over a caption band, in one panel cell of this width.
+inline constexpr int stepCellWidth = 23;
+inline constexpr int stepCellHeight = 16;
+inline constexpr int stepGroupGap = 4;
+inline constexpr int stepEditorCellWidth = 392;
 inline constexpr int knobDiameter = 46;
 inline constexpr int labelHeight = 26; // two lines of caption
 inline constexpr int captionInset = 5; // a caption keeps this clear of its cell's sides (#54)
