@@ -495,6 +495,9 @@ NOT RUN rather than guessing.
 
 | Date | Live version | macOS | Format (VST3 / AU) | Nocturne commit | Checks | Result | Notes |
 |---|---|---|---|---|---|---|---|
+| 2026-12-16 | 12.4.17 Suite | 26.6 (25G70) | VST3 | 7adb20e | M2, M3, M4, M5, M7, M10 | PASS | Run by the owner and reported in chat as a short summary ("all succeeded"), not step by step. So these sub-steps were not reported separately: M2 dropping onto an audio track; M3 the Retina zoom and moving to a non-Retina display; M7 the MIDI-controller part; M10 the phase-invert comparison. |
+| 2026-12-16 | 12.4.17 Suite | 26.6 (25G70) | VST3 | 7adb20e | M1 | PARTIAL | The VST3 is listed in Live's browser and the owner loaded it from there. Live's plug-in database registers it as a VST3 instrument (Synth, "Nocturne Audio", 0.1.0). The AU entry in Live's browser was not checked. |
+| 2026-12-16 | 12.4.17 Suite | 26.6 (25G70) | AU | 7adb20e | M1 (auval only) | PARTIAL | `auval -v aumu Nct6 Nctn` on the installed component ended with "AU VALIDATION SUCCEEDED" (run by Claude, not in Live). The AU was not loaded in Live: M2-M23 are NOT RUN for the AU. |
 | | | | | | | | |
 <!-- results:end -->
 
