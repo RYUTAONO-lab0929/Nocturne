@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NOCTURNE — 6ボイス・バーチャルアナログシンセサイザー | Ryuta Ono</title>
+<meta name="description" content="Ryuta Onoが開発するmacOS用ソフトウェアシンセサイザー、Nocturne。6ボイスの和音、連続可変波形、最大64ステップのシーケンサーと動作環境を紹介します。">
+<!-- Development preview: remove noindex and add canonical / og:url / absolute og:image once the production URL is decided. -->
+<meta name="robots" content="noindex">
+<meta property="og:type" content="website">
+<meta property="og:title" content="NOCTURNE — 6ボイス・バーチャルアナログシンセサイザー">
+<meta property="og:description" content="Ryuta Onoが開発するmacOS用ソフトウェアシンセサイザー、Nocturne。">
+<meta name="theme-color" content="#070908">
+<link rel="stylesheet" href="styles.css">
+<link rel="preload" as="image" href="assets/gui/full-1280.webp" imagesrcset="assets/gui/full-640.webp 640w, assets/gui/full-1280.webp 1280w, assets/gui/full-1360.webp 1360w" imagesizes="(min-width: 1200px) 1020px, (min-width: 768px) 90vw, 100vw">
+<script type="module" src="js/main.js"></script>
+<!--
+  Release data: the single place for sales state. Unknown values stay null.
+  "Purchase" appears only when status is "available" AND releaseDate, a price label
+  with currency and tax wording, and an https purchaseUrl are all present (js/release.js).
+-->
+<script type="application/json" id="release-data">
+{
+  "status": "development",
+  "releaseDate": null,
+  "priceLabel": null,
+  "purchaseUrl": null,
+  "supportUrl": null,
+  "canonicalUrl": null
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">本文へスキップ</a>
+
+<header class="site-header">
+  <div class="wrap header-row">
+    <a class="brand" href="#top">Ryuta Ono</a>
+    <nav aria-label="ページ内">
+      <ul class="nav">
+        <li class="nav-listen" hidden><a href="#sound">試聴</a></li>
+        <li class="nav-wide"><a href="#synthesis">音作り</a></li>
+        <li class="nav-wide"><a href="#specs">仕様</a></li>
+        <li><a href="#release" data-release-nav>発売情報</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+<section id="top" class="hero" aria-labelledby="hero-title">
+  <svg class="lights lights-hero" viewBox="0 0 240 80" aria-hidden="true" focusable="false">
+    <circle cx="8" cy="10" r="2"/><circle cx="52" cy="22" r="1.4"/><circle cx="96" cy="30" r="1.8"/>
+    <circle cx="140" cy="44" r="1.2"/><circle cx="184" cy="54" r="1.6"/><circle cx="228" cy="68" r="1.1"/>
+  </svg>
+  <div class="wrap grid hero-grid">
+    <h1 id="hero-title" class="hero-title" lang="en"><span class="track">NOCTURNE</span></h1>
+    <p class="tagline" lang="en">A study in sound and shadow.</p>
+    <p class="hero-kind">6ボイス・<wbr>バーチャルアナログ<wbr>シンセサイザー</p>
+    <figure class="hero-figure">
+      <img src="assets/gui/full-1280.webp"
+           srcset="assets/gui/full-640.webp 640w, assets/gui/full-1280.webp 1280w, assets/gui/full-1360.webp 1360w"
+           sizes="(min-width: 1200px) 1020px, (min-width: 768px) 90vw, 100vw"
+           width="1360" height="1016" fetchpriority="high"
+           alt="Nocturne開発版の操作画面全体">
+      <figcaption>
+        <span>開発中の画面</span>
+        <button type="button" class="text-button" data-zoom-open hidden>拡大する</button>
+      </figcaption>
+    </figure>
+    <p class="hero-cta">
+      <a class="button" href="#synthesis" data-hero-cta>音作りを見る <span aria-hidden="true">↓</span></a>
+    </p>
+  </div>
+</section>
+
+<section id="sound" class="chapter chapter-sound" aria-labelledby="sound-title">
+  <div class="wrap grid">
+    <div class="sound-intro reveal">
+      <p class="label" lang="en">01 SOUND</p>
+      <h2 id="sound-title"><span class="nb">指を離したあとも、</span><span class="nb">聴いてほしい。</span></h2>
+      <p class="body" data-sound-empty>Nocturneで演奏した試聴音源を準備しています。</p>
+      <p class="body" data-sound-ready hidden>音の立ち上がりから、最後の響きが消えるまで。Nocturneで弾いた短いフレーズです。</p>
+    </div>
+    <!--
+      Demo list: the single place for demos. Add one <li> per recorded take, only after the
+      recording matches its description. data-keyup (seconds) only when the recording log
+      confirms the key-up time. Without JavaScript the native audio controls stay usable.
+      <li data-id="dusk" data-title="I　薄明" data-src="assets/audio/dusk.mp3" data-duration="32"
+          data-keyup="21" data-href="#filter" data-href-label="音の輪郭へ"
+          data-desc="弱く弾いた三和音を保ち、一斉に離して余韻が消えるまで。">
+        <p>I　薄明 — 弱く弾いた三和音を保ち、一斉に離して余韻が消えるまで。</p>
+        <audio controls preload="none" src="assets/audio/dusk.mp3"></audio>
+      </li>
+    -->
+    <ol class="demo-fallback" data-demos></ol>
+    <div class="player" data-player hidden></div>
+  </div>
+</section>
+
+<section id="philosophy" class="chapter chapter-smoke" aria-labelledby="philosophy-title">
+  <div class="wrap grid">
+    <div class="haze reveal" aria-hidden="true">
+      <svg class="lights lights-haze" viewBox="0 0 240 80" focusable="false">
+        <circle cx="10" cy="14" r="1.8"/><circle cx="54" cy="26" r="1.2"/><circle cx="98" cy="20" r="2"/>
+        <circle cx="142" cy="40" r="1.4"/><circle cx="186" cy="34" r="1.1"/><circle cx="230" cy="58" r="1.6"/>
+      </svg>
+    </div>
+    <div class="philosophy-text">
+      <p class="label" lang="en">02 PHILOSOPHY</p>
+      <h2 id="philosophy-title" class="reveal"><span class="nb">夜の絵から、</span><span class="nb">音へ。</span></h2>
+      <p class="body">ホイッスラーが描いた夜空に、金色の火花が散る。煙に溶けていく光を、音にしたらどう響くだろう。</p>
+      <p class="body">Nocturneという名前には、そんな問いを込めました。和音がゆっくりと色を変え、静けさに戻るまで。その時間も、演奏の一部です。</p>
+      <p class="body-link"><a href="https://dia.org/collection/falling-rocket/64931" rel="noopener">ホイッスラー《黒と金のノクターン》を美術館で見る</a></p>
+    </div>
+  </div>
+</section>
+
+<section id="synthesis" class="chapter" aria-labelledby="synthesis-title">
+  <div class="wrap">
+    <p class="label" lang="en">03 SYNTHESIS</p>
+    <h2 id="synthesis-title" class="reveal"><span class="nb">ひとつの音に、</span><span class="nb">奥行きを。</span></h2>
+    <div class="rows">
+      <article class="row grid">
+        <img class="shot reveal" src="assets/gui/osc.webp" width="852" height="568" loading="lazy" decoding="async"
+             alt="開発版の画面のうち、オシレーター1と2、フィルター、ハイパスフィルター、ベロシティの部分">
+        <div class="row-text">
+          <h3>波形をつなぐ</h3>
+          <p class="body">2基のオシレーターで、三角波から鋸歯状波、パルス波へ。波形を滑らかに変えながら、ふたつの音が溶け合う場所を探せます。低域にはサブオシレーター、ざらつきにはノイズを少し。</p>
+        </div>
+      </article>
+      <article class="row row-flip grid" id="filter">
+        <img class="shot reveal" src="assets/gui/filter.webp" width="678" height="452" loading="lazy" decoding="async"
+             alt="開発版の画面のうち、ローパスとハイパスのフィルター、LFO、フィルターエンベロープの部分">
+        <div class="row-text">
+          <h3>音の輪郭</h3>
+          <p class="body">ローパスで高音をやわらげ、ハイパスで低音に隙間をつくる。エンベロープで音の立ち上がりと消え方を、Poly ModやLFOで響きの変化を描けます。</p>
+        </div>
+      </article>
+      <article class="row grid" id="space">
+        <img class="shot reveal" src="assets/gui/fx.webp" width="594" height="396" loading="lazy" decoding="async"
+             alt="開発版の画面のうち、アフタータッチ、ディストーションとエフェクト、グライドとボイスの部分">
+        <div class="row-text">
+          <h3>空間の奥行き</h3>
+          <p class="body">SlopとVintageで、和音に繊細な揺らぎを。さらに、ディストーションとふたつのエフェクトエンジンで、音の密度や余韻を整えられます。</p>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section id="performance" class="chapter" aria-labelledby="performance-title">
+  <div class="wrap grid">
+    <p class="label perf-label" lang="en">04 PERFORMANCE</p>
+    <h2 id="performance-title" class="perf-title reveal"><span class="nb">指先の表情を、</span><span class="nb">時間へ。</span></h2>
+    <img class="shot perf-shot reveal" src="assets/gui/seq.webp" width="784" height="184" loading="lazy" decoding="async"
+         alt="開発版のステップエディター。4段16列のステップに音名、休符、タイが並ぶテスト用のパターン">
+    <div class="perf-text">
+      <p class="body">鍵盤を打つ速さと、押し込む深さ。ベロシティとアフタータッチで、ひとつの和音にも表情が生まれます。</p>
+      <p class="body">アルペジエーターで和音をほどいたり、最大64ステップのシーケンサーに和音と休符を並べたり。繰り返すフレーズの上で、音色をゆっくり変えてみてください。</p>
+      <p class="body">開発版には100種類のファクトリープリセットを収録。全音色の試聴確認は進行中です。</p>
+      <p class="body-link" data-back-to-sound hidden><a href="#sound">試聴に戻る</a></p>
+    </div>
+  </div>
+</section>
+
+<section id="specs" class="chapter" aria-labelledby="specs-title">
+  <div class="wrap narrow">
+    <p class="label" lang="en">05 SPECIFICATIONS</p>
+    <h2 id="specs-title">仕様と動作環境</h2>
+    <p class="body note">開発版の情報です。正式版では変更になる場合があります。</p>
+    <dl class="spec">
+      <div><dt>動作環境</dt><dd>macOS 12以降、Apple Silicon（arm64）のみ</dd></div>
+      <div><dt>形式</dt><dd>VST3 / AU / Standalone</dd></div>
+      <div><dt>確認状況</dt><dd>Ableton Live 12.4.17 SuiteでVST3の基本発音と和音演奏を確認。AUはAppleの検証ツールauvalを通過。Live内でのAU動作は未確認です。</dd></div>
+    </dl>
+    <details class="spec-more">
+      <summary>音源と演奏機能の詳細</summary>
+      <dl class="spec">
+        <div><dt>音源</dt><dd>6ボイス・ポリフォニック・バーチャルアナログ。C++ / JUCE</dd></div>
+        <div><dt>発振部</dt><dd>連続可変波形オシレーター × 2、三角波・鋸歯状波・パルス波、ハードシンク、サブオシレーター、ノイズ</dd></div>
+        <div><dt>音色変化</dt><dd>ローパス／ハイパスフィルター、ADSRエンベロープ、Poly Mod、LFO、Slop / Vintage</dd></div>
+        <div><dt>演奏</dt><dd>ベロシティ、アフタータッチ、Glide、Unison、Chord Memory</dd></div>
+        <div><dt>エフェクト</dt><dd>ディストーション、FX A / FX B（全13種のエフェクトモデル）</dd></div>
+        <div><dt>リズム</dt><dd>アルペジエーター、最大64ステップのポリフォニックシーケンサー、BPM設定、ホストテンポ同期</dd></div>
+        <div><dt>プリセット</dt><dd>開発版に100種類を実装。全音色の試聴確認は未完了</dd></div>
+      </dl>
+    </details>
+    <p class="disclaimer">Nocturneは、Sequential Prophet-6の設計思想、演奏性、信号経路を研究し、Ryuta Onoが独自に実装したソフトウェア楽器です。特定の実機をサンプリングした音源ではありません。Sequentialの公式製品ではなく、同社の提携・承認を受けたものではありません。</p>
+  </div>
+</section>
+
+<section id="release" class="chapter chapter-smoke chapter-release" aria-labelledby="release-title">
+  <div class="wrap narrow center">
+    <svg class="lights lights-row" viewBox="0 0 240 12" aria-hidden="true" focusable="false">
+      <circle cx="10" cy="6" r="1.8"/><circle cx="54" cy="6" r="1.8"/><circle cx="98" cy="6" r="1.8"/>
+      <circle cx="142" cy="6" r="1.8"/><circle cx="186" cy="6" r="1.8"/><circle cx="230" cy="6" r="1.8"/>
+    </svg>
+    <p class="label" lang="en">NOCTURNE</p>
+    <h2 id="release-title">発売情報</h2>
+    <div data-release-body>
+      <p class="body">現在開発中です。発売日・価格・購入方法は未定です。決まり次第、このページでお知らせします。</p>
+    </div>
+    <p class="body-link"><a href="#specs">動作環境を確認する</a></p>
+  </div>
+</section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-row">
+    <p lang="en">NOCTURNE · Developed by Ryuta Ono</p>
+    <ul class="footer-links" data-footer-links>
+      <li><a href="https://github.com/RYUTAONO-lab0929/Nocturne" rel="noopener">ソースコード</a></li>
+      <li><a href="https://github.com/RYUTAONO-lab0929/Nocturne/blob/main/LICENSE" rel="noopener">ライセンス（AGPL-3.0-only）</a></li>
+    </ul>
+  </div>
+</footer>
+
+<dialog class="zoom" data-zoom aria-labelledby="zoom-title">
+  <div class="zoom-bar">
+    <p id="zoom-title">Nocturne開発版の操作画面</p>
+    <div class="zoom-actions">
+      <button type="button" class="text-button" data-zoom-toggle aria-pressed="false">等倍で見る</button>
+      <button type="button" class="text-button" data-zoom-close>閉じる</button>
+    </div>
+  </div>
+  <div class="zoom-view" data-zoom-view tabindex="0" aria-label="拡大画像。等倍時は縦横にスクロールできます">
+    <img data-zoom-img width="1360" height="1016" alt="Nocturne開発版の操作画面全体（拡大）">
+  </div>
+</dialog>
+
+<div class="minibar" data-minibar hidden>
+  <p class="minibar-title" data-minibar-title></p>
+  <button type="button" class="text-button" data-minibar-pause>一時停止</button>
+  <a class="text-button" href="#sound" data-minibar-back>試聴へ</a>
+</div>
+</body>
+</html>
